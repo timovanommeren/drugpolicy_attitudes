@@ -170,6 +170,26 @@ data_labels <- read_qualtrics_data("Data/Attitudeonderzoek_2026_labels.csv")
 wording <- read_question_wording("Data/Attitudeonderzoek_2026_labels.csv")
 ```
 
+:::: {.block-box}
+**Provenance of the input files.** Dates below are filesystem last-modified
+times (a proxy, not a confirmed Qualtrics export or authorship date — to be
+replaced with the actual record once available):
+
+- `Data/Attitudeonderzoek_2026_values.csv`, `_labels.csv` — Qualtrics exports
+  of survey *Attitudeonderzoek 2026* (file mtime 2026-08-10 and 2026-07-28
+  respectively).
+- `Attitudeonderzoek_2026.qsf` — the survey's Qualtrics definition file, used
+  to recover slider anchor labels and cross-check the data (file mtime
+  2026-07-20).
+- `item_metadata.csv` — per-item block/category/direction/reverse-coding
+  metadata used in the psychometric section (file mtime 2026-08-10).
+- `subscale_labels.csv` — sub-scale display names for the PCA components
+  (file mtime 2026-08-10).
+- `drugsbeleid_itempool.xlsx` — the master item pool this report's per-item
+  results are written back onto; read only, never modified (file mtime
+  2026-08-11).
+::::
+
 # Data cleaning
 
 Cleaning happens in two steps, and **everything in this report — all three tabs
