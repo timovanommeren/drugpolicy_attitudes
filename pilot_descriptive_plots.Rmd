@@ -1663,9 +1663,30 @@ options to fewer categories, so this is the one table where nothing has been
 merged.
 
 ```{r appendix-frequency, echo=TRUE}
-knitr::kable(substance_frequency_table(values_clean), row.names = FALSE,
+# Full answer distribution per substance, all four options kept apart (the
+# grouping later collapses "nooit"/"niet in het laatste jaar" into one).
+# `overgeslagen` counts blanks; percentages are of the whole sample.
+n_total_subst <- nrow(values_clean)
+freq_rows <- lapply(names(SUBSTANCE_COLUMNS), function(substance) {
+  code <- suppressWarnings(as.numeric(values_clean[[SUBSTANCE_COLUMNS[substance]]]))
+  n <- vapply(1:4, function(k) sum(code == k, na.rm = TRUE), numeric(1))
+  data.frame(
+    Middel                    = SUBSTANCE_LABELS[substance],
+    `nooit`                   = n[1],
+    `niet in het laatste jaar`= n[2],
+    `wel eens`                = n[3],
+    `vaak`                    = n[4],
+    `overgeslagen`            = sum(is.na(code)),
+    `ooit gebruikt %`         = round(100 * sum(n[2:4]) / n_total_subst, 1),
+    `afgelopen jaar %`        = round(100 * sum(n[3:4]) / n_total_subst, 1),
+    check.names = FALSE, row.names = NULL
+  )
+})
+substance_freq_tbl <- do.call(rbind, freq_rows)
+
+knitr::kable(substance_freq_tbl, row.names = FALSE,
              caption = paste0("Answer distribution per substance (n = ",
-                              nrow(values_clean), ")."))
+                              n_total_subst, ")."))
 ```
 
 Three things stand out. **Alcohol is near-universal** (93% used it in the past
@@ -1680,7 +1701,37 @@ other substance), which is why the lifetime-versus-current distinction that
 ## A2. Prevalence per substance
 
 ```{r appendix-prevalence, fig.height=4.2, fig.width=8, echo=TRUE}
-plot_substance_prevalence(values_clean)
+# Three nested prevalences per substance: ever used, used in the last year,
+# used often. The two gaps are the two splits (see prose below).
+prevalence_long <- do.call(rbind, lapply(names(SUBSTANCE_COLUMNS), function(substance) {
+  code <- suppressWarnings(as.numeric(values_clean[[SUBSTANCE_COLUMNS[substance]]]))
+  data.frame(
+    middel = SUBSTANCE_LABELS[substance],
+    niveau = factor(c("ooit gebruikt", "afgelopen jaar", "vaak"),
+                    levels = c("ooit gebruikt", "afgelopen jaar", "vaak")),
+    pct = 100 * c(sum(code >= 2, na.rm = TRUE), sum(code >= 3, na.rm = TRUE),
+                  sum(code == 4, na.rm = TRUE)) / nrow(values_clean),
+    row.names = NULL)
+}))
+# order substances by lifetime prevalence, so the drop-off pattern is readable
+prevalence_order <- prevalence_long[prevalence_long$niveau == "ooit gebruikt", ]
+prevalence_long$middel <- factor(prevalence_long$middel,
+                      levels = prevalence_order$middel[order(prevalence_order$pct)])
+
+ggplot(prevalence_long, aes(x = middel, y = pct, fill = niveau)) +
+  geom_col(position = position_dodge(width = 0.75), width = 0.7) +
+  geom_text(aes(label = round(pct)), position = position_dodge(width = 0.75),
+            hjust = -0.25, size = 2.7, colour = "grey25") +
+  coord_flip() +
+  scale_fill_manual(values = c("ooit gebruikt"  = "#B8CCE4",
+                               "afgelopen jaar" = "#4F76AB",
+                               "vaak"           = "#27496B")) +
+  scale_y_continuous(limits = c(0, 105), expand = c(0, 0)) +
+  labs(x = NULL, y = "% van de respondenten", fill = NULL,
+       title = "Prevalentie per middel") +
+  theme_minimal(base_size = 10) +
+  theme(legend.position = "top",
+        panel.grid.major.y = element_blank())
 ```
 
 The three bars are nested — everyone in a darker bar is also in the lighter ones
@@ -1699,7 +1750,31 @@ does not contain one. Each row below is a progressively looser reading of
 "non-user", with the number of respondents who qualify:
 
 ```{r appendix-bottleneck, echo=TRUE}
-knitr::kable(substance_bottleneck_table(values_clean), row.names = FALSE,
+# How many respondents qualify as a "non-user" under progressively looser
+# readings of the word -- what constrains both splits' first group.
+bottleneck_code <- vapply(SUBSTANCE_COLUMNS, function(cl)
+  suppressWarnings(as.numeric(values_clean[[cl]])), numeric(nrow(values_clean)))
+bottleneck_all_sub <- names(SUBSTANCE_COLUMNS)
+
+none_of <- function(substances, threshold)
+  sum(rowSums(bottleneck_code[, substances, drop = FALSE] >= threshold, na.rm = TRUE) == 0)
+
+bottleneck_tbl <- data.frame(
+  `Mogelijke definitie van "niet-gebruiker"` = c(
+    "nooit enig middel gebruikt",
+    "geen enkel middel in het afgelopen jaar",
+    "nooit een illegaal middel gebruikt",
+    "geen illegaal middel in het afgelopen jaar",
+    "geen illegaal middel afgelopen jaar, legaal hooguit soms"),
+  n = c(none_of(bottleneck_all_sub, 2), none_of(bottleneck_all_sub, 3),
+        none_of(ILLICIT_SUBSTANCES, 2), none_of(ILLICIT_SUBSTANCES, 3),
+        sum(substance_use_group(values_clean) == 1, na.rm = TRUE)),
+  `gebruikt als` = c("", "", "gebruiksgeschiedenis groep 1", "",
+                     "middelengebruik groep 1"),
+  check.names = FALSE, row.names = NULL
+)
+
+knitr::kable(bottleneck_tbl, row.names = FALSE,
              caption = "Readings of 'non-user', from strictest to loosest, and how many respondents meet each.")
 ```
 
@@ -1719,7 +1794,21 @@ true abstainers.
 ## A4. Both splits read off one table
 
 ```{r appendix-crosstab, echo=TRUE}
-knitr::kable(substance_peak_crosstab(values_clean),
+# Heaviest legal use (max over alcohol/nicotine) against heaviest illegal use
+# (max over the six illegal substances), on the original four answer options
+# -- nothing collapsed, so "nooit" keeps its own row and column.
+crosstab_code <- vapply(SUBSTANCE_COLUMNS, function(cl)
+  suppressWarnings(as.numeric(values_clean[[cl]])), numeric(nrow(values_clean)))
+peak <- function(substances)
+  factor(apply(crosstab_code[, substances, drop = FALSE], 1, max), levels = 1:4,
+         labels = c("nooit", "vroeger", "soms", "vaak"))
+peak_tab <- table(`zwaarste legale gebruik` = peak(LEGAL_SUBSTANCES),
+                  `zwaarste illegale gebruik` = peak(ILLICIT_SUBSTANCES))
+peak_crosstab <- as.data.frame.matrix(addmargins(peak_tab))
+names(peak_crosstab)[ncol(peak_crosstab)] <- "totaal"
+rownames(peak_crosstab)[nrow(peak_crosstab)] <- "totaal"
+
+knitr::kable(peak_crosstab,
              caption = "Heaviest legal use (rows) against heaviest illegal use (columns), on the original four answer options.")
 ```
 
@@ -1758,7 +1847,17 @@ distinguishing feature and why *middelengebruik* can only use it to divide the
 ## A5. Where the two splits disagree
 
 ```{r appendix-splitcross, echo=TRUE}
-knitr::kable(substance_split_crosstab(values_clean),
+# The two substance-use groupings tabulated against each other.
+split_tab <- table(
+  middelengebruik = factor(substance_use_group(values_clean), levels = 1:4,
+                           labels = SUBSTANCE_GROUP_LABELS),
+  gebruiksgeschiedenis = factor(substance_history_group(values_clean),
+                                levels = 1:4, labels = SUBSTANCE_HISTORY_LABELS))
+split_crosstab <- as.data.frame.matrix(addmargins(split_tab))
+names(split_crosstab)[ncol(split_crosstab)] <- "totaal"
+rownames(split_crosstab)[nrow(split_crosstab)] <- "totaal"
+
+knitr::kable(split_crosstab,
              caption = "The two splits against each other.")
 ```
 
@@ -1777,6 +1876,25 @@ confidence intervals on its first bar.
 ## A6. What the groups actually do
 
 ```{r appendix-profile-1, echo=TRUE}
+# What each group actually does, per substance: % using it at all in the past
+# year, and % using it often. Used for both splits below (2 call sites), so
+# kept as one small local helper rather than duplicated.
+substance_group_profile <- function(values_clean, group, labels) {
+  intensity <- substance_intensity(values_clean)
+  pct <- function(rows, substance, min_level)
+    round(100 * mean(intensity[rows, substance] >= min_level, na.rm = TRUE))
+
+  out <- data.frame(Middel = SUBSTANCE_LABELS[names(SUBSTANCE_COLUMNS)],
+                    check.names = FALSE, row.names = NULL)
+  for (g in seq_along(labels)) {
+    rows <- which(group == g)
+    out[[paste0(labels[g], " (n=", length(rows), ")")]] <-
+      vapply(names(SUBSTANCE_COLUMNS), function(s)
+        sprintf("%d%% / %d%%", pct(rows, s, 1), pct(rows, s, 2)), character(1))
+  }
+  out
+}
+
 knitr::kable(substance_group_profile(values_clean,
                                      substance_use_group(values_clean),
                                      SUBSTANCE_GROUP_LABELS),
@@ -1811,7 +1929,32 @@ its group reaches, not its only use.
 ## A7. How the substances hang together
 
 ```{r appendix-cooccurrence, fig.height=5, fig.width=6.5, echo=TRUE}
-plot_substance_cooccurrence(values_clean)
+# Spearman correlations between the nine substance items (Spearman, not
+# Pearson, since the answers are ordinal with only four points).
+cooc_mat <- vapply(SUBSTANCE_COLUMNS, function(cl)
+  suppressWarnings(as.numeric(values_clean[[cl]])), numeric(nrow(values_clean)))
+colnames(cooc_mat) <- SUBSTANCE_LABELS[names(SUBSTANCE_COLUMNS)]
+cooc_r <- stats::cor(cooc_mat, use = "pairwise.complete.obs", method = "spearman")
+
+cooc_long <- expand.grid(row = rownames(cooc_r), col = colnames(cooc_r),
+                    stringsAsFactors = FALSE)
+cooc_long$r <- as.vector(cooc_r)
+cooc_lev <- colnames(cooc_r)
+cooc_long$row <- factor(cooc_long$row, levels = rev(cooc_lev))
+cooc_long$col <- factor(cooc_long$col, levels = cooc_lev)
+cooc_long$label <- ifelse(cooc_long$row == cooc_long$col, "", sprintf("%.2f", cooc_long$r))
+
+ggplot(cooc_long, aes(x = col, y = row, fill = r)) +
+  geom_tile(colour = "white", size = 0.5) +
+  geom_text(aes(label = label), size = 2.6,
+            colour = ifelse(abs(cooc_long$r) > 0.5, "white", "grey20")) +
+  scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B",
+                       midpoint = 0, limits = c(-1, 1)) +
+  labs(x = NULL, y = NULL, fill = "Spearman r",
+       title = "Samenhang tussen middelen") +
+  theme_minimal(base_size = 9) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        panel.grid = element_blank())
 ```
 
 Spearman correlations, since the items are ordinal with four points. The illegal
@@ -1829,6 +1972,28 @@ plot. Cannabis is not a separate rung on a ladder here.
 ## A8. How the groups relate to attitudes
 
 ```{r appendix-attitudes-1, echo=TRUE}
+# Mean attitude per group, on the total scale and both PCA sub-scales, with
+# the gaps between adjacent groups. Used for both splits below (2 call
+# sites), so kept as one small local helper rather than duplicated.
+substance_attitude_table <- function(values_clean, scored_items, component,
+                                     group, labels) {
+  score <- function(columns) rowMeans(scored_items[, columns, drop = FALSE], na.rm = TRUE)
+  scales <- list(
+    `Totaal (alle items)` = score(colnames(scored_items)),
+    `C1 morele tolerantie` = score(names(component)[!is.na(component) & component == 1]),
+    `C2 verwachte gevolgen` = score(names(component)[!is.na(component) & component == 2])
+  )
+  gap_names <- paste0("Δ ", labels[-length(labels)], " → ", labels[-1])
+  rows <- lapply(names(scales), function(nm) {
+    m <- tapply(scales[[nm]], group, mean, na.rm = TRUE)
+    data.frame(Schaal = nm,
+               setNames(as.data.frame(t(round(m, 2))), labels),
+               setNames(as.data.frame(t(round(diff(m), 2))), gap_names),
+               check.names = FALSE, row.names = NULL)
+  })
+  do.call(rbind, rows)
+}
+
 knitr::kable(substance_attitude_table(values_clean, scored_items, assign_final,
                                       substance_use_group(values_clean),
                                       SUBSTANCE_GROUP_LABELS),
