@@ -31,9 +31,15 @@ knitr::opts_chunk$set(
   dev = if (requireNamespace("svglite", quietly = TRUE)) "svglite" else "svg"
 )
 
+# here::here() anchors every path in this report to the project root (found
+# via .git/.here), regardless of the working directory the R session started
+# in -- this is what makes the report knit AND run chunk-by-chunk from a
+# fresh, freshly-started session, not just from Knit.
+library(here)
+
 # All generic mechanics (reading the export, filtering, building scales,
 # plotting) live in this separate file so the report stays focused on content.
-source("survey_plot_functions.R")
+source(here("survey_plot_functions.R"))
 
 # Official ReMoDe package (Hoffstadt et al., 2026), used on the Involvement tab
 # to estimate the number and location of modes in each distribution.
@@ -42,22 +48,22 @@ library(remode)
 
 # Everything for the Involvement x bimodality analysis lives in its own file
 # (it also uses the helpers above, so it must be sourced after them).
-source("involvement_analysis.R")
+source(here("involvement_analysis.R"))
 
 # Data preparation for the interactive descriptive charts (demographic splits).
-source("descriptives_interactive.R")
+source(here("descriptives_interactive.R"))
 
 # Tables and figures behind the substance-use grouping, shown on the Appendix
 # tab (uses the grouping defined in descriptives_interactive.R, so it must be
 # sourced after it).
-source("substance_appendix.R")
+source(here("substance_appendix.R"))
 
 # Tables behind section B of the Appendix: the emotion questions.
-source("emotion_appendix.R")
+source(here("emotion_appendix.R"))
 
 # Writes all per-item results back onto the item pool as a coloured spreadsheet
 # (called at the very end of this report, once every analysis has run).
-source("itempool_results.R")
+source(here("itempool_results.R"))
 ```
 
 ```{=html}
@@ -163,11 +169,11 @@ file needs refreshing; the labels file is only needed as the codebook.
 # ---- Import both Qualtrics exports -----------------------------------------
 # The VALUES file stores numeric codes (the data we plot); the LABELS file
 # stores the matching text (used to build readable answer scales and titles).
-data_values <- read_qualtrics_data("Data/Attitudeonderzoek_2026_values.csv")
-data_labels <- read_qualtrics_data("Data/Attitudeonderzoek_2026_labels.csv")
+data_values <- read_qualtrics_data(here("Data", "Attitudeonderzoek_2026_values.csv"))
+data_labels <- read_qualtrics_data(here("Data", "Attitudeonderzoek_2026_labels.csv"))
 
 # The full question wording per column, read from the labels export header.
-wording <- read_question_wording("Data/Attitudeonderzoek_2026_labels.csv")
+wording <- read_question_wording(here("Data", "Attitudeonderzoek_2026_labels.csv"))
 ```
 
 :::: {.block-box}
@@ -648,14 +654,14 @@ for (i in seq_along(emotion_cols)) {
 # descriptives_browser.js), which is what makes the split buttons instant.
 desc_data <- build_descriptives_data(
   values_clean, data_values, data_labels, wording, emotions_binary,
-  qsf_path = "Attitudeonderzoek_2026.qsf",
+  qsf_path = here("Attitudeonderzoek_2026.qsf"),
   emotion_topics = topics, emotion_names = emotions,
   emotion_labels = emotion_scale$label)
 
 cat('<script>window.DESC_DATA = ',
     jsonlite::toJSON(desc_data, auto_unbox = TRUE, digits = 3, na = "null"),
     ';</script>', sep = '')
-cat('<script>', paste(readLines("descriptives_browser.js", warn = FALSE),
+cat('<script>', paste(readLines(here("descriptives_browser.js"), warn = FALSE),
                       collapse = "\n"), '</script>', sep = '\n')
 ```
 
@@ -826,7 +832,7 @@ IV_BIN_METHOD <- "authors"   # "authors"     = split_involvement() from the
                              #                 authors' repository -> 4 quartiles
                              # "quantile"    = equal-sized quintiles (5 groups)
                              # "equal_width" = fixed 0-20 / 20-40 / ... bins
-IV_REPO       <- "involvement_polarization"  # local clone of
+IV_REPO       <- here("involvement_polarization")  # local clone of
                              # github.com/mfhstdt/involvement_polarization
 IV_MIN_N      <- 20          # a subgroup must have at least this many
                              #   respondents to enter the ranking
@@ -844,7 +850,7 @@ IV_STAB_TEST  <- "binomial"  # significance test used INSIDE the jackknife.
                              #   "binomial"  ~1 min for the whole grid
                              #   "bootstrap" more exact at small N, ~23 min
                              #   (the displayed mode counts always use bootstrap)
-IV_STAB_CACHE <- "remode_stability_cache.rds"
+IV_STAB_CACHE <- here("remode_stability_cache.rds")
 ## -----------------------------------------------------------------------------
 
 # Build the full data cube (belief x involvement-definition x subgroup).
@@ -856,7 +862,7 @@ IV_STAB_CACHE <- "remode_stability_cache.rds"
 # The charts are drawn client-side from this JSON.
 iv_data <- build_involvement_data(values_clean, data_values, data_labels, wording,
                                   slider_prefix = "beleid_voorkeur",
-                                  qsf_path      = "Attitudeonderzoek_2026.qsf",
+                                  qsf_path      = here("Attitudeonderzoek_2026.qsf"),
                                   bin_method   = IV_BIN_METHOD,
                                   authors_repo = IV_REPO,
                                   min_n_rank   = IV_MIN_N,
@@ -1165,7 +1171,7 @@ EXTREME_HI <- SCALE_MIN + 0.75 * (SCALE_MAX - SCALE_MIN)   # 5.5
 
 # Item metadata: variable, block, wording, theoretical category, direction,
 # whether it is reverse-coded, and a note explaining any decision.
-item_meta <- read.csv("item_metadata.csv", fileEncoding = "UTF-8-BOM",
+item_meta <- read.csv(here("item_metadata.csv"), fileEncoding = "UTF-8-BOM",
                       stringsAsFactors = FALSE)
 rownames(item_meta) <- item_meta$variable
 
@@ -1289,7 +1295,7 @@ cat("Component intercorrelation r =", round(pca_fit$r.scores[1, 2], 2), "\n")
 ## F. What the sub-scales mean
 
 ```{r subscales, echo=TRUE}
-sub_lab <- read.csv("subscale_labels.csv", stringsAsFactors = FALSE)
+sub_lab <- read.csv(here("subscale_labels.csv"), stringsAsFactors = FALSE)
 
 ## ---- MANUAL COMPONENT OVERRIDES (edit here) ---------------------------------
 ## By default an item is assigned to the component it loads highest on. Use this
@@ -1564,8 +1570,8 @@ item_results <- build_item_results(
 invisible(write_itempool_results(
   results       = item_results,
   item_meta     = item_meta,
-  itempool_path = "drugsbeleid_itempool.xlsx",
-  output_path   = "drugsbeleid_itempool_results.xlsx",
+  itempool_path = here("drugsbeleid_itempool.xlsx"),
+  output_path   = here("drugsbeleid_itempool_results.xlsx"),
   scale_min     = SCALE_MIN,
   scale_max     = SCALE_MAX
 ))
