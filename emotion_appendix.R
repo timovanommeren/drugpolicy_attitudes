@@ -315,29 +315,6 @@ emotion_groupings <- function(emotions_binary) {
 
 
 # -----------------------------------------------------------------------------
-# emotion_grouping_overview()
-# -----------------------------------------------------------------------------
-# One row per grouping: its rule and its group sizes. The overview table at the
-# head of B3.
-# -----------------------------------------------------------------------------
-emotion_grouping_overview <- function(emotions_binary) {
-  rules <- c(
-    `angst versus woede` = "welke negatieve emotie is aangevinkt, over alle vijf onderwerpen",
-    `dubbele maat` = "positief over alcohol maar negatief over harddrugs, tegenover consistente oordelen",
-    `emotie over beleid` = "boos en/of hoopvol over het drugsbeleid zelf",
-    `emotionele betrokkenheid` = "op hoeveel van de vijf onderwerpen 'geen van deze' is gekozen")
-  groups <- emotion_groupings(emotions_binary)
-  rows <- lapply(names(groups), function(nm) {
-    tab <- table(groups[[nm]])
-    data.frame(Indeling = nm, Regel = unname(rules[nm]),
-               Groepen = paste(sprintf("%s (%d)", names(tab), as.integer(tab)), collapse = ", "),
-               check.names = FALSE, row.names = NULL)
-  })
-  do.call(rbind, rows)
-}
-
-
-# -----------------------------------------------------------------------------
 # anger_fear_topic_table()
 # -----------------------------------------------------------------------------
 # Where anger and fear actually occur. The point of B3: anger is far more often
