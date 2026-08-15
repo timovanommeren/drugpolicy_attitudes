@@ -349,13 +349,13 @@ Very short completion times can flag respondents who clicked through without
 reading; the language split shows how the bilingual pilot breaks down.
 ::::
 
-```{r duration, fig.height=3.2, echo=FALSE}
+```{r duration, fig.height=3.2}
 # One bar per respondent, sorted fastest -> slowest, in minutes.
 print(plot_duration_bars(values_clean[["Duration (in seconds)"]],
                          title = "Completion time per respondent"))
 ```
 
-```{r language, fig.height=2.4, echo=FALSE}
+```{r language, fig.height=2.4}
 # Survey language (UserLanguage) is metadata and is already readable, so it is
 # counted directly rather than via a code -> label scale.
 language_counts <- count_values(values_clean[["UserLanguage"]])
@@ -372,7 +372,7 @@ check that the pilot sample looks the way it should. (Options nobody selected
 cannot get a label from the export, so only chosen options appear here.)
 ::::
 
-```{r background, fig.height=3, echo=FALSE}
+```{r background, fig.height=3}
 background_cols <- c("consent", "leeftijd", "geslacht",
                      "stad", "stemgedrag", "Q22")
 
@@ -1531,7 +1531,7 @@ knitr::kable(verdict[order(verdict$recommendation, -verdict$item_rest),
              row.names = FALSE, caption = "Recommendation per item")
 ```
 
-```{r verdict-summary, echo=FALSE}
+```{r verdict-summary}
 knitr::kable(as.data.frame(table(Recommendation = verdict$recommendation)),
              row.names = FALSE, caption = "Summary of recommendations")
 ```
