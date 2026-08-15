@@ -2453,3 +2453,9 @@ function showTab(name){
 })();
 </script>
 ```
+
+# Reproducibility
+
+```{r session-info, echo=TRUE}
+sessioninfo::session_info()
+```
