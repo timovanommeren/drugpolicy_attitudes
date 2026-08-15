@@ -1,18 +1,22 @@
 # =============================================================================
 # emotion_appendix.R
 # -----------------------------------------------------------------------------
-# Everything behind section B of the Appendix: what respondents answered to the
-# emotion question, whether those answers contain any natural grouping, and how
-# the candidate groupings are defined.
+# Shared constants and cross-cutting helpers for the emotion question (section
+# B of the Appendix, plus the emotion splits on the descriptive charts).
 #
-# The emotion question asks, for each of five topics, which of four emotions the
-# respondent feels (multi-select, with an explicit "geen van deze"). The report
-# turns that into 20 emotion x topic binaries plus 5 "geen van deze" binaries in
-# the cleaning step; everything here works from those.
+# Most of section B's tables are now written inline in the appendix-emo-*
+# chunks of pilot_descriptive_plots.Rmd (each was called from exactly one
+# chunk). What's kept here are the pieces reused across multiple call sites,
+# or reused by descriptives_interactive.R (which is sourced before this file,
+# so it can only call functions defined here, not the other way round --
+# affect_group()/emotion_topic_membership() are called from
+# descriptives_interactive.R's build_descriptives_data(), itself only invoked
+# after every source() call has completed).
 #
-# The emphasis is on DEFINITIONS. Each candidate grouping below is stated as an
-# explicit rule over the binaries, so that a grouping can be judged on whether
-# it means something before it is judged on how much variance it explains.
+# The emotion question asks, for each of five topics, which of four emotions
+# the respondent feels (multi-select, with an explicit "geen van deze"). The
+# report turns that into 20 emotion x topic binaries plus 5 "geen van deze"
+# binaries in the cleaning step; everything here works from those.
 #
 # DEPENDENCIES: survey_plot_functions.R must be sourced first.
 # =============================================================================
@@ -38,6 +42,11 @@ EMOTION_LABELS <- c(boos = "boos", bang_bezorgd = "bang / bezorgd",
                     hoop = "hoop", blij = "blij",
                     geen_van_deze = "geen van deze")
 
+EMOTION_STATE_LABELS <- c("boos", "bang / bezorgd", "ambivalent",
+                          "hoop", "blij", "geen van deze")
+
+EMOTION_RAW_LABELS <- c("boos", "bang / bezorgd", "hoop", "blij", "geen van deze")
+
 
 # convenience: the 0/1 column for one topic x emotion combination
 emotion_col <- function(emotions_binary, topic, emotion)
@@ -47,55 +56,6 @@ emotion_col <- function(emotions_binary, topic, emotion)
 emotion_count <- function(emotions_binary, topics, emotions)
   rowSums(sapply(topics, function(t)
     rowSums(sapply(emotions, function(e) emotion_col(emotions_binary, t, e)))))
-
-
-# -----------------------------------------------------------------------------
-# emotion_frequency_table()
-# -----------------------------------------------------------------------------
-# How often each emotion was ticked for each topic. Rows are topics, so each row
-# shows that topic's emotional signature. Percentages are of the whole sample and
-# do not sum to 100, because the question is multi-select.
-# -----------------------------------------------------------------------------
-emotion_frequency_table <- function(emotions_binary, n_total = nrow(emotions_binary)) {
-  rows <- lapply(EMOTION_TOPICS, function(topic) {
-    counts <- vapply(c(EMOTION_TYPES, EMOTION_NONE), function(e)
-      sum(emotion_col(emotions_binary, topic, e)), numeric(1))
-    out <- data.frame(Onderwerp = topic, check.names = FALSE, row.names = NULL)
-    for (e in c(EMOTION_TYPES, EMOTION_NONE))
-      out[[EMOTION_LABELS[e]]] <- sprintf("%d (%.0f%%)", counts[e], 100 * counts[e] / n_total)
-    out
-  })
-  do.call(rbind, rows)
-}
-
-
-# -----------------------------------------------------------------------------
-# emotion_valence_table()
-# -----------------------------------------------------------------------------
-# Per topic, each respondent is placed in exactly one of four states:
-#
-#   alleen negatief   ticked boos and/or bang, no positive emotion
-#   alleen positief   ticked hoop and/or blij, no negative emotion
-#   ambivalent        ticked at least one of each
-#   geen emotie       ticked neither (i.e. "geen van deze")
-#
-# This is the simplest complete summary of the question, and the basis for the
-# groupings in B3 to B6.
-# -----------------------------------------------------------------------------
-emotion_valence_table <- function(emotions_binary) {
-  rows <- lapply(EMOTION_TOPICS, function(topic) {
-    pos <- emotion_count(emotions_binary, topic, POSITIVE_EMOTIONS) > 0
-    neg <- emotion_count(emotions_binary, topic, NEGATIVE_EMOTIONS) > 0
-    data.frame(Onderwerp = topic,
-               `alleen negatief` = sum(neg & !pos),
-               `alleen positief` = sum(pos & !neg),
-               `ambivalent`      = sum(pos & neg),
-               `geen emotie`     = sum(!pos & !neg),
-               check.names = FALSE, row.names = NULL)
-  })
-  do.call(rbind, rows)
-}
-
 
 
 # -----------------------------------------------------------------------------
@@ -118,40 +78,12 @@ affect_balance <- function(emotions_binary, topics = DRUG_TOPICS)
 
 
 # -----------------------------------------------------------------------------
-# affect_topic_table()
-# -----------------------------------------------------------------------------
-# The same index computed over different sets of topics, each correlated with
-# the attitude total. This is what identifies WHICH emotions carry information:
-# the index only works when it is restricted to the illegal-drug topics.
-# -----------------------------------------------------------------------------
-affect_topic_table <- function(emotions_binary, attitude_total) {
-  subsets <- list(
-    `softdrugs + harddrugs`   = DRUG_TOPICS,
-    `alleen harddrugs`        = "harddrugs",
-    `alleen softdrugs`        = "softdrugs",
-    `soft + hard + beleid`    = c("softdrugs", "harddrugs", "drugsbeleid"),
-    `alle vijf onderwerpen`   = EMOTION_TOPICS,
-    `alleen tabak`            = "tabak",
-    `alcohol + tabak`         = c("alcohol", "tabak"),
-    `alleen alcohol`          = "alcohol",
-    `alleen drugsbeleid`      = "drugsbeleid")
-  rows <- lapply(names(subsets), function(nm) {
-    score <- affect_balance(emotions_binary, subsets[[nm]])
-    data.frame(`Index berekend over` = nm,
-               `r met attitude` = sprintf("%.2f",
-                 stats::cor(score, attitude_total, method = "spearman")),
-               check.names = FALSE, row.names = NULL)
-  })
-  do.call(rbind, rows)
-}
-
-
-
-# -----------------------------------------------------------------------------
 # affect_group()
 # -----------------------------------------------------------------------------
 # The four candidate groupings as functions of the score, so each is defined in
-# one place. `cut` selects which one.
+# one place. `cut` selects which one. Used by descriptives_interactive.R's
+# build_descriptives_data() (the "emotie" splits on the descriptive charts) and
+# by the appendix-emo-setup chunk (the drugsaffect grouping in B7).
 #
 #   "two"    1 niet-positief   score <= 0
 #            2 positief        score > 0
@@ -185,55 +117,25 @@ AFFECT_GROUP_LABELS <- list(
   fourB = c("negatief", "onverschillig", "gemengd", "positief"))
 
 
-
-
-# -----------------------------------------------------------------------------
-# emotion_topic_split()
-# -----------------------------------------------------------------------------
-# The emotional state of each respondent on ONE topic, as six mutually
-# exclusive groups: the four emotions, an ambivalent group, and no emotion.
-# This is the split the descriptive charts offer, because it needs no index and
-# no arithmetic - a bar is simply "the people who ticked this emotion".
-#
-#   boos           ticked boos, no positive emotion
-#   bang/bezorgd   ticked bang, not boos, no positive emotion
-#   ambivalent     ticked at least one positive AND at least one negative
-#   hoop           ticked hoop, no negative emotion
-#   blij           ticked blij, not hoop, no negative emotion
-#   geen van deze  ticked none of the four
-#
-# The question is multi-select, so a respondent can tick two emotions of the
-# same valence; the bars have to be mutually exclusive for the percentages and
-# confidence intervals to mean anything. Such respondents are placed under the
-# RARER of the two - boos before bang, hoop before blij - so that the marked
-# emotion is the one that shows. This affects few people (2 to 9 per topic;
-# boos+bang: alcohol 2, tabak 9, softdrugs 3, harddrugs 6, drugsbeleid 4).
-# Anyone ticking both a positive and a negative emotion goes to "ambivalent"
-# regardless, which is the case the ordering below handles first.
-# -----------------------------------------------------------------------------
-EMOTION_STATE_LABELS <- c("boos", "bang / bezorgd", "ambivalent",
-                          "hoop", "blij", "geen van deze")
-
-
 # -----------------------------------------------------------------------------
 # emotion_topic_membership()
 # -----------------------------------------------------------------------------
 # The RAW answers to one topic: a respondents x 5 logical matrix, one column per
-# answer option, TRUE where that option was ticked.
+# answer option, TRUE where that option was ticked. Used by
+# descriptives_interactive.R's build_descriptives_data() for the "emotie"
+# descriptive-chart splits.
 #
-# Unlike emotion_topic_split() the columns OVERLAP - a respondent who ticked
-# both "boos" and "bang" is TRUE in both, and someone who ticked a positive and
-# a negative emotion appears under each rather than being moved to a separate
-# ambivalent group. This is what the descriptive charts split on: it shows the
-# answers as given, with no tie-break rule to reconstruct, and ambivalence is
-# visible as a respondent appearing in two bars rather than as a category of its
-# own.
+# Unlike the exclusive six-state split (see the appendix-emo-states chunk) the
+# columns OVERLAP - a respondent who ticked both "boos" and "bang" is TRUE in
+# both, and someone who ticked a positive and a negative emotion appears under
+# each rather than being moved to a separate ambivalent group. This is what the
+# descriptive charts split on: it shows the answers as given, with no tie-break
+# rule to reconstruct, and ambivalence is visible as a respondent appearing in
+# two bars rather than as a category of its own.
 #
 # The consequence is that the groups no longer sum to the sample, which is why
 # any split built from this matrix is shown in COUNTS rather than percentages.
 # -----------------------------------------------------------------------------
-EMOTION_RAW_LABELS <- c("boos", "bang / bezorgd", "hoop", "blij", "geen van deze")
-
 emotion_topic_membership <- function(emotions_binary, topic) {
   options <- c("boos", "bang_bezorgd", "hoop", "blij", EMOTION_NONE)
   m <- vapply(options, function(e)
@@ -243,28 +145,12 @@ emotion_topic_membership <- function(emotions_binary, topic) {
 }
 
 
-emotion_topic_split <- function(emotions_binary, topic) {
-  angry   <- emotion_col(emotions_binary, topic, "boos") == 1
-  afraid  <- emotion_col(emotions_binary, topic, "bang_bezorgd") == 1
-  hopeful <- emotion_col(emotions_binary, topic, "hoop") == 1
-  glad    <- emotion_col(emotions_binary, topic, "blij") == 1
-  negative <- angry | afraid
-  positive <- hopeful | glad
-
-  state <- ifelse(negative & positive, 3L,      # ambivalent, checked first
-           ifelse(angry,   1L,
-           ifelse(afraid,  2L,
-           ifelse(hopeful, 4L,
-           ifelse(glad,    5L, 6L)))))
-  factor(state, levels = 1:6, labels = EMOTION_STATE_LABELS)
-}
-
-
 # =============================================================================
 # The four additional groupings (B3 - B6)
 # =============================================================================
 # Each is a rule over the binaries, stated once here so the appendix text and
-# every table draw on the same definition. All four are returned as factors with
+# every table draw on the same definition (5 call sites across the appendix
+# chunks, plus B7's overlap table). All four are returned as factors with
 # their levels in a deliberate order, so that group means read left to right.
 # -----------------------------------------------------------------------------
 emotion_groupings <- function(emotions_binary) {
@@ -315,28 +201,12 @@ emotion_groupings <- function(emotions_binary) {
 
 
 # -----------------------------------------------------------------------------
-# anger_fear_topic_table()
-# -----------------------------------------------------------------------------
-# Where anger and fear actually occur. The point of B3: anger is far more often
-# about tabak than about hard drugs, and almost never about soft drugs.
-# -----------------------------------------------------------------------------
-anger_fear_topic_table <- function(emotions_binary) {
-  data.frame(
-    Onderwerp = EMOTION_TOPICS,
-    boos = vapply(EMOTION_TOPICS, function(t)
-      sum(emotion_col(emotions_binary, t, "boos")), numeric(1)),
-    `bang / bezorgd` = vapply(EMOTION_TOPICS, function(t)
-      sum(emotion_col(emotions_binary, t, "bang_bezorgd")), numeric(1)),
-    check.names = FALSE, row.names = NULL)
-}
-
-
-# -----------------------------------------------------------------------------
 # emotion_group_items_table()
 # -----------------------------------------------------------------------------
 # For one grouping, the items it separates most strongly, with the group means.
 # This is what shows that each grouping lights up a different PART of the survey
-# rather than being a weaker version of the same thing.
+# rather than being a weaker version of the same thing. 3 call sites (B3, B4,
+# B5), so kept as a shared helper rather than duplicated three times.
 #
 # `items` is a respondents x items numeric matrix (attitude items scored so that
 # higher = more pro-liberalisation, plus the policy sliders); `labels` maps
@@ -359,104 +229,4 @@ emotion_group_items_table <- function(group, items, labels, top_n = 4) {
   means <- t(vapply(pick, function(k)
     round(tapply(items[, k], group, mean, na.rm = TRUE), 1), numeric(nlevels(group))))
   cbind(out, as.data.frame(means, check.names = FALSE))
-}
-
-
-# -----------------------------------------------------------------------------
-# emotion_grouping_overlap()
-# -----------------------------------------------------------------------------
-# Cramer's V between every pair of groupings, including the substance and
-# political splits. Answers whether the emotion groupings are just restating
-# something the report already has.
-# -----------------------------------------------------------------------------
-emotion_grouping_overlap <- function(groupings) {
-  cramers_v <- function(x, y) {
-    tab <- table(x, y)
-    if (min(dim(tab)) < 2) return(NA_real_)
-    sqrt(suppressWarnings(stats::chisq.test(tab)$statistic) /
-           (sum(tab) * (min(dim(tab)) - 1)))
-  }
-  n <- length(groupings)
-  m <- matrix(NA_real_, n, n, dimnames = list(names(groupings), names(groupings)))
-  for (i in seq_len(n)) for (j in seq_len(n))
-    if (i < j) m[i, j] <- round(cramers_v(groupings[[i]], groupings[[j]]), 2)
-  out <- as.data.frame(m[-n, -1, drop = FALSE], check.names = FALSE)
-  out[is.na(out)] <- ""
-  out
-}
-
-
-# -----------------------------------------------------------------------------
-# response_quality_table()
-# -----------------------------------------------------------------------------
-# A battery of standard data-quality / satisficing indicators, compared across
-# the groups of `group`. Used in B6 to test whether respondents who tick "geen
-# van deze" everywhere are disengaged from the SURVEY or merely unemotional
-# about the TOPIC.
-#
-# Arguments are the pieces the indicators are computed from:
-#   raw_items    respondents x items, ORIGINAL codes (not reverse-scored), so
-#                that yes-saying can be measured
-#   scored_items the same items scored in a common direction, for person fit
-#   sliders      the 0-100 policy sliders
-#   duration     completion time in seconds
-#
-# The p-values are Kruskal-Wallis and are NOT corrected for multiple testing;
-# with this many indicators roughly one significant result is expected by chance,
-# which is the point the section makes.
-# -----------------------------------------------------------------------------
-response_quality_table <- function(group, raw_items, scored_items, sliders,
-                                   duration, involvement = NULL) {
-  n <- nrow(raw_items)
-  share <- function(mat) rowMeans(matrix(mat, nrow = n), na.rm = TRUE)
-  profile <- colMeans(scored_items, na.rm = TRUE)
-
-  indicators <- list(
-    `invultijd (minuten, max 40)`        = pmin(duration / 60, 40),
-    `langste reeks gelijke antwoorden`   = apply(raw_items, 1, function(r) {
-                                              r <- r[!is.na(r)]; max(rle(r)$lengths) }),
-    `aantal gebruikte schaalpunten`      = apply(raw_items, 1, function(r)
-                                              length(unique(r[!is.na(r)]))),
-    `SD over de attitude-items`          = apply(raw_items, 1, stats::sd, na.rm = TRUE),
-    `aandeel middenantwoorden (4)`       = share(raw_items == 4),
-    `aandeel schaaluiteinden (1 of 7)`   = share(raw_items %in% c(1, 7)),
-    `ja-zeggen (ruw gemiddelde)`         = rowMeans(raw_items, na.rm = TRUE),
-    `persoon-fit (r met groepsprofiel)`  = apply(scored_items, 1, function(r)
-                                              suppressWarnings(stats::cor(r, profile,
-                                                use = "complete.obs"))),
-    `aandeel sliders op rond getal`      = share(sliders %% 10 == 0),
-    `aandeel sliders exact op 50`        = share(sliders == 50),
-    `SD over de beleidssliders`          = apply(sliders, 1, stats::sd, na.rm = TRUE),
-    `aantal keer 'geen mening'`          = rowSums(is.na(sliders))
-  )
-  if (!is.null(involvement))
-    indicators[["betrokkenheidsslider (0-100)"]] <- involvement
-
-  rows <- lapply(names(indicators), function(nm) {
-    x <- indicators[[nm]]
-    means <- tapply(x, group, mean, na.rm = TRUE)
-    p <- suppressWarnings(stats::kruskal.test(x, group)$p.value)
-    data.frame(Indicator = nm,
-               setNames(as.data.frame(t(round(means, 2))), levels(group)),
-               p = sprintf("%.3f%s", p, ifelse(p < .05, " *", "")),
-               check.names = FALSE, row.names = NULL)
-  })
-  do.call(rbind, rows)
-}
-
-
-# -----------------------------------------------------------------------------
-# emotion_topic_split_table()
-# -----------------------------------------------------------------------------
-# The six states of emotion_topic_split() for every topic at once - the table
-# behind the emotion buttons on the descriptive charts.
-# -----------------------------------------------------------------------------
-emotion_topic_split_table <- function(emotions_binary) {
-  rows <- lapply(EMOTION_TOPICS, function(topic) {
-    tab <- table(emotion_topic_split(emotions_binary, topic))
-    data.frame(Onderwerp = topic,
-               setNames(as.data.frame(t(as.integer(tab))), EMOTION_STATE_LABELS),
-               check.names = FALSE, row.names = NULL)
-  })
-  do.call(rbind, rows)
 }

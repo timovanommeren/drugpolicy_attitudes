@@ -2115,8 +2115,20 @@ appendix_emo_all_groupings <- c(
 ## B1. What respondents answered
 
 ```{r appendix-emo-freq, echo=TRUE}
-knitr::kable(emotion_frequency_table(emotions_binary, nrow(values_clean)),
-             row.names = FALSE,
+# How often each emotion was ticked per topic. Percentages are of the whole
+# sample and do not sum to 100%, since the question is multi-select.
+emo_freq_rows <- lapply(EMOTION_TOPICS, function(topic) {
+  counts <- vapply(c(EMOTION_TYPES, EMOTION_NONE), function(e)
+    sum(emotion_col(emotions_binary, topic, e)), numeric(1))
+  out <- data.frame(Onderwerp = topic, check.names = FALSE, row.names = NULL)
+  for (e in c(EMOTION_TYPES, EMOTION_NONE))
+    out[[EMOTION_LABELS[e]]] <- sprintf("%d (%.0f%%)", counts[e],
+                                        100 * counts[e] / nrow(values_clean))
+  out
+})
+emo_freq_tbl <- do.call(rbind, emo_freq_rows)
+
+knitr::kable(emo_freq_tbl, row.names = FALSE,
              caption = "How often each emotion was ticked per topic. Multi-select, so rows do not sum to 100%.")
 ```
 
@@ -2130,7 +2142,21 @@ interchangeable positives.
 The same answers arranged as one state per respondent per topic:
 
 ```{r appendix-emo-valence, echo=TRUE}
-knitr::kable(emotion_valence_table(emotions_binary), row.names = FALSE,
+# Per topic, each respondent falls in exactly one of four states: alleen
+# negatief / alleen positief / ambivalent / geen emotie.
+emo_valence_rows <- lapply(EMOTION_TOPICS, function(topic) {
+  pos <- emotion_count(emotions_binary, topic, POSITIVE_EMOTIONS) > 0
+  neg <- emotion_count(emotions_binary, topic, NEGATIVE_EMOTIONS) > 0
+  data.frame(Onderwerp = topic,
+             `alleen negatief` = sum(neg & !pos),
+             `alleen positief` = sum(pos & !neg),
+             `ambivalent`      = sum(pos & neg),
+             `geen emotie`     = sum(!pos & !neg),
+             check.names = FALSE, row.names = NULL)
+})
+emo_valence_tbl <- do.call(rbind, emo_valence_rows)
+
+knitr::kable(emo_valence_tbl, row.names = FALSE,
              caption = "Each respondent falls in exactly one state per topic.")
 ```
 
@@ -2146,7 +2172,36 @@ below is what the groupings later in this appendix are built from, and is shown
 here because it is the clearest single summary of the question:
 
 ```{r appendix-emo-states, echo=TRUE}
-knitr::kable(emotion_topic_split_table(emotions_binary), row.names = FALSE,
+# The emotional state of each respondent on one topic, as six mutually
+# exclusive groups (the four emotions, ambivalent, and none). Someone ticking
+# both a positive and a negative emotion goes to ambivalent; someone ticking
+# two of the same valence is placed under the RARER of the two (boos before
+# bang, hoop before blij), so the marked emotion is the one that shows.
+emotion_topic_split <- function(emotions_binary, topic) {
+  angry   <- emotion_col(emotions_binary, topic, "boos") == 1
+  afraid  <- emotion_col(emotions_binary, topic, "bang_bezorgd") == 1
+  hopeful <- emotion_col(emotions_binary, topic, "hoop") == 1
+  glad    <- emotion_col(emotions_binary, topic, "blij") == 1
+  negative <- angry | afraid
+  positive <- hopeful | glad
+
+  state <- ifelse(negative & positive, 3L,      # ambivalent, checked first
+           ifelse(angry,   1L,
+           ifelse(afraid,  2L,
+           ifelse(hopeful, 4L,
+           ifelse(glad,    5L, 6L)))))
+  factor(state, levels = 1:6, labels = EMOTION_STATE_LABELS)
+}
+
+emo_states_rows <- lapply(EMOTION_TOPICS, function(topic) {
+  tab <- table(emotion_topic_split(emotions_binary, topic))
+  data.frame(Onderwerp = topic,
+             setNames(as.data.frame(t(as.integer(tab))), EMOTION_STATE_LABELS),
+             check.names = FALSE, row.names = NULL)
+})
+emo_states_tbl <- do.call(rbind, emo_states_rows)
+
+knitr::kable(emo_states_tbl, row.names = FALSE,
              caption = "The six states per topic. Every respondent falls in exactly one per topic.")
 ```
 
@@ -2178,9 +2233,30 @@ minus negative ones. The question is which topics to count. Computing the same
 index over different sets of topics and correlating it with the attitude total:
 
 ```{r appendix-emo-topics, echo=TRUE}
-knitr::kable(affect_topic_table(emotions_binary,
-                                rowMeans(scored_items, na.rm = TRUE)),
-             row.names = FALSE,
+# The affect_balance() index (positive - negative emotion count) computed
+# over different topic subsets, each correlated with the attitude total --
+# this is what identifies WHICH emotions carry information.
+affect_topic_subsets <- list(
+  `softdrugs + harddrugs`   = DRUG_TOPICS,
+  `alleen harddrugs`        = "harddrugs",
+  `alleen softdrugs`        = "softdrugs",
+  `soft + hard + beleid`    = c("softdrugs", "harddrugs", "drugsbeleid"),
+  `alle vijf onderwerpen`   = EMOTION_TOPICS,
+  `alleen tabak`            = "tabak",
+  `alcohol + tabak`         = c("alcohol", "tabak"),
+  `alleen alcohol`          = "alcohol",
+  `alleen drugsbeleid`      = "drugsbeleid")
+affect_total <- rowMeans(scored_items, na.rm = TRUE)
+affect_topic_rows <- lapply(names(affect_topic_subsets), function(nm) {
+  score <- affect_balance(emotions_binary, affect_topic_subsets[[nm]])
+  data.frame(`Index berekend over` = nm,
+             `r met attitude` = sprintf("%.2f",
+               stats::cor(score, affect_total, method = "spearman")),
+             check.names = FALSE, row.names = NULL)
+})
+affect_topic_tbl <- do.call(rbind, affect_topic_rows)
+
+knitr::kable(affect_topic_tbl, row.names = FALSE,
              caption = "The same affect index over different topics, against the attitude total.")
 ```
 
@@ -2232,7 +2308,16 @@ If emotion reaches policy preference at all, these two should not reach it the
 same way.
 
 ```{r appendix-emo-angerfear, echo=TRUE}
-knitr::kable(anger_fear_topic_table(emotions_binary), row.names = FALSE,
+# Where anger and fear actually occur, by topic.
+anger_fear_tbl <- data.frame(
+  Onderwerp = EMOTION_TOPICS,
+  boos = vapply(EMOTION_TOPICS, function(t)
+    sum(emotion_col(emotions_binary, t, "boos")), numeric(1)),
+  `bang / bezorgd` = vapply(EMOTION_TOPICS, function(t)
+    sum(emotion_col(emotions_binary, t, "bang_bezorgd")), numeric(1)),
+  check.names = FALSE, row.names = NULL)
+
+knitr::kable(anger_fear_tbl, row.names = FALSE,
              caption = "Where anger and fear actually occur.")
 ```
 
@@ -2345,11 +2430,45 @@ questionnaire.
 They do not.
 
 ```{r appendix-emo-quality, echo=TRUE}
-knitr::kable(response_quality_table(
-               emotion_groupings(emotions_binary)[["emotionele betrokkenheid"]],
-               raw_items, scored_items, appendix_emo_sliders,
-               appendix_emo_duration, appendix_emo_involvement),
-             row.names = FALSE,
+# A battery of standard data-quality / satisficing indicators, compared
+# across the "emotionele betrokkenheid" groups (Kruskal-Wallis, uncorrected --
+# with this many indicators, ~1 significant result is expected by chance).
+quality_group <- emotion_groupings(emotions_binary)[["emotionele betrokkenheid"]]
+quality_share <- function(mat) rowMeans(matrix(mat, nrow = nrow(raw_items)), na.rm = TRUE)
+quality_profile <- colMeans(scored_items, na.rm = TRUE)
+
+quality_indicators <- list(
+  `invultijd (minuten, max 40)`        = pmin(appendix_emo_duration / 60, 40),
+  `langste reeks gelijke antwoorden`   = apply(raw_items, 1, function(r) {
+                                            r <- r[!is.na(r)]; max(rle(r)$lengths) }),
+  `aantal gebruikte schaalpunten`      = apply(raw_items, 1, function(r)
+                                            length(unique(r[!is.na(r)]))),
+  `SD over de attitude-items`          = apply(raw_items, 1, stats::sd, na.rm = TRUE),
+  `aandeel middenantwoorden (4)`       = quality_share(raw_items == 4),
+  `aandeel schaaluiteinden (1 of 7)`   = quality_share(raw_items %in% c(1, 7)),
+  `ja-zeggen (ruw gemiddelde)`         = rowMeans(raw_items, na.rm = TRUE),
+  `persoon-fit (r met groepsprofiel)`  = apply(scored_items, 1, function(r)
+                                            suppressWarnings(stats::cor(r, quality_profile,
+                                              use = "complete.obs"))),
+  `aandeel sliders op rond getal`      = quality_share(appendix_emo_sliders %% 10 == 0),
+  `aandeel sliders exact op 50`        = quality_share(appendix_emo_sliders == 50),
+  `SD over de beleidssliders`          = apply(appendix_emo_sliders, 1, stats::sd, na.rm = TRUE),
+  `aantal keer 'geen mening'`          = rowSums(is.na(appendix_emo_sliders)),
+  `betrokkenheidsslider (0-100)`       = appendix_emo_involvement
+)
+
+quality_rows <- lapply(names(quality_indicators), function(nm) {
+  x <- quality_indicators[[nm]]
+  means <- tapply(x, quality_group, mean, na.rm = TRUE)
+  p <- suppressWarnings(stats::kruskal.test(x, quality_group)$p.value)
+  data.frame(Indicator = nm,
+             setNames(as.data.frame(t(round(means, 2))), levels(quality_group)),
+             p = sprintf("%.3f%s", p, ifelse(p < .05, " *", "")),
+             check.names = FALSE, row.names = NULL)
+})
+response_quality_tbl <- do.call(rbind, quality_rows)
+
+knitr::kable(response_quality_tbl, row.names = FALSE,
              caption = "Standard satisficing indicators across the three engagement groups. Kruskal-Wallis, uncorrected.")
 ```
 
@@ -2386,7 +2505,27 @@ lens.
 ## B7. How the five groupings relate
 
 ```{r appendix-emo-overlap, echo=TRUE}
-knitr::kable(emotion_grouping_overlap(appendix_emo_all_groupings),
+# Cramer's V between every pair of groupings (including the substance and
+# political splits), to check the emotion groupings aren't just restating
+# something the report already has.
+cramers_v <- function(x, y) {
+  tab <- table(x, y)
+  if (min(dim(tab)) < 2) return(NA_real_)
+  sqrt(suppressWarnings(stats::chisq.test(tab)$statistic) /
+         (sum(tab) * (min(dim(tab)) - 1)))
+}
+n_groupings <- length(appendix_emo_all_groupings)
+overlap_mat <- matrix(NA_real_, n_groupings, n_groupings,
+                      dimnames = list(names(appendix_emo_all_groupings),
+                                      names(appendix_emo_all_groupings)))
+for (i in seq_len(n_groupings)) for (j in seq_len(n_groupings))
+  if (i < j) overlap_mat[i, j] <- round(cramers_v(appendix_emo_all_groupings[[i]],
+                                                  appendix_emo_all_groupings[[j]]), 2)
+emo_overlap_tbl <- as.data.frame(overlap_mat[-n_groupings, -1, drop = FALSE],
+                                 check.names = FALSE)
+emo_overlap_tbl[is.na(emo_overlap_tbl)] <- ""
+
+knitr::kable(emo_overlap_tbl,
              caption = "Cramer's V between every pair of groupings.")
 ```
 
