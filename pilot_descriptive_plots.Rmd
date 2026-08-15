@@ -1,0 +1,2455 @@
+---
+title: "Pilot inspection: descriptive plots per survey item"
+subtitle: "Attitudes towards drug policy -- pilot data check"
+author: "Timo van Ommeren"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    code_folding: hide
+    df_print: kable
+    section_divs: false
+---
+
+```{r setup, include=FALSE}
+# Global knitr options: hide code by default (supervisor sees plots, not code),
+# and suppress package start-up messages / warnings from the plot chunks.
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.width = 7,
+  dpi = 110,
+  # Vector output: the figures stay sharp at any zoom instead of being
+  # rasterised into pixels. svglite keeps the labels as real text (selectable,
+  # searchable, small files); it falls back to the built-in "svg" device if the
+  # package is missing. Set dev = "png" with fig.retina = 2 if you ever need
+  # bitmap output, e.g. for a Word export.
+  dev = if (requireNamespace("svglite", quietly = TRUE)) "svglite" else "svg"
+)
+
+# All generic mechanics (reading the export, filtering, building scales,
+# plotting) live in this separate file so the report stays focused on content.
+source("survey_plot_functions.R")
+
+# Official ReMoDe package (Hoffstadt et al., 2026), used on the Involvement tab
+# to estimate the number and location of modes in each distribution.
+# Install once with:  install.packages("remode")
+library(remode)
+
+# Everything for the Involvement x bimodality analysis lives in its own file
+# (it also uses the helpers above, so it must be sourced after them).
+source("involvement_analysis.R")
+
+# Data preparation for the interactive descriptive charts (demographic splits).
+source("descriptives_interactive.R")
+
+# Tables and figures behind the substance-use grouping, shown on the Appendix
+# tab (uses the grouping defined in descriptives_interactive.R, so it must be
+# sourced after it).
+source("substance_appendix.R")
+
+# Tables behind section B of the Appendix: the emotion questions.
+source("emotion_appendix.R")
+
+# Writes all per-item results back onto the item pool as a coloured spreadsheet
+# (called at the very end of this report, once every analysis has run).
+source("itempool_results.R")
+```
+
+```{=html}
+<style>
+/* intro "box" shown at the top of every block */
+.block-box{
+  border:1px solid #d0d7de;
+  border-left:5px solid #3B6EA5;
+  background:#f6f8fa;
+  padding:10px 16px;
+  margin:12px 0 18px;
+  border-radius:5px;
+}
+.block-box > :first-child{ margin-top:0; }
+.block-box > :last-child{ margin-bottom:0; }
+/* the SD / mean ordering toggle button */
+.sort-btn{
+  display:inline-block; margin-top:10px;
+  background:#3B6EA5; color:#fff; border:none;
+  padding:6px 12px; border-radius:4px; cursor:pointer; font-size:0.85em;
+}
+.sort-btn:hover{ background:#2e5985; }
+/* one chart per row, images scale to the page width */
+.plot-block{ display:flex; flex-direction:column; }
+.plot-item img{ max-width:100%; height:auto; }
+
+/* top-level tab bar */
+.tabbar{ position:sticky; top:0; z-index:20; background:#fff;
+  border-bottom:2px solid #3B6EA5; margin-bottom:14px; padding:6px 0; }
+.tabbtn{ background:#eef2f6; color:#33475b; border:1px solid #d0d7de;
+  border-bottom:none; padding:8px 16px; margin-right:4px; cursor:pointer;
+  border-radius:6px 6px 0 0; font-size:0.95em; }
+.tabbtn.active{ background:#3B6EA5; color:#fff; border-color:#3B6EA5; }
+
+/* involvement browser */
+.iv-controls{ position:sticky; top:46px; z-index:15; background:#f6f8fa;
+  border:1px solid #d0d7de; border-radius:6px; padding:12px 16px; margin-bottom:16px; }
+
+/* Split buttons come in three families. Each carries its family's colour as a
+   thick left edge, and turns fully that colour when active, so it is always
+   clear which kind of split is on screen without reading the labels. The
+   colours match the chart palettes in descriptives_browser.js. */
+.split-row{ display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
+.fam-label{ font-size:0.72em; text-transform:uppercase; letter-spacing:0.06em;
+  font-weight:bold; margin-left:12px; margin-right:2px; }
+.fam-demo-txt{ color:#3B6EA5; }
+.fam-subst-txt{ color:#2E7D5B; }
+.fam-emo-txt{ color:#C51B7D; }
+.desc-split-btn{ border-left-width:4px !important; border-left-style:solid !important; }
+.fam-all{ border-left-color:#8a8a8a !important; }
+.fam-demo{ border-left-color:#3B6EA5 !important; }
+.fam-subst{ border-left-color:#2E7D5B !important; }
+.fam-emo{ border-left-color:#C51B7D !important; }
+.fam-all.active{ background:#8a8a8a !important; border-color:#8a8a8a !important; color:#fff !important; }
+.fam-demo.active{ background:#3B6EA5 !important; border-color:#3B6EA5 !important; color:#fff !important; }
+.fam-subst.active{ background:#2E7D5B !important; border-color:#2E7D5B !important; color:#fff !important; }
+.fam-emo.active{ background:#C51B7D !important; border-color:#C51B7D !important; color:#fff !important; }
+.iv-def-btn{ background:#eef2f6; border:1px solid #cfd6dd; color:#33475b;
+  padding:5px 10px; margin:2px; border-radius:4px; cursor:pointer; font-size:0.82em; }
+.iv-def-btn.active{ background:#3B6EA5; color:#fff; border-color:#3B6EA5; }
+.iv-sub-row{ margin-top:10px; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.iv-sub-row input[type=range]{ flex:1; min-width:160px; }
+.iv-navbtn{ background:#3B6EA5; color:#fff; border:none; border-radius:4px;
+  padding:4px 10px; cursor:pointer; }
+.iv-readout{ font-weight:bold; color:#2e5985; min-width:230px; }
+.iv-legend{ font-size:0.78em; color:#555; margin-top:8px; }
+.iv-belief{ margin:6px 0 14px; border-bottom:1px solid #eee; padding-bottom:10px; }
+.iv-title{ font-weight:bold; font-size:0.95em; margin-bottom:2px; }
+.iv-sub{ color:#777; font-size:0.82em; margin-bottom:2px; }
+</style>
+```
+
+```{=html}
+<div class="tabbar">
+  <button class="tabbtn active" id="tabbtn-report"
+          onclick="showTab('report')">Descriptive report</button>
+  <button class="tabbtn" id="tabbtn-involvement"
+          onclick="showTab('involvement')">Involvement &times; bimodality</button>
+  <button class="tabbtn" id="tabbtn-analysis"
+          onclick="showTab('analysis')">Analyses</button>
+  <button class="tabbtn" id="tabbtn-appendix"
+          onclick="showTab('appendix')">Appendix: middelen &amp; emoties</button>
+</div>
+<div class="tabpane" id="pane-report">
+```
+
+# Purpose of this document
+
+This report is a **pilot check**, not a substantive analysis. For every survey
+item it shows a simple descriptive plot so I can inspect whether the items
+behave as intended: Did respondents understand the question? Does the phrasing
+push people towards a particular answer? Are the response options being used?
+No scales are computed and no hypotheses are tested here.
+
+**How labels are handled.** Nothing about the questions is typed into this
+report. The plots use the numeric **values** export for the data, while all
+question wording and answer labels are read from the **labels** export and
+matched to those values automatically. If an item is reworded in Qualtrics,
+re-exporting is enough for the plots to update. In normal use only the values
+file needs refreshing; the labels file is only needed as the codebook.
+
+```{r import}
+# ---- Import both Qualtrics exports -----------------------------------------
+# The VALUES file stores numeric codes (the data we plot); the LABELS file
+# stores the matching text (used to build readable answer scales and titles).
+data_values <- read_qualtrics_data("Data/Attitudeonderzoek_2026_values.csv")
+data_labels <- read_qualtrics_data("Data/Attitudeonderzoek_2026_labels.csv")
+
+# The full question wording per column, read from the labels export header.
+wording <- read_question_wording("Data/Attitudeonderzoek_2026_labels.csv")
+```
+
+# Data cleaning
+
+Cleaning happens in two steps, and **everything in this report — all three tabs
+— uses the result**.
+
+First, Qualtrics tags every response with a **Status** that records how it was
+generated: genuine responses collected through the distribution link
+(`IP Address`), rows created while *previewing* the survey, and rows created by
+the *test* tool. Only genuine responses belong in the pilot check.
+
+Second, **listwise deletion**: only respondents who answered *every* question
+are kept, so all analyses run on people who completed the survey.
+
+```{r response-type-overview}
+# Counts of each response type BEFORE filtering, so the cleaning is transparent.
+# Counted from the VALUES file (the up-to-date source of truth); the numeric
+# Status codes are translated to readable names via the labels file, using the
+# same ResponseId-based lookup as everywhere else. Counting the labels file
+# directly would undercount, since it may hold fewer rows than the values file.
+status_scale <- build_scale(data_values, data_labels, "Status")
+
+data_values %>%
+  mutate(`Response type` = status_scale$label[match(Status, status_scale$code)]) %>%
+  count(`Response type`, name = "Rows") %>%
+  arrange(desc(Rows))
+```
+
+```{r clean}
+## ---- EDITABLE DECISION ------------------------------------------------------
+COMPLETE_CASES_ONLY <- TRUE   # TRUE  = listwise deletion; keep only respondents
+                              #         who answered every question
+                              # FALSE = keep every genuine response and handle
+                              #         missings per analysis (pairwise)
+
+# The policy-preference sliders offer a "Geen mening" (no opinion) option, which
+# Qualtrics exports as an EMPTY CELL - indistinguishable from a skipped item at
+# first glance. Because that question also has ForceResponse switched on, a
+# blank cell from someone who completed the survey can only mean "Geen mening",
+# i.e. a genuine answer. Listing those columns here keeps such respondents in
+# the sample instead of deleting them as incomplete.
+NO_OPINION_COLS <- grep("^beleid_voorkeur_[0-9]+$", names(data_values), value = TRUE)
+## -----------------------------------------------------------------------------
+
+# Step 1: keep only genuine responses (Status == 0 / "IP Address").
+values_genuine <- keep_real_responses(data_values)
+n_genuine <- nrow(values_genuine)
+
+# Step 2: listwise deletion over all answer columns (Qualtrics metadata columns
+# are excluded from the test -- see keep_complete_cases()).
+values_clean <- if (COMPLETE_CASES_ONLY) {
+  keep_complete_cases(values_genuine, valid_blank_cols = NO_OPINION_COLS)
+} else values_genuine
+
+n_pilot <- nrow(values_clean)
+
+# Where the deleted respondents were losing data, so the cost is visible.
+dropped <- values_genuine[!(values_genuine$ResponseId %in% values_clean$ResponseId), ]
+if (nrow(dropped) > 0) {
+  miss_by_col <- sort(colSums(sapply(
+    dropped[setdiff(names(dropped), QUALTRICS_META_COLS)],
+    function(x) { x[x == ""] <- NA; is.na(x) })), decreasing = TRUE)
+  knitr::kable(
+    data.frame(question = names(miss_by_col[miss_by_col > 0]),
+               `respondents missing it` = as.integer(miss_by_col[miss_by_col > 0]),
+               check.names = FALSE)[1:min(10, sum(miss_by_col > 0)), ],
+    row.names = FALSE,
+    caption = paste0("Where the ", nrow(dropped),
+                     " removed respondents had missing answers (top 10 questions)"))
+}
+```
+
+### Reshaping the emotion question
+
+Qualtrics stores the emotion question with **all chosen emotions in one cell**
+per topic (e.g. `"1,2,4"`), which cannot be analysed directly. It is reshaped
+here, as part of cleaning, into **one binary variable per emotion × topic** —
+the form an attitude network needs, where each emotion is its own node.
+
+```{r emotions-binary, echo=TRUE}
+# ---- Emotions: multi-answer cells -> one binary variable per emotion x topic --
+# Each cell holds the codes the respondent ticked, comma separated ("1,2,4").
+emotion_cols  <- grep("^Q28_[0-9]+$", names(values_clean), value = TRUE)
+emotion_scale <- build_scale(data_values, data_labels, emotion_cols, multi = TRUE)
+emotion_scale <- emotion_scale[!grepl("^\\(code", emotion_scale$label), ]  # drop unlabelled
+
+# readable, syntactically valid pieces for the new column names
+topics   <- sub(".* - ", "", wording[emotion_cols])                  # alcohol, tabak, ...
+emotions <- gsub("[^a-z0-9]+", "_", tolower(emotion_scale$label))    # bang_bezorgd, ...
+
+emotions_binary <- data.frame(ResponseId = values_clean$ResponseId)
+for (i in seq_along(emotion_cols)) {
+  answers <- values_clean[[emotion_cols[i]]]
+  for (j in seq_along(emotions)) {
+    # anchor on comma or string end, so code "1" does not also match "12"
+    ticked <- grepl(paste0("(^|,)", emotion_scale$code[j], "(,|$)"), answers)
+    ticked[is.na(answers) | answers == ""] <- NA      # unanswered stays missing
+    emotions_binary[[paste0(topics[i], "_", emotions[j])]] <- as.integer(ticked)
+  }
+}
+
+# check: the binary variables per topic must add up to the number of codes in
+# the original cell
+stopifnot(identical(
+  as.integer(rowSums(emotions_binary[, grep(paste0("^", topics[1], "_"),
+                                            names(emotions_binary))])),
+  as.integer(lengths(strsplit(values_clean[[emotion_cols[1]]], ",")))
+))
+```
+
+This yields **`r ncol(emotions_binary) - 1` binary variables**
+(`r length(emotion_cols)` topics × `r nrow(emotion_scale)` emotions), named
+`topic_emotion` (e.g. `harddrugs_bang_bezorgd`), each 1 = ticked, 0 = not
+ticked, `NA` = the topic was not answered. They are available to every analysis
+in this report as `emotions_binary`, keyed by `ResponseId`.
+
+:::: {.block-box}
+**What the survey definition (.qsf) tells us about the data.** Checked against
+the export, and worth keeping in mind when reading everything below:
+
+- **"Geen mening" is stored as an empty cell.** The policy-preference sliders
+  carry a no-opinion option (`NotApplicable`), which Qualtrics exports as blank
+  — indistinguishable from a skipped item at a glance. Since that question also
+  has *ForceResponse* on, a blank from someone who finished can only mean
+  "Geen mening", so those cells are treated as valid answers, not missing data.
+- **Substance use is the only question that does not force a response.** Blanks
+  there would be genuine refusals (a sensible design choice for a sensitive
+  question) — in this sample nobody skipped it.
+- **Item order is randomised** within beliefs, behaviour, substance use and the
+  policy sliders, so order effects are controlled. The numbering used in this
+  report is the questionnaire's item order, not the order respondents saw.
+- **There is no display or skip logic anywhere in the survey.** That matters for
+  the planned network analysis: skip-structures induce artefactual dependencies
+  and are a known problem for network estimation (Burger et al., 2022).
+- **The two exports do not have the same columns**: the values file carries two
+  extra Qualtrics metadata columns. All code here matches columns *by name*, so
+  the two files stay aligned; a positional join would silently mismatch them.
+- Partial responses are stored after a week, the back button is enabled, and the
+  survey is multilingual (`UserLanguage` and `Q_Language` agree for every
+  respondent).
+::::
+
+Of the `r n_genuine` genuine responses, **`r n_pilot` completed every question**
+and form the analysis sample used throughout this report; `r n_genuine - n_pilot`
+were removed by listwise deletion. Because the sample is now complete, every
+plot and every analysis is based on the same `r n_pilot` people, and the *n*
+reported per plot equals `r n_pilot` unless a question was only shown to a
+subset. Answer scales are still built from the *full* export (including previews)
+so that every scale point is recovered even if this pilot never used it; the bars
+themselves only ever count the `r n_pilot` analysis respondents.
+
+# Response metadata: completion time & language
+
+:::: {.block-box}
+Two quick data-quality checks on the `r n_pilot` genuine responses before the
+item plots: how long each respondent took, and which survey language they used.
+Very short completion times can flag respondents who clicked through without
+reading; the language split shows how the bilingual pilot breaks down.
+::::
+
+```{r duration, fig.height=3.2, echo=FALSE}
+# One bar per respondent, sorted fastest -> slowest, in minutes.
+print(plot_duration_bars(values_clean[["Duration (in seconds)"]],
+                         title = "Completion time per respondent"))
+```
+
+```{r language, fig.height=2.4, echo=FALSE}
+# Survey language (UserLanguage) is metadata and is already readable, so it is
+# counted directly rather than via a code -> label scale.
+language_counts <- count_values(values_clean[["UserLanguage"]])
+print(plot_bar_horizontal(language_counts, "Survey language used",
+                          n_valid = attr(language_counts, "n_valid")))
+```
+
+# 1. Consent & background questions
+
+:::: {.block-box}
+Single-choice questions about consent and respondent background, shown as
+horizontal bars because their answer labels are long. These are a quick sanity
+check that the pilot sample looks the way it should. (Options nobody selected
+cannot get a label from the export, so only chosen options appear here.)
+::::
+
+```{r background, fig.height=3, echo=FALSE}
+background_cols <- c("consent", "leeftijd", "geslacht",
+                     "stad", "stemgedrag", "Q22")
+
+for (col in background_cols) {
+  scale   <- build_scale(data_values, data_labels, col)   # per-question scale
+  ct      <- tabulate_question(values_clean, col, scale)
+  print(plot_bar_horizontal(ct, wording[[col]],
+                            n_valid = attr(ct, "n_valid")))
+}
+```
+
+
+# 2. Beleidsvoorkeur, opvattingen, gedrag, gebruik, emoties en betrokkenheid
+
+:::: {.block-box}
+All item questions are drawn below. Two things are worth knowing.
+
+**The charts are interactive.** Use the buttons to split every question by
+**demografie**, **middelengebruik** or **emotie**; the button colours mark the
+three families.
+
+Because the groups differ in size, the grouped splits show the **percentage
+within each group** rather than raw counts — otherwise the comparison would
+mostly reflect how many people are in each group. The **emotion charts are the
+exception and show counts**: that question allows more than one answer, so a
+respondent can appear in several bars at once and the bars do not add up to the
+group — a percentage there would invite being read as a share of the group when
+it is nothing of the kind. The **as:** button switches the remaining charts
+between the two, for when the underlying numbers matter more than
+comparability. Age is shown as **stacked counts**, so each bar keeps its total
+height while showing its age composition. Respondents who fall outside
+a split (non-voters and "Anders" for politics, "Anders" for gender) are excluded
+from that view and counted underneath it.
+
+**Uncertainty.** Every bar carries a **Wilson 95% confidence interval**. These
+are intervals for a *proportion*, so they narrow as a group gets larger — which
+is the point, since the groups differ a lot in size (links 59, rechts 17). They
+are computed on the percentage scale and rescaled where the axis shows counts,
+so they mean the same thing on either kind of chart: a bar of 3 out of 5 carries
+a visibly wider interval than one of 30 out of 50, even though both are 60%. A
+standard deviation would not do this: the SD of the underlying 0/1 answers is
+about 0.5 whatever the group size, so it would hide exactly the difference we
+want to see. Wilson's interval is used rather than the textbook
+*p* ± 1.96·SE, which at these sizes runs below 0% or above 100% for the many
+near-empty categories here. Note the intervals are **marginal** (each category
+treated on its own) — fine for judging whether a difference is worth taking
+seriously, but not a test: with 7 categories × 3 groups × 19 items the
+multiplicity is severe. Stacked age bars carry no intervals, because the
+segments of a stack are not independent.
+
+**Two question types get extra treatment.** The 0–100 sliders are binned into
+their **seven policy options** (bin edges half-way between the labelled
+anchors), with the **full continuous distribution drawn behind the bars** as a
+smoothed curve at low opacity. Substance use carries an explicit
+**"overgeslagen"** category so refusals stay visible rather than disappearing.
+::::
+
+:::: {.block-box}
+**Definition of the two substance splits.** *Legal* means alcohol or nicotine;
+*illegal* means cannabis, psychedelica, MDMA, cocaine, speed or heroïne. Heavy
+painkillers and sleeping pills count as neither. Both splits describe how often
+a substance is used with the same four words, taken straight from the answer
+options: **nooit**, **vroeger** (*"niet (in het laatste jaar)"*), **soms**
+(*"wel eens (in het laatste jaar)"*) and **vaak** (*"vaak (in het laatste
+jaar)"*).
+
+**middelengebruik** — a ladder of overall substance use:
+
+| groep | definitie |
+|:--|:--|
+| **legaal soms** | no illegal substance in the last year, and no legal substance used *vaak* |
+| **legaal vaak** | no illegal substance in the last year, at least one legal substance used *vaak* |
+| **illegaal soms** | at least one illegal substance used *soms*, none used *vaak* |
+| **illegaal vaak** | at least one illegal substance used *vaak* |
+
+**gebruiksgeschiedenis** — a ladder of illegal-substance involvement only:
+
+| groep | definitie |
+|:--|:--|
+| **illegaal nooit** | never used any illegal substance |
+| **illegaal vroeger** | used one at some point, but not in the last year |
+| **illegaal soms** | at least one illegal substance used *soms*, none used *vaak* |
+| **illegaal vaak** | at least one illegal substance used *vaak* |
+
+Each label names the **heaviest** use a group reaches, so legal use is
+unrestricted in the last two groups of either split: someone in *illegaal soms*
+may well drink daily.
+
+Both splits are mutually exclusive and cover everyone, and their **last two
+groups contain exactly the same people**. They differ only in how they divide
+the 38 respondents who used no illegal substance in the last year: by how
+heavily those people drink and smoke, or by whether they ever used an illegal
+substance at all. The evidence behind both is on the **Appendix** tab.
+::::
+
+:::: {.block-box}
+**Definition of the emotion splits.** The emotion question asks, per topic,
+which of four emotions the respondent feels — ***boos***, ***bang / bezorgd***,
+***hoop***, ***blij*** — with an explicit ***geen van deze***. More than one
+answer is allowed.
+
+**The five topic buttons** show the **raw answers**: one group per answer
+option, with no recoding at all.
+
+| groep | definitie |
+|:--|:--|
+| **boos** | ticked *boos* about this topic |
+| **bang / bezorgd** | ticked *bang / bezorgd* |
+| **hoop** | ticked *hoop* |
+| **blij** | ticked *blij* |
+| **geen van deze** | ticked *geen van deze* |
+
+Since the question allows several answers, **these groups overlap**: someone who
+ticked both *bang* and *blij* about hard drugs appears in the *bang* bar **and**
+the *blij* bar. Ambivalence is therefore visible directly, as the same
+respondents turning up under a positive and a negative emotion, rather than
+being folded into a category of its own. The group sizes add up to more than the
+116 respondents, and how much more is itself the amount of multiple answering.
+
+**For that reason every chart switches to counts while an emotion topic is
+selected.** A percentage within overlapping groups is not a share of anything
+the reader can add up, and the **as:** button has no effect under these splits.
+
+**The drugsaffect button** summarises the two illegal-drug topics at once.
+Count the positive emotions (*hoop*, *blij*) and subtract the negative ones
+(*boos*, *bang*) over **softdrugs and harddrugs together**, giving a score from
+−4 to +4:
+
+| groep | definitie |
+|:--|:--|
+| **negatief** | score below 0 — more negative than positive emotions |
+| **onverschillig** | score 0 **because nothing was ticked** on either drug topic |
+| **gemengd** | score 0 **because positive and negative balance out** |
+| **positief** | score above 0 |
+
+The middle two both score zero but are not the same people — one group feels
+nothing, the other feels both. Only the two illegal-drug topics are counted:
+emotions about alcohol, tabak and drugsbeleid turn out to carry no information
+about drug-policy attitudes, which is shown in the **Appendix**.
+::::
+
+```{=html}
+<div class="iv-controls" style="top:46px">
+  <div class="split-row">
+    <button class="desc-split-btn sort-btn active fam-all" onclick="descSetSplit('all',this)">alle respondenten</button>
+    <span class="fam-label fam-demo-txt">demografie</span>
+    <button class="desc-split-btn sort-btn fam-demo" onclick="descSetSplit('politics',this)">politieke voorkeur</button>
+    <button class="desc-split-btn sort-btn fam-demo" onclick="descSetSplit('gender',this)">geslacht</button>
+    <button class="desc-split-btn sort-btn fam-demo" onclick="descSetSplit('age',this)">leeftijd</button>
+    <span class="fam-label fam-subst-txt">middelen</span>
+    <button class="desc-split-btn sort-btn fam-subst" onclick="descSetSplit('substance',this)">middelengebruik</button>
+    <button class="desc-split-btn sort-btn fam-subst" onclick="descSetSplit('history',this)">gebruiksgeschiedenis</button>
+    <span class="fam-label fam-emo-txt">emotie over</span>
+    <button class="desc-split-btn sort-btn fam-emo" onclick="descSetSplit('emo_alcohol',this)">alcohol</button>
+    <button class="desc-split-btn sort-btn fam-emo" onclick="descSetSplit('emo_tabak',this)">tabak</button>
+    <button class="desc-split-btn sort-btn fam-emo" onclick="descSetSplit('emo_softdrugs',this)">softdrugs</button>
+    <button class="desc-split-btn sort-btn fam-emo" onclick="descSetSplit('emo_harddrugs',this)">harddrugs</button>
+    <button class="desc-split-btn sort-btn fam-emo" onclick="descSetSplit('emo_drugsbeleid',this)">drugsbeleid</button>
+    <button class="desc-split-btn sort-btn fam-emo" onclick="descSetSplit('affect',this)">drugsaffect (samengevat)</button>
+    &nbsp;<button class="sort-btn active" onclick="descToggleCI(this)">95% CI: aan</button>
+    <button class="sort-btn" onclick="descToggleCounts(this)">as: % binnen groep</button>
+  </div>
+  <div class="iv-legend" id="desc-legend"></div>
+</div>
+```
+
+## 2.1 Beleidsvoorkeur (7 beleidsopties + geen mening)
+
+```{r policy-no-opinion, echo=TRUE}
+# "Geen mening" is exported as an empty cell, so it is counted explicitly here
+# and shown as its own category in the charts rather than dropped.
+no_opinion <- data.frame(
+  substance = sapply(NO_OPINION_COLS, function(v) item_title(wording[[v]])),
+  `geen mening (n)` = sapply(values_clean[NO_OPINION_COLS],
+                             function(x) sum(is.na(x) | x == "")),
+  check.names = FALSE, row.names = NULL
+)
+no_opinion$`geen mening (%)` <- round(100 * no_opinion$`geen mening (n)` /
+                                        nrow(values_clean), 1)
+knitr::kable(no_opinion, row.names = FALSE,
+             caption = paste0("Respondenten die 'Geen mening' kozen (N = ",
+                              nrow(values_clean), ")"))
+```
+
+```{=html}
+<div id="desc-block-beleid_voorkeur"></div>
+```
+
+## 2.2 Opvattingen (beliefs)
+
+```{=html}
+<button class="sort-btn" onclick="descToggleOrder('beliefs',this)">Volgorde: vragenlijst</button>
+<div id="desc-block-beliefs"></div>
+```
+
+## 2.3 Gedrag
+
+```{=html}
+<button class="sort-btn" onclick="descToggleOrder('gedrag_beleid',this)">Volgorde: vragenlijst</button>
+<div id="desc-block-gedrag_beleid"></div>
+```
+
+## 2.4 Middelengebruik
+
+```{=html}
+<button class="sort-btn" onclick="descToggleOrder('gebruik_ooit',this)">Volgorde: vragenlijst</button>
+<div id="desc-block-gebruik_ooit"></div>
+```
+
+## 2.5 Emoties per onderwerp
+
+Share of respondents ticking each emotion (an emotion can be ticked together
+with others, so the bars need not sum to 100%).
+
+```{=html}
+<div id="desc-block-emotions"></div>
+```
+
+### Elke combinatie van emoties
+
+Every distinct combination a respondent actually gave, per topic — so a mixed
+answer such as *bang / bezorgd + blij* is visible as its own response option
+rather than being split across two bars.
+
+```{r emotion-combinations, echo=TRUE, fig.height=3.4}
+# One horizontal bar per observed combination, per topic. The emotion codes in a
+# cell are sorted first so that "2,4" and "4,2" count as the same combination.
+for (i in seq_along(emotion_cols)) {
+  combo <- sapply(strsplit(values_clean[[emotion_cols[i]]], ","), function(z)
+    paste(emotion_scale$label[match(sort(as.numeric(trimws(z))),
+                                    as.numeric(emotion_scale$code))],
+          collapse = " + "))
+  tab <- as.data.frame(table(combination = combo), stringsAsFactors = FALSE)
+  tab <- tab[order(tab$Freq), ]
+  tab$combination <- factor(tab$combination, levels = tab$combination)
+
+  print(
+    ggplot(tab, aes(x = Freq, y = combination)) +
+      geom_col(fill = "#3B6EA5", width = 0.75) +
+      geom_text(aes(label = Freq), hjust = -0.3, size = 3, colour = "grey20") +
+      scale_x_continuous(expand = expansion(mult = c(0, 0.12))) +
+      labs(title = paste0("Emotiecombinaties — ", topics[i]),
+           subtitle = paste0(nrow(tab), " verschillende combinaties, n = ",
+                             sum(tab$Freq), " respondenten"),
+           x = "aantal respondenten", y = NULL) +
+      theme_minimal(base_size = 11) +
+      theme(plot.title = element_text(face = "bold", size = 11),
+            plot.subtitle = element_text(colour = "grey40", size = 9),
+            panel.grid.major.y = element_blank())
+  )
+}
+```
+
+## 2.6 Betrokkenheid
+
+```{=html}
+<div id="desc-block-betrokkenheid"></div>
+```
+
+```{r descriptives-data, echo=TRUE, results='asis'}
+# Counts per response category, overall and per demographic group, for every
+# item question. The charts are drawn from this in the browser (see
+# descriptives_browser.js), which is what makes the split buttons instant.
+desc_data <- build_descriptives_data(
+  values_clean, data_values, data_labels, wording, emotions_binary,
+  qsf_path = "Attitudeonderzoek_2026.qsf",
+  emotion_topics = topics, emotion_names = emotions,
+  emotion_labels = emotion_scale$label)
+
+cat('<script>window.DESC_DATA = ',
+    jsonlite::toJSON(desc_data, auto_unbox = TRUE, digits = 3, na = "null"),
+    ';</script>', sep = '')
+cat('<script>', paste(readLines("descriptives_browser.js", warn = FALSE),
+                      collapse = "\n"), '</script>', sep = '\n')
+```
+
+---
+
+*Generated for pilot item inspection. Data from the values export in `Data/`;
+answer labels and question wording from the labels export; helper functions in
+`survey_plot_functions.R`.*
+
+```{=html}
+<hr>
+<h2>References</h2>
+<div class="block-box" style="font-size:0.9em">
+<p>R Core Team (2024). <em>R: A Language and Environment for Statistical
+Computing.</em> R Foundation for Statistical Computing, Vienna.
+https://www.R-project.org/</p>
+
+<p>Wickham, H. (2016). <em>ggplot2: Elegant Graphics for Data Analysis.</em>
+Springer-Verlag New York.</p>
+
+<p>Xie, Y., Allaire, J. J., &amp; Grolemund, G. (2018). <em>R Markdown: The
+Definitive Guide.</em> Chapman &amp; Hall/CRC.</p>
+
+<p>&Zcaron;uljevi&cacute;, M. F., Buljan, I., Leskur, M., Kaliterna, M., Hren, D.,
+&amp; Duplan&ccaron;i&cacute;, D. (2022). Validation of a new instrument for
+assessing attitudes on psychedelics in the general population.
+<em>Scientific Reports, 12</em>, 18225.
+https://doi.org/10.1038/s41598-022-23056-5</p>
+</div>
+```
+
+```{=html}
+</div> <!-- end pane-report -->
+<div class="tabpane" id="pane-involvement" style="display:none">
+```
+
+```{=html}
+<h1>Involvement &times; bimodality (exploratory)</h1>
+<div class="block-box">
+Does involvement change the <em>shape</em> of the belief distributions? The
+theoretical prediction is that more involved respondents hold less nuanced,
+more polarised views &mdash; so <strong>bimodality should increase</strong>
+with involvement (two peaks at the ends rather than a single central hump).
+<br><br>
+Each belief item below is split into <strong>5 involvement subgroups</strong>
+(0&ndash;20, 20&ndash;40, &hellip;, 80&ndash;100). Pick how involvement is
+defined &mdash; each of the three involvement questions on its own, or the three
+combined (their mean) &mdash; then <strong>drag the slider from low to high
+involvement</strong> and watch each distribution morph. Bars are the
+<strong>percentage of that subgroup</strong> (so unequal group sizes stay
+comparable); the per-item y-axis is fixed across subgroups so the shape change
+is what you see. Small subgroups (low n, shown per item) are noisy &mdash; read
+them with care.
+<br><br>
+Each chart's subtitle reports the <strong>number of modes</strong> estimated by
+the <strong>ReMoDe package</strong> (Hoffstadt et&nbsp;al., 2026): a category
+counts as a mode when its frequency is <em>significantly</em> higher (bootstrap
+test) than the lowest frequency to its left and to its right, applied
+recursively.
+<br><br>
+<strong>How the items are ranked.</strong> There is no standard
+&ldquo;modality-increase index&rdquo; in the literature, so the ranking follows
+the approach of <strong>Hoffstadt et&nbsp;al. (2025)</strong> &mdash; the same
+group as the ReMoDe authors, studying this exact question (involvement as a
+polarising factor). Each subgroup's distribution is first <em>classified</em>
+from its modality <em>and</em> from whether a mode sits at the neutral middle
+category:
+<ul style="margin:6px 0">
+<li><strong>not polarised</strong> &ndash; unimodal;</li>
+<li><strong>weakly polarised</strong> &ndash; multimodal, but a mode still sits
+    at the middle category (a moderate common ground survives);</li>
+<li><strong>strongly polarised</strong> &ndash; multimodal with no mode at the
+    middle (the sample splits into opposing camps).</li>
+</ul>
+Items are then ordered by the <strong>change in this class</strong> from the
+lowest to the highest involvement subgroup. Ties are broken by how many of the
+paper's six supporting indicators hold (multimodal at high involvement, unimodal
+at low, higher SD at high, smaller share choosing the middle category, larger
+median absolute deviation from the scale midpoint, and no mode at the middle).
+Both are shown under every chart.
+<br><br>
+<strong>Steps 1&ndash;6 run the authors' own code</strong>, sourced from a local
+clone of their replication repository
+(<code>github.com/mfhstdt/involvement_polarization</code>):
+<code>split_involvement()</code> forms the subgroups,
+<code>mid_prop()</code> the share choosing the middle category and
+<code>median_AD()</code> the median absolute deviation from the midpoint.
+Their <code>split_involvement()</code> produces <strong>4 quartiles</strong>
+(equal-sized groups), which also removes the power problem &mdash; ReMoDe only
+declares a mode when a peak is <em>significantly</em> higher than its
+neighbours, so a small subgroup returns few modes for lack of power rather than
+because it is flat.
+<br><br>
+The one place we depart from their code is modality itself: they used their
+ANAM density method, while we use the <strong>ReMoDe package</strong> &mdash; the
+successor method by the same group. ReMoDe additionally returns the
+<em>location</em> of each mode, so their &ldquo;is there a mode at the middle
+category?&rdquo; criterion (which they judged by eye from density plots) is
+evaluated automatically here. Detected modes are <strong>coloured in every
+chart</strong>, so the modality estimate can be read directly off the bars.
+Set <code>IV_BIN_METHOD</code> to <code>"quantile"</code> (5 quintiles) or
+<code>"equal_width"</code> (fixed 0&ndash;20 / 20&ndash;40 bins) to change the
+grouping.
+<br><br>
+<strong>How reliable is each classification?</strong> With roughly 35&ndash;40
+respondents per subgroup, a mode count can rest on a handful of people, so every
+classification that feeds the ranking is checked with
+<code>remode::remode_stability()</code>. That function <em>jackknifes</em> the
+distribution: it deletes a growing share of the data (10%, 20%, &hellip;),
+re-runs <code>remode()</code> 100 times at each step, and records the largest
+share that can be removed while the majority of resamples still recover the
+original number of modes. That figure is reported per subgroup as
+&ldquo;<em>stable to X% removal</em>&rdquo;, and a comparison is marked
+<span style="color:#B22222">&#9888; unstable</span> when either end fails to
+survive <code>IV_STABLE_MIN</code> (currently 40%).
+<ul style="margin:6px 0">
+<li><strong>Only the two subgroups that drive the ranking are tested</strong>
+    (lowest and highest), because the check is expensive; results are cached in
+    <code>remode_stability_cache.rds</code>, keyed on the count vector, so
+    re-knitting is instant. Delete that file to recompute &mdash; it also
+    rebuilds automatically once new data changes the counts.</li>
+<li>The displayed mode counts always use the <strong>bootstrap</strong> test,
+    which the ReMoDe paper recommends at small N. Inside the jackknife the
+    faster <strong>binomial</strong> test is used
+    (<code>IV_STAB_TEST</code>): it makes the whole grid take about a minute
+    instead of ~23 minutes, and on this data it is the <em>more conservative</em>
+    of the two, i.e. it errs towards flagging. Set it to
+    <code>"bootstrap"</code> for the slower, more exact route.</li>
+<li>Flagged items are <strong>still ranked</strong> &mdash; nothing is hidden,
+    the marker simply tells you how much weight the comparison can bear.</li>
+</ul>
+<em>Note:</em> the package's <code>location_stability</code> output is not used,
+as it currently returns empty (<code>remode_stability()</code> reads
+<code>remode_result$modes</code> while <code>remode()</code> returns
+<code>mode_indeces</code>); only <code>stable_until</code> is taken.
+</div>
+
+<div class="iv-controls">
+  <div><strong>Involvement defined by:</strong>
+    <span id="iv-def-buttons"></span>
+  </div>
+  <div class="iv-sub-row">
+    <button class="iv-navbtn" onclick="ivStep(-1)">&#9664; less</button>
+    <input type="range" id="iv-slider" min="1" max="5" step="1" value="1"
+           oninput="ivSetSub(parseInt(this.value))">
+    <button class="iv-navbtn" onclick="ivStep(1)">more &#9654;</button>
+    <span class="iv-readout" id="iv-readout"></span>
+  </div>
+  <div style="margin-top:10px;">
+    <strong>Order items:</strong>
+    <button class="sort-btn" id="iv-order-btn" data-current="survey"
+            onclick="ivToggleOrder(this)">
+      Survey order — click to sort by increase in polarisation</button>
+  </div>
+  <div class="iv-legend" id="iv-legend"></div>
+</div>
+
+<div id="iv-mount">
+  <p style="color:#999">Loading charts… if this stays blank, open the HTML file
+  directly in a web browser (Chrome / Firefox / Edge) rather than the RStudio
+  Viewer.</p>
+</div>
+```
+
+```{r involvement-data, echo=TRUE, results='asis'}
+## ---- EDITABLE DECISIONS for the involvement analysis ------------------------
+IV_BIN_METHOD <- "authors"   # "authors"     = split_involvement() from the
+                             #                 authors' repository -> 4 quartiles
+                             # "quantile"    = equal-sized quintiles (5 groups)
+                             # "equal_width" = fixed 0-20 / 20-40 / ... bins
+IV_REPO       <- "involvement_polarization"  # local clone of
+                             # github.com/mfhstdt/involvement_polarization
+IV_MIN_N      <- 20          # a subgroup must have at least this many
+                             #   respondents to enter the ranking
+IV_N_BOOT     <- 2000        # bootstrap resamples for remode() (package default
+                             #   is 10000; 2000 keeps knitting fast)
+## Stability check (remode::remode_stability). It jackknifes each distribution,
+## so it is slow; results are cached in IV_STAB_CACHE and only the two subgroups
+## that drive the ranking are checked. Delete the cache file to recompute.
+IV_STABILITY  <- TRUE
+IV_STABLE_MIN <- 40          # a classification counts as stable if it survives
+                             #   at least this % of the data being removed
+IV_STAB_ITER  <- 100         # jackknife resamples per removal step
+IV_STAB_STEPS <- 10          # removal steps (10 -> 0,10,20,...,100 %)
+IV_STAB_TEST  <- "binomial"  # significance test used INSIDE the jackknife.
+                             #   "binomial"  ~1 min for the whole grid
+                             #   "bootstrap" more exact at small N, ~23 min
+                             #   (the displayed mode counts always use bootstrap)
+IV_STAB_CACHE <- "remode_stability_cache.rds"
+## -----------------------------------------------------------------------------
+
+# Build the full data cube (belief x involvement-definition x subgroup).
+#   step 1 (split)      -> split_involvement()  [authors' code]
+#   step 2 (modality)   -> remode::remode()     [ReMoDe package]
+#   step 3 (classify)   -> polarization_class() [their Fig. 3 criteria]
+#   step 4 (dispersion) -> mid_prop(), median_AD() [authors' code]
+#   steps 5-6 (compare) -> their Table 3 indicators
+# The charts are drawn client-side from this JSON.
+iv_data <- build_involvement_data(values_clean, data_values, data_labels, wording,
+                                  slider_prefix = "beleid_voorkeur",
+                                  qsf_path      = "Attitudeonderzoek_2026.qsf",
+                                  bin_method   = IV_BIN_METHOD,
+                                  authors_repo = IV_REPO,
+                                  min_n_rank   = IV_MIN_N,
+                                  remode_boot  = IV_N_BOOT,
+                                  stability       = IV_STABILITY,
+                                  stable_min      = IV_STABLE_MIN,
+                                  stab_iterations = IV_STAB_ITER,
+                                  stab_steps      = IV_STAB_STEPS,
+                                  stab_test       = IV_STAB_TEST,
+                                  stability_cache = IV_STAB_CACHE)
+cat('<script>window.IV_DATA = ',
+    jsonlite::toJSON(iv_data, auto_unbox = TRUE, digits = 3, na = "null"),
+    ';</script>', sep = '')
+```
+
+```{=html}
+<hr>
+<h2>References</h2>
+<div class="block-box" style="font-size:0.9em">
+<p>Hoffstadt, M., Waldorp, L., Garcia-Bernardo, J., &amp; van der Maas, H. (2026).
+ReMoDe &ndash; Recursive modality detection in distributions of ordinal data.
+<em>British Journal of Mathematical and Statistical Psychology</em>.
+https://doi.org/10.1111/bmsp.70037 &middot; Software (MIT):
+https://github.com/hvdmaas/remode</p>
+
+<p>Hoffstadt, M., Smal, I., van der Maas, H., &amp; Garcia-Bernardo, J. (2025).
+Involvement as a polarizing factor? A comprehensive multi-method analysis across
+representative datasets. <em>European Journal of Social Psychology, 55</em>(2),
+193&ndash;212. https://doi.org/10.1002/ejsp.3132 &middot; Code:
+https://github.com/mfhstdt/involvement_polarization</p>
+
+<p>Lelkes, Y. (2016). Mass polarization: Manifestations and measurements.
+<em>Public Opinion Quarterly, 80</em>(S1), 392&ndash;410.</p>
+
+<p>Pavlopoulos, J., &amp; Likas, A. (2023). Distance from unimodality for the
+assessment of opinion polarization. <em>Cognitive Computation, 15</em>,
+2028&ndash;2038.</p>
+
+<p>Selke, T., Bayarri, M. J., &amp; Berger, J. O. (2001). Calibration of p values
+for testing precise null hypotheses. <em>The American Statistician, 55</em>,
+62&ndash;71.</p>
+
+<p>van der Maas, H. L. J., Dalege, J., &amp; Waldorp, L. (2020). The polarization
+within and across individuals: The hierarchical Ising opinion model.
+<em>Journal of Complex Networks, 8</em>, cnaa010.</p>
+</div>
+```
+
+```{=html}
+</div> <!-- end pane-involvement -->
+<div class="tabpane" id="pane-analysis" style="display:none">
+<h1>Analyses (pilot phase)</h1>
+
+<div class="block-box">
+<strong>Why only simple correlations for now?</strong> The end goal is a
+psychological <em>network</em> of these attitude items, but network estimation
+needs a much larger sample than this pilot: at small N the regularised
+estimators used in the field (e.g.&nbsp;EBICglasso) give <em>unstable</em> edge
+structures and poor specificity, so a network fitted now would not be
+trustworthy (Burger et&nbsp;al., 2022). The pilot is therefore for
+<strong>refining the instrument</strong>, and the checks below are chosen with
+that paper's reporting standards in mind:
+<ul>
+<li><strong>Redundancy / &ldquo;topological overlap&rdquo; (their Box&nbsp;A,
+    Instrument design).</strong> Items from one questionnaire can be nearly
+    redundant; a strongly correlated pair produces an artificially strong edge
+    and distorts centrality later. Screening within-block correlations now lets
+    you spot pairs that may be measuring the same thing and could be
+    reworded, merged, or dropped. The threshold below (|r|&nbsp;&gt;&nbsp;0.5)
+    is a <em>pragmatic screen</em>, not a rule from the paper &mdash; the paper
+    motivates checking redundancy but does not fix a cut-off (formal tests such
+    as <code>goldbricker</code> exist for later).</li>
+<li><strong>Variable distribution / variance.</strong> Floor- and ceiling
+    effects and near-zero variance restrict range and bias edges and centrality.
+    The Descriptive-report tab already shows every item's distribution &mdash;
+    watch for items where almost everyone picks one option.</li>
+<li><strong>Deterministic relations &amp; skip-structures.</strong> Do not later
+    put a sum-score in the network together with its component items, and be
+    careful with items only shown to some respondents (skip logic); both induce
+    artefactual dependencies. Worth checking the item pool for these now.</li>
+<li><strong>Measurement level drives the estimator.</strong> These are ordinal
+    Likert / 0&ndash;100 slider items, so plan an ordinal-appropriate estimator
+    (e.g.&nbsp;polychoric-based EBICglasso, or <code>mgm</code> for mixed types),
+    and report it. That is why the screen below uses <em>Spearman</em>
+    (rank-based) rather than Pearson correlations.</li>
+<li><strong>Plan the accuracy / stability checks.</strong> When N is large
+    enough, assess edge-weight accuracy with a bootstrap (<code>bootnet</code>)
+    and centrality stability with the case-drop bootstrap (CS-coefficient,
+    ideally &ge;&nbsp;0.5). Running these on the pilot will simply show poor
+    stability &mdash; a concrete signal of how much more data you need.</li>
+<li><strong>Report everything.</strong> All preprocessing (recoding, collapsing
+    categories, missing-data handling), the estimator and its settings, software
+    versions and the random seed &mdash; so the eventual network is reproducible.</li>
+</ul>
+The table(s) below list, per block, the item pairs whose Spearman
+correlation exceeds the threshold. The code is intentionally plain base R so you
+can read and edit it (change <code>blocks</code>, <code>threshold</code>, or
+<code>method</code>).
+</div>
+```
+
+```{r analysis-correlations, echo=TRUE, results='asis', message=FALSE, warning=FALSE, fig.height=6.2, fig.width=9.5}
+# ---- Within-block correlation matrices: a pilot redundancy screen -----------
+# One matrix per block of items. Spearman correlations (the items are ordinal);
+# the colour runs blue (negative) - white (zero) - red (positive), so a strongly
+# red off-diagonal cell is a candidate for redundancy: near-duplicate items
+# inflate edges and distort centrality once a network is estimated
+# (Burger et al., 2022). Pairs at or above `threshold` are outlined in black.
+
+blocks <- list(                       # block label -> variable-name prefix
+  "Beliefs"           = "beliefs",
+  "Behaviour"         = "gedrag_beleid",
+  "Substance use"     = "gebruik_ooit",
+  "Policy preference" = "beleid_voorkeur",
+  "Involvement"       = "betrokkenheid"
+)
+threshold <- 0.5          # flag pairs at or above this |r|
+method    <- "spearman"   # ordinal-appropriate; use "pearson" if you prefer
+TEXT_CAP  <- 46           # characters of item wording shown on the row axis
+
+for (block_name in names(blocks)) {
+  cols <- grep(paste0("^", blocks[[block_name]], "_[0-9]+$"),
+               names(values_clean), value = TRUE)
+  if (length(cols) < 2) next
+  cols <- cols[order(as.numeric(sub(".*_", "", cols)))]
+
+  item_matrix <- sapply(values_clean[cols], function(x) suppressWarnings(as.numeric(x)))
+  numbers   <- sub(".*_", "", cols)
+  full_text <- sub("^.*? - ", "", gsub("[\r\n]+", " ", wording[cols]))
+  # The ROW axis carries the item wording itself, so a cell can be read without
+  # looking anything up. The text is capped at TEXT_CAP characters (with an
+  # ellipsis) rather than being allowed to run off the panel; the columns keep
+  # the bare numbers, since the wording cannot be shown twice at a readable size.
+  row_labels <- paste0(numbers, ". ", cap_text(full_text, TEXT_CAP))
+  colnames(item_matrix) <- numbers
+
+  R <- cor(item_matrix, use = "pairwise.complete.obs", method = method)
+
+  # long format for a tile plot; keep the lower triangle plus the diagonal
+  long <- expand.grid(row = numbers, col = numbers, stringsAsFactors = FALSE)
+  long$r <- as.vector(R)
+  long <- long[match(long$row, numbers) >= match(long$col, numbers), ]
+  long$flag <- abs(long$r) >= threshold & long$row != long$col
+  long$row_lab <- factor(row_labels[match(long$row, numbers)], levels = row_labels)
+  long$col <- factor(long$col, levels = numbers)
+
+  n_flag <- sum(long$flag)
+  cat("\n\n###", block_name, paste0("(", length(cols), " items, ", n_flag,
+      " pair", if (n_flag != 1) "s", " with |r| >= ", threshold, ")"), "\n\n")
+
+  print(
+    ggplot(long, aes(x = col, y = row_lab, fill = r)) +
+      geom_tile(colour = "white") +
+      geom_tile(data = long[long$flag, ], colour = "black", fill = NA) +
+      geom_text(aes(label = ifelse(as.character(col) == row, "",
+                                   sub("^0", "", sprintf("%.2f", r)))),
+                size = if (length(cols) > 12) 2.1 else 2.8, colour = "grey15") +
+      scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B",
+                           midpoint = 0, limits = c(-1, 1), name = "r") +
+      scale_y_discrete(limits = rev(row_labels)) +
+      labs(x = NULL, y = NULL) +
+      theme_minimal(base_size = 9) +
+      theme(axis.text.x = element_text(size = 8, colour = "grey15"),
+            axis.text.y = element_text(size = 7.5, colour = "grey15", hjust = 1),
+            panel.grid = element_blank())
+  )
+}
+```
+
+### All blocks together
+
+The matrices above only look *within* a block, which is where near-duplicate
+wording is most likely. Redundancy can cross blocks too — a belief item may
+track a policy slider closely — so the same screen is repeated over every item at
+once. Items are prefixed with their block (**B** beliefs, **G** gedrag,
+**S** middelengebruik, **P** beleidsvoorkeur, **I** betrokkenheid) and the
+numbers match the per-block matrices above, where the full wording is shown.
+
+```{r analysis-correlations-all, echo=TRUE, message=FALSE, warning=FALSE, fig.height=9.5, fig.width=9.5}
+# ---- One matrix over every item in the survey -------------------------------
+# Same method and threshold as the per-block matrices. Only the strongest pairs
+# are labelled with their r: at 46 x 46 the numbers are unreadable, and what
+# matters here is WHERE the strong blocks of correlation sit, not their exact
+# size. Thin white lines separate the blocks.
+block_prefix <- c(beliefs = "B", gedrag_beleid = "G", gebruik_ooit = "S",
+                  beleid_voorkeur = "P", betrokkenheid = "I")
+
+all_cols <- unlist(lapply(names(block_prefix), function(pfx) {
+  cl <- grep(paste0("^", pfx, "_[0-9]+$"), names(values_clean), value = TRUE)
+  cl[order(as.numeric(sub(".*_", "", cl)))]
+}))
+all_labels <- unlist(lapply(names(block_prefix), function(pfx) {
+  cl <- grep(paste0("^", pfx, "_[0-9]+$"), names(values_clean), value = TRUE)
+  cl <- cl[order(as.numeric(sub(".*_", "", cl)))]
+  paste0(block_prefix[[pfx]], sub(".*_", "", cl))
+}))
+
+all_matrix <- sapply(values_clean[all_cols], function(x) suppressWarnings(as.numeric(x)))
+colnames(all_matrix) <- all_labels
+R_all <- cor(all_matrix, use = "pairwise.complete.obs", method = method)
+
+long_all <- expand.grid(row = all_labels, col = all_labels, stringsAsFactors = FALSE)
+long_all$r <- as.vector(R_all)
+long_all <- long_all[match(long_all$row, all_labels) >= match(long_all$col, all_labels), ]
+long_all$flag <- abs(long_all$r) >= threshold & long_all$row != long_all$col
+long_all$row <- factor(long_all$row, levels = all_labels)
+long_all$col <- factor(long_all$col, levels = all_labels)
+
+# where one block ends and the next begins, for the separator lines
+block_ends <- head(cumsum(vapply(names(block_prefix), function(pfx)
+  sum(grepl(paste0("^", pfx, "_[0-9]+$"), names(values_clean))), numeric(1))), -1)
+
+ggplot(long_all, aes(x = col, y = row, fill = r)) +
+  geom_tile(colour = "white", size = 0.15) +
+  geom_tile(data = long_all[long_all$flag, ], colour = "black", fill = NA, size = 0.4) +
+  geom_text(data = long_all[long_all$flag, ],
+            aes(label = sub("^0", "", sprintf("%.2f", r))), size = 1.9, colour = "grey10") +
+  geom_vline(xintercept = block_ends + 0.5, colour = "grey40", size = 0.35) +
+  geom_hline(yintercept = block_ends + 0.5, colour = "grey40", size = 0.35) +
+  scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B",
+                       midpoint = 0, limits = c(-1, 1), name = "r") +
+  scale_y_discrete(limits = rev(all_labels)) +
+  coord_fixed() +
+  labs(x = NULL, y = NULL) +
+  theme_minimal(base_size = 8) +
+  theme(axis.text.x = element_text(size = 6, angle = 90, hjust = 1, vjust = 0.5,
+                                   colour = "grey15"),
+        axis.text.y = element_text(size = 6, colour = "grey15"),
+        panel.grid = element_blank())
+```
+
+```{r analysis-correlations-all-flagged, echo=TRUE}
+# The cross-block pairs that clear the threshold, listed with their wording so
+# the matrix above does not have to be squinted at.
+cross <- long_all[long_all$flag, ]
+# as.character() is essential here: `row` and `col` are factors by this point,
+# and sub() on a factor works on its integer codes, not its labels - which
+# silently emptied this table when it was written without the conversion.
+cross$code_row  <- as.character(cross$row)
+cross$code_col  <- as.character(cross$col)
+cross$block_row <- sub("[0-9]+$", "", cross$code_row)
+cross$block_col <- sub("[0-9]+$", "", cross$code_col)
+cross <- cross[cross$block_row != cross$block_col, ]
+cross <- cross[order(-abs(cross$r)), ]
+
+if (nrow(cross) == 0) {
+  cat("No cross-block pair reaches |r| >=", threshold, "\n")
+} else {
+  label_of <- function(code) {
+    pfx <- names(block_prefix)[match(sub("[0-9]+$", "", code), block_prefix)]
+    v <- paste0(pfx, "_", sub("^[A-Z]", "", code))
+    paste0(code, ". ", cap_text(sub("^.*? - ", "", gsub("[\r\n]+", " ", wording[[v]])), 55))
+  }
+  knitr::kable(data.frame(
+    item_1 = vapply(cross$code_row, label_of, character(1)),
+    item_2 = vapply(cross$code_col, label_of, character(1)),
+    r = round(cross$r, 2), row.names = NULL, check.names = FALSE),
+    row.names = FALSE,
+    caption = paste0("Cross-block pairs with |r| >= ", threshold))
+}
+```
+
+```{=html}
+<hr>
+<h1>Item &amp; sub-scale analysis (APQ pilot approach)</h1>
+
+<div class="block-box">
+This section follows the pilot procedure used to develop the <em>Attitudes on
+Psychedelics Questionnaire</em> (APQ; &Zcaron;uljevi&cacute; et&nbsp;al., 2022),
+who wrote: &ldquo;Content examination of 83 items was performed using principal
+component analysis to group items into sub-scales &hellip; We examined
+inter-item correlations, item-total correlations, and sub-scale and total
+reliability. We calculated a mean score for each item to see if any had a
+deviation of response distribution to either extremely negative or positive
+answers.&rdquo; The same five steps are applied below to our 23 Likert items
+(19 belief + 4 behaviour items, all 1&ndash;7).
+<br><br>
+<strong>Every decision is editable.</strong> Recoding direction and item
+categories live in <code>item_metadata.csv</code>; sub-scale names live in
+<code>subscale_labels.csv</code>; all thresholds are set in the single
+<em>Decisions</em> chunk below. Analyses use <code>psych</code> and base R only.
+</div>
+```
+
+## A. Decisions and thresholds (edit here)
+
+```{r scale-setup, echo=TRUE, message=FALSE, warning=FALSE}
+library(psych)      # principal(), alpha(), omega(), KMO(), fa.parallel()
+
+## ---- EDITABLE DECISIONS -----------------------------------------------------
+SCALE_MIN      <- 1     # lowest response code on the Likert items
+SCALE_MAX      <- 7     # highest response code
+N_COMPONENTS   <- 2     # components retained (justified in section D)
+ROTATION       <- "oblimin"  # oblique: sub-scales are expected to correlate
+LOAD_MIN       <- 0.40  # minimum primary loading to assign an item to a component
+ITEMREST_MIN   <- 0.30  # minimum corrected item-total (item-rest) correlation
+MSA_MIN        <- 0.50  # minimum KMO sampling adequacy per item
+ALPHA_GAIN     <- 0.05  # APQ rule: flag if alpha rises by >= this when item dropped
+
+## Extreme-response check. The APQ used a 1-5 scale and flagged item means
+## < 2.0 or > 4.0, i.e. the outer quarters of the scale. Translated
+## proportionally to our 1-7 scale that is < 2.5 or > 5.5:
+EXTREME_LO <- SCALE_MIN + 0.25 * (SCALE_MAX - SCALE_MIN)   # 2.5
+EXTREME_HI <- SCALE_MIN + 0.75 * (SCALE_MAX - SCALE_MIN)   # 5.5
+## -----------------------------------------------------------------------------
+
+# Item metadata: variable, block, wording, theoretical category, direction,
+# whether it is reverse-coded, and a note explaining any decision.
+item_meta <- read.csv("item_metadata.csv", fileEncoding = "UTF-8-BOM",
+                      stringsAsFactors = FALSE)
+rownames(item_meta) <- item_meta$variable
+
+# Numeric matrix of the raw answer codes (genuine responses only).
+raw_items <- sapply(item_meta$variable,
+                    function(v) suppressWarnings(as.numeric(values_clean[[v]])))
+colnames(raw_items) <- item_meta$variable
+
+# Reverse-code the negatively worded ("Anti") items so that on EVERY item a
+# high score means a more pro-liberalisation attitude. On a 1-7 scale the
+# reversal is (min + max) - x = 8 - x.
+scored_items <- raw_items
+flip <- item_meta$reverse_coded == "yes"
+scored_items[, flip] <- (SCALE_MIN + SCALE_MAX) - scored_items[, flip]
+
+n_complete <- sum(complete.cases(raw_items))
+```
+
+The 23 items come from the **`r nrow(values_clean)` respondents who completed the
+survey** (`r n_complete` complete cases on this block — the same people, since
+listwise deletion was applied globally in the *Data cleaning* step). There is
+therefore no missing data left in this analysis, and pairwise and listwise
+correlations coincide.
+
+```{r recoding-table, echo=TRUE}
+# Which items were reverse-coded, and why. `direction_itempool` is the label
+# taken from drugsbeleid_itempool.xlsx; `direction_used` is what the analysis
+# actually applies. Where they differ, the reason is given in `note`.
+recode_tbl <- item_meta[, c("variable", "direction_itempool", "direction_used",
+                            "reverse_coded", "note")]
+knitr::kable(recode_tbl[recode_tbl$note != "" |
+                        recode_tbl$direction_itempool != recode_tbl$direction_used, ],
+             row.names = FALSE,
+             caption = "Items where the analysis departs from the item-pool label")
+```
+
+## B. Item descriptives and the extreme-response check
+
+```{r item-descriptives, echo=TRUE}
+# APQ step 5: "calculated a mean score for each item to see if any had a
+# deviation of response distribution to either extremely negative or positive
+# answers". The check uses the RAW mean (what respondents actually ticked).
+item_desc <- data.frame(
+  variable  = colnames(raw_items),
+  mean_raw  = round(colMeans(raw_items, na.rm = TRUE), 2),
+  sd_raw    = round(apply(raw_items, 2, sd, na.rm = TRUE), 2),
+  mean_recoded = round(colMeans(scored_items, na.rm = TRUE), 2),
+  n         = colSums(!is.na(raw_items)),
+  stringsAsFactors = FALSE
+)
+item_desc$extreme <- ifelse(item_desc$mean_raw < EXTREME_LO |
+                            item_desc$mean_raw > EXTREME_HI, "EXTREME", "")
+knitr::kable(item_desc[order(item_desc$mean_raw), ], row.names = FALSE,
+             caption = paste0("Item means on the raw 1-7 scale. Flagged if < ",
+                              EXTREME_LO, " or > ", EXTREME_HI, "."))
+```
+
+## C. Factorability
+
+```{r factorability, echo=TRUE}
+item_cor <- cor(scored_items, use = "pairwise.complete.obs")
+kmo_all  <- KMO(item_cor)
+bart     <- cortest.bartlett(item_cor, n = n_complete)
+data.frame(
+  statistic = c("KMO (overall MSA)", "Lowest item MSA", "Bartlett chi-square",
+                "Bartlett df", "Bartlett p"),
+  value = c(round(kmo_all$MSA, 3),
+            paste0(round(min(kmo_all$MSAi), 3), " (", names(which.min(kmo_all$MSAi)), ")"),
+            round(bart$chisq, 1), bart$df, format.pval(bart$p.value, eps = .001))
+) |> knitr::kable(row.names = FALSE, caption = "Is the correlation matrix suitable for PCA?")
+```
+
+## D. How many components?
+
+```{r retention, echo=TRUE, fig.height=3.4, fig.width=6}
+set.seed(2026)
+par_an <- fa.parallel(scored_items, fa = "pc", n.iter = 100,
+                      main = "Parallel analysis: observed vs simulated eigenvalues")
+eig <- eigen(item_cor)$values
+data.frame(
+  criterion = c("Parallel analysis (Horn, 1965)", "Eigenvalue > 1 (Kaiser)",
+                "Variance explained by 2 components"),
+  suggests  = c(paste(par_an$ncomp, "components"), paste(sum(eig > 1), "components"),
+                paste0(round(sum(eig[1:2]) / ncol(scored_items) * 100, 1), "%"))
+) |> knitr::kable(row.names = FALSE)
+```
+
+Parallel analysis — the best-supported retention rule — indicates
+**`r par_an$ncomp` components**. Kaiser's eigenvalue>1 rule is well known to
+over-extract; inspecting the 3- and 4-component solutions confirmed this, as the
+extra components were small, uninterpretable residual clusters of 3–5 weakly
+loading items. We therefore retain `r N_COMPONENTS`.
+
+## E. Principal component analysis
+
+```{r pca, echo=TRUE}
+pca_fit <- principal(scored_items, nfactors = N_COMPONENTS, rotate = ROTATION)
+loadings_mat <- unclass(pca_fit$loadings)
+
+assign_comp <- apply(abs(loadings_mat), 1, which.max)
+prim_load   <- apply(abs(loadings_mat), 1, max)
+
+loading_tbl <- data.frame(
+  variable = rownames(loadings_mat),
+  round(loadings_mat, 2),
+  empirical = ifelse(prim_load >= LOAD_MIN, paste0("C", assign_comp), "-"),
+  MSA      = round(kmo_all$MSAi, 2),
+  stringsAsFactors = FALSE, check.names = FALSE
+)
+loading_tbl <- loading_tbl[order(loading_tbl$empirical, -prim_load), ]
+knitr::kable(loading_tbl, row.names = FALSE,
+             caption = paste0("Pattern matrix (", ROTATION,
+                              " rotation). `empirical` = the purely data-driven ",
+                              "assignment; items with no loading >= ", LOAD_MIN,
+                              " are marked '-'. Any substantive overrides are ",
+                              "applied in the next section."))
+
+cat("Component intercorrelation r =", round(pca_fit$r.scores[1, 2], 2), "\n")
+```
+
+## F. What the sub-scales mean
+
+```{r subscales, echo=TRUE}
+sub_lab <- read.csv("subscale_labels.csv", stringsAsFactors = FALSE)
+
+## ---- MANUAL COMPONENT OVERRIDES (edit here) ---------------------------------
+## By default an item is assigned to the component it loads highest on. Use this
+## vector to override that on SUBSTANTIVE grounds - the APQ authors likewise
+## kept "items that clearly belonged to sub-scales by their meaning".
+##
+##   "variable" = 1 or 2   -> force the item into that component
+##   "variable" = NA       -> force the item out of both (total score only)
+##
+## Set to  FORCE_COMPONENT <- c()  to use the purely empirical assignment.
+## Everything downstream (sub-scale composition, reliability, robustness checks
+## and the item verdicts) automatically follows this vector.
+FORCE_COMPONENT <- c(
+  beliefs_1 = 2   # "Regulering van nu verboden middelen zal de criminaliteit
+                  # verminderen" is a prediction about what legalisation would
+                  # cause, so it belongs with the consequences sub-scale (C2)
+                  # even though it loads highest on C1.
+)
+## -----------------------------------------------------------------------------
+
+# Start from the empirical assignment, then apply the overrides.
+assign_final <- assign_comp
+assigned_ok  <- prim_load >= LOAD_MIN          # loading-based membership
+is_forced    <- rep(FALSE, length(assign_final))
+names(is_forced) <- names(assign_final)
+
+if (length(FORCE_COMPONENT) > 0) {
+  fv <- intersect(names(FORCE_COMPONENT), names(assign_final))
+  if (length(fv) < length(FORCE_COMPONENT)) {
+    warning("FORCE_COMPONENT names not found in the item set: ",
+            paste(setdiff(names(FORCE_COMPONENT), names(assign_final)), collapse = ", "))
+  }
+  for (v in fv) {
+    target <- FORCE_COMPONENT[[v]]
+    is_forced[v] <- TRUE
+    if (is.na(target)) {                 # force out of every sub-scale
+      assigned_ok[v] <- FALSE
+    } else {                             # force into the named component
+      assign_final[v] <- target
+      assigned_ok[v]  <- TRUE            # forced items are assigned regardless
+    }                                    # of their loading
+  }
+}
+
+# Items assigned to each component (loading-based, plus any manual overrides)
+comp_items <- lapply(1:N_COMPONENTS, function(k)
+  names(assign_final)[assign_final == k & assigned_ok])
+
+if (any(is_forced)) {
+  knitr::kable(
+    data.frame(variable = names(is_forced)[is_forced],
+               empirical = paste0("C", assign_comp[is_forced]),
+               loading   = round(prim_load[is_forced], 2),
+               forced_to = ifelse(is.na(FORCE_COMPONENT[names(is_forced)[is_forced]]),
+                                  "general (total only)",
+                                  paste0("C", FORCE_COMPONENT[names(is_forced)[is_forced]])),
+               item = substr(item_meta[names(is_forced)[is_forced], "item_text_nl"], 1, 58)),
+    row.names = FALSE,
+    caption = "Manual overrides applied (see FORCE_COMPONENT in the code above)")
+}
+
+# Items without a clear primary loading fall into two very different groups, so
+# we separate them rather than lumping them together:
+#   * "general" items still correlate acceptably with the rest of the pool
+#     (item-rest >= ITEMREST_MIN). They measure the general attitude but do not
+#     define a sub-scale, and they RAISE total reliability -> keep for the total.
+#   * "poor" items barely relate to anything -> candidates to drop or rewrite.
+item_rest_all <- sapply(colnames(scored_items), function(v) {
+  others <- setdiff(colnames(scored_items), v)
+  cor(scored_items[, v], rowMeans(scored_items[, others], na.rm = TRUE),
+      use = "pairwise.complete.obs")
+})
+unassigned   <- names(assign_final)[!assigned_ok]
+general_items <- unassigned[item_rest_all[unassigned] >= ITEMREST_MIN]
+poor_items    <- unassigned[item_rest_all[unassigned] <  ITEMREST_MIN]
+
+for (k in 1:N_COMPONENTS) {
+  cat("\n\n### Component ", k, ": ", sub_lab$label_nl[k],
+      " (", sub_lab$label_en[k], ")\n\n", sep = "")
+  cat(sub_lab$interpretation[k], "\n\n")
+  tb <- data.frame(
+    loading = round(loadings_mat[comp_items[[k]], k], 2),
+    item    = substr(item_meta[comp_items[[k]], "item_text_nl"], 1, 66),
+    category = item_meta[comp_items[[k]], "category"],
+    coded   = ifelse(item_meta[comp_items[[k]], "reverse_coded"] == "yes", "(R)", ""),
+    forced  = ifelse(is_forced[comp_items[[k]]], "forced", ""),
+    stringsAsFactors = FALSE
+  )
+  print(knitr::kable(tb[order(-abs(tb$loading)), ], row.names = FALSE))
+}
+```
+
+## G. Inter-item and item-rest correlations, and reliability
+
+```{r reliability, echo=TRUE}
+# APQ steps 2-4. alpha() gives Cronbach's alpha, the corrected item-total
+# (item-rest) correlations, and alpha-if-item-dropped in one object;
+# omega() gives McDonald's omega, which the APQ preferred over alpha.
+scale_sets <- c(setNames(comp_items, paste0("Component ", 1:N_COMPONENTS)),
+                list("Total (sub-scale items only)" = unlist(comp_items),
+                     "Total + general items (recommended)" =
+                       c(unlist(comp_items), general_items),
+                     "All items incl. poor ones" = colnames(scored_items)))
+
+rel_summary <- do.call(rbind, lapply(names(scale_sets), function(nm) {
+  it <- scale_sets[[nm]]
+  a  <- suppressWarnings(psych::alpha(scored_items[, it], warnings = FALSE))
+  om <- suppressMessages(suppressWarnings(
+          psych::omega(scored_items[, it], nfactors = 1, plot = FALSE, flip = FALSE)))
+  rr <- cor(scored_items[, it], use = "pairwise.complete.obs")[upper.tri(diag(length(it)))]
+  data.frame(scale = nm, k = length(it),
+             alpha = round(a$total$raw_alpha, 3),
+             omega_total = round(om$omega.tot, 3),
+             mean_inter_item_r = round(mean(rr), 2),
+             min_r = round(min(rr), 2), max_r = round(max(rr), 2))
+}))
+knitr::kable(rel_summary, row.names = FALSE,
+             caption = "Sub-scale and total reliability, with inter-item correlation range")
+```
+
+```{r item-rest, echo=TRUE}
+# Item-rest correlations and alpha-if-dropped within each sub-scale.
+item_stats <- do.call(rbind, lapply(1:N_COMPONENTS, function(k) {
+  it <- comp_items[[k]]
+  a  <- suppressWarnings(psych::alpha(scored_items[, it], warnings = FALSE))
+  data.frame(component = paste0("C", k), variable = it,
+             item_rest = round(a$item.stats$r.drop, 2),
+             alpha_if_dropped = round(a$alpha.drop$raw_alpha, 3),
+             change = round(a$alpha.drop$raw_alpha - a$total$raw_alpha, 3))
+}))
+item_stats$flag <- ifelse(item_stats$change >= ALPHA_GAIN, "alpha rises >= .05", "")
+item_stats$flag[item_stats$item_rest < ITEMREST_MIN] <-
+  paste(item_stats$flag[item_stats$item_rest < ITEMREST_MIN], "item-rest low")
+knitr::kable(item_stats[order(item_stats$component, -item_stats$item_rest), ],
+             row.names = FALSE,
+             caption = "Item-rest correlations and reliability if the item is dropped")
+```
+
+No item's alpha increases by `r ALPHA_GAIN` or more when it is dropped, so the
+APQ's removal criterion flags **no item** inside the retained sub-scales.
+
+## H. Robustness checks
+
+```{r robustness, echo=TRUE}
+## H1. Is the two-component split stable given the modest sample?
+## NOTE: this checks the stability of the EMPIRICAL structure, so any manually
+## forced items are excluded - a substantive override is a research decision,
+## not a property of the data, and would otherwise count as "instability".
+set.seed(2026)
+assigned  <- unlist(comp_items)
+boot_vars <- assigned[!is_forced[assigned]]
+base_assign <- assign_comp[boot_vars]   # empirical assignment only
+boot_agree <- replicate(200, {
+  idx <- sample(nrow(scored_items), replace = TRUE)
+  bt  <- try(principal(scored_items[idx, boot_vars], N_COMPONENTS, rotate = ROTATION),
+             silent = TRUE)
+  if (inherits(bt, "try-error")) return(NA)
+  a <- apply(abs(unclass(bt$loadings)), 1, which.max)
+  max(mean(a == base_assign), mean(a != base_assign))   # component labels can swap
+})
+
+## H2. Could the split just reflect wording direction (acquiescence) rather than
+## content? Component 2 is mostly negatively worded, so we test this two ways:
+##   (a) re-run the PCA using ONLY the negatively worded items - if the same
+##       content split reappears where direction is held constant, direction
+##       cannot be the explanation;
+##   (b) partial a person-level acquiescence index (mean RAW response on the
+##       direction-balanced Component 1 items) out of every item and re-run.
+neg_items <- boot_vars[item_meta[boot_vars, "reverse_coded"] == "yes"]
+pca_neg   <- principal(scored_items[, neg_items], 2, rotate = ROTATION)
+neg_assign <- apply(abs(unclass(pca_neg$loadings)), 1, which.max)
+tab_neg   <- table(original = base_assign[neg_items], within_negative = neg_assign)
+reproduced <- max(sum(diag(tab_neg)), sum(tab_neg) - sum(diag(tab_neg)))
+
+acq <- rowMeans(raw_items[, comp_items[[1]]], na.rm = TRUE)  # balanced 5 Pro / 5 Anti
+resid_items <- scored_items
+for (v in assigned) {
+  ok <- !is.na(acq) & !is.na(scored_items[, v])
+  resid_items[ok, v] <- residuals(lm(scored_items[ok, v] ~ acq[ok]))
+}
+pca_resid <- principal(resid_items[, boot_vars], N_COMPONENTS, rotate = ROTATION)
+a_res <- apply(abs(unclass(pca_resid$loadings)), 1, which.max)
+resid_agree <- max(mean(a_res == base_assign), mean(a_res != base_assign))
+
+data.frame(
+  check = c("Bootstrap stability of component assignment (200 resamples)",
+            "Same split recovered using ONLY negatively worded items",
+            "Assignment unchanged after removing acquiescence",
+            "Respondents per item"),
+  result = c(paste0(round(mean(boot_agree, na.rm = TRUE) * 100, 1), "% of items keep their component"),
+             paste0(reproduced, " of ", length(neg_items), " items"),
+             paste0(round(resid_agree * 100, 0), "% of items keep their component"),
+             round(nrow(scored_items) / length(assigned), 1))
+) |> knitr::kable(row.names = FALSE,
+     caption = paste0("Robustness of the two-component solution (empirical items only; ",
+                      sum(is_forced), " manually forced item(s) excluded)"))
+```
+
+Both wording checks come out clean: holding wording direction constant still
+reproduces the same content split, and removing an acquiescence index leaves
+every item in its component. The two sub-scales therefore reflect **content, not
+response style**. Component 2 is nevertheless dominated by negatively worded
+items (6 of 7), so adding positively worded items about the *expected benefits*
+of legalisation would follow the APQ's balance rule and make the sub-scale more
+robust in the main study.
+
+## I. Verdict per item
+
+```{r verdict, echo=TRUE}
+# Pull together every criterion into one recommendation per item.
+# item_rest_all was computed in section F (correlation of each item with the
+# mean of all remaining items).
+verdict <- data.frame(
+  variable   = colnames(scored_items),
+  component  = ifelse(assigned_ok, paste0("C", assign_final), "general"),
+  forced     = ifelse(is_forced, "forced", ""),
+  loading    = round(prim_load, 2),
+  MSA        = round(kmo_all$MSAi, 2),
+  item_rest  = round(item_rest_all, 2),
+  mean_raw   = round(colMeans(raw_items, na.rm = TRUE), 2),
+  stringsAsFactors = FALSE
+)
+verdict$reason <- ""
+add <- function(cond, txt) verdict$reason[cond] <<- paste0(verdict$reason[cond], txt, "; ")
+add(verdict$MSA < MSA_MIN,                "MSA below .50")
+add(verdict$item_rest < ITEMREST_MIN,     "item-rest below .30")
+add(verdict$loading < LOAD_MIN,           "no clear component loading")
+add(verdict$mean_raw < EXTREME_LO | verdict$mean_raw > EXTREME_HI, "extreme mean")
+
+verdict$recommendation <- ifelse(
+  verdict$item_rest < ITEMREST_MIN, "DROP or rewrite",
+  ifelse(verdict$mean_raw < EXTREME_LO | verdict$mean_raw > EXTREME_HI, "REWORD (skewed)",
+  ifelse(!assigned_ok, "KEEP for total score only", "KEEP in sub-scale")))
+verdict$item <- substr(item_meta[verdict$variable, "item_text_nl"], 1, 52)
+
+knitr::kable(verdict[order(verdict$recommendation, -verdict$item_rest),
+                     c("variable","item","component","forced","loading","MSA","item_rest",
+                       "mean_raw","recommendation","reason")],
+             row.names = FALSE, caption = "Recommendation per item")
+```
+
+```{r verdict-summary, echo=FALSE}
+knitr::kable(as.data.frame(table(Recommendation = verdict$recommendation)),
+             row.names = FALSE, caption = "Summary of recommendations")
+```
+
+## J. All results written back to the item pool
+
+```{r itempool-export, echo=TRUE}
+# Collect every per-item statistic produced above into one table and write it
+# onto the item pool as a colour-coded spreadsheet. The source workbook is only
+# READ; a separate results file is generated from scratch on each knit, so
+# re-running with new data refreshes every number and colour automatically.
+item_results <- build_item_results(
+  item_meta    = item_meta,
+  raw_items    = raw_items,
+  scored_items = scored_items,
+  loadings_mat = loadings_mat,
+  assign_final = assign_final,
+  prim_load    = prim_load,
+  assigned_ok  = assigned_ok,
+  msa          = kmo_all$MSAi,
+  item_rest_all = item_rest_all,
+  item_stats   = item_stats,
+  verdict      = verdict,
+  iv_data      = iv_data,
+  iv_definition = "combined",   # which involvement definition to report
+  extreme_lo   = EXTREME_LO,
+  extreme_hi   = EXTREME_HI
+)
+
+invisible(write_itempool_results(
+  results       = item_results,
+  item_meta     = item_meta,
+  itempool_path = "drugsbeleid_itempool.xlsx",
+  output_path   = "drugsbeleid_itempool_results.xlsx",
+  scale_min     = SCALE_MIN,
+  scale_max     = SCALE_MAX
+))
+```
+
+The generated file is **`drugsbeleid_itempool_results.xlsx`**. Every result
+column carries an Excel colour-scale rule, so the gradient recalculates when you
+sort or filter; a second sheet, *Colour legend*, states what green and red mean
+for each column (they differ: high SD is good, but a high correlation with
+another item is bad, and for an item mean it is the middle of the scale that is
+healthy). Pool items that were not fielded in this pilot are left blank.
+
+**Reading the verdict.** Items marked *KEEP in sub-scale* load cleanly on one
+component and correlate well with the rest. Items marked *KEEP for total score
+only* are not weak items — their item-rest correlations are acceptable — but
+they load about equally on both components, so they measure the general attitude
+rather than a specific sub-scale; including them raises total alpha. Items marked
+*DROP or rewrite* barely relate to the rest of the pool, and *REWORD (skewed)*
+means almost everyone answered at one end, so the item cannot discriminate.
+
+```{=html}
+<hr>
+<h2>References</h2>
+<div class="block-box" style="font-size:0.9em">
+<p>Burger, J., Isvoranu, A.-M., Lunansky, G., Haslbeck, J. M. B., Epskamp, S.,
+Hoekstra, R. H. A., Fried, E. I., Borsboom, D., &amp; Blanken, T. F. (2022).
+Reporting standards for psychological network analyses in cross-sectional data.
+<em>Psychological Methods, 28</em>(4), 806&ndash;824.
+https://doi.org/10.1037/met0000471</p>
+
+<p>Cronbach, L. J. (1951). Coefficient alpha and the internal structure of tests.
+<em>Psychometrika, 16</em>, 297&ndash;334.</p>
+
+<p>Epskamp, S., Borsboom, D., &amp; Fried, E. I. (2018). Estimating psychological
+networks and their accuracy: A tutorial paper. <em>Behavior Research Methods,
+50</em>, 195&ndash;212.</p>
+
+<p>Hoffstadt, M., Waldorp, L., Garcia-Bernardo, J., &amp; van der Maas, H. (2026).
+ReMoDe &ndash; Recursive modality detection in distributions of ordinal data.
+<em>British Journal of Mathematical and Statistical Psychology</em>.
+https://doi.org/10.1111/bmsp.70037 &middot; Software:
+https://github.com/hvdmaas/remode</p>
+
+<p>Horn, J. L. (1965). A rationale and test for the number of factors in factor
+analysis. <em>Psychometrika, 30</em>, 179&ndash;185.</p>
+
+<p>Kaiser, H. F. (1974). An index of factorial simplicity.
+<em>Psychometrika, 39</em>, 31&ndash;36.</p>
+
+<p>McDonald, R. P. (1999). <em>Test theory: A unified treatment.</em> Erlbaum.</p>
+
+<p>Revelle, W. (2024). <em>psych: Procedures for Psychological, Psychometric, and
+Personality Research.</em> R package. https://CRAN.R-project.org/package=psych</p>
+
+<p>&Zcaron;uljevi&cacute;, M. F., Buljan, I., Leskur, M., Kaliterna, M., Hren, D.,
+&amp; Duplan&ccaron;i&cacute;, D. (2022). Validation of a new instrument for
+assessing attitudes on psychedelics in the general population.
+<em>Scientific Reports, 12</em>, 18225.
+https://doi.org/10.1038/s41598-022-23056-5</p>
+</div>
+```
+
+```{=html}
+</div> <!-- end pane-analysis -->
+<div class="tabpane" id="pane-appendix" style="display:none">
+```
+
+# Appendix A: the substance-use questions
+
+This appendix documents what respondents answered to the nine
+*"Geef voor elk van de onderstaande middelen aan hoe vaak je het hebt gebruikt"*
+items, and shows how the **two** substance splits offered on the descriptive
+charts carve that up. The definitions themselves are stated in block 2; this
+appendix is the evidence behind them.
+
+The two splits are **middelengebruik** (legaal soms / legaal vaak / illegaal
+soms / illegaal vaak) and **gebruiksgeschiedenis** (illegaal nooit / illegaal
+vroeger / illegaal soms / illegaal vaak). They agree entirely about who
+currently uses illegal substances and differ only in how they divide everyone
+else — A4 and A5 show exactly where.
+
+Every table and figure below is generated by `substance_appendix.R`, so all
+numbers update automatically as more responses arrive.
+
+## A1. Full frequency table
+
+All four answer options are kept apart here. Both splits reduce these four
+options to fewer categories, so this is the one table where nothing has been
+merged.
+
+```{r appendix-frequency, echo=TRUE}
+knitr::kable(substance_frequency_table(values_clean), row.names = FALSE,
+             caption = paste0("Answer distribution per substance (n = ",
+                              nrow(values_clean), ")."))
+```
+
+Three things stand out. **Alcohol is near-universal** (93% used it in the past
+year) while **heroïne is effectively absent** (one respondent, incidentally) —
+so the illegal substances are far from interchangeable. **Cannabis has by far
+the largest "used but not recently" group** (53 respondents, more than for any
+other substance), which is why the lifetime-versus-current distinction that
+*gebruiksgeschiedenis* rests on matters most for cannabis. And for
+**psychedelica and MDMA the "wel eens" column dwarfs the "vaak" column** (38 vs
+3 and 45 vs 9): these are occasion-bound substances in this sample, not habits.
+
+## A2. Prevalence per substance
+
+```{r appendix-prevalence, fig.height=4.2, fig.width=8, echo=TRUE}
+plot_substance_prevalence(values_clean)
+```
+
+The three bars are nested — everyone in a darker bar is also in the lighter ones
+— so the gaps carry the information, and each gap is one of the two splits. A
+wide gap between *ooit gebruikt* and *afgelopen jaar* means a substance people
+have largely left behind (cannabis, speed, heroïne); this is what
+*gebruiksgeschiedenis* cuts on. A wide gap between *afgelopen jaar* and *vaak*
+means a substance used on occasions rather than habitually (MDMA, psychedelica,
+cocaine); this is what separates the top two groups of both splits. Only
+alcohol, nicotine and cannabis have a substantial habitual group.
+
+## A3. Why there is no true non-user group
+
+Neither split begins with a group of genuine abstainers, because this sample
+does not contain one. Each row below is a progressively looser reading of
+"non-user", with the number of respondents who qualify:
+
+```{r appendix-bottleneck, echo=TRUE}
+knitr::kable(substance_bottleneck_table(values_clean), row.names = FALSE,
+             caption = "Readings of 'non-user', from strictest to loosest, and how many respondents meet each.")
+```
+
+**One** respondent has never used any substance and **two** used nothing at all
+in the past year, so a literal non-user group is out of reach. The two splits
+take the two loosest readings that are still large enough to plot, and this is
+precisely where they part company: *gebruiksgeschiedenis* takes the 13 who never
+touched an illegal substance, *middelengebruik* takes the 16 who used no illegal
+substance recently and drink or smoke only occasionally.
+
+Neither group is abstinent. In the 13 who never used an illegal substance, 11
+drink and 5 drink frequently. This is a property of the sample — a
+student-heavy, drug-policy-interested convenience sample — not a coding
+artefact, and it is worth stating in any write-up: this pilot cannot speak about
+true abstainers.
+
+## A4. Both splits read off one table
+
+```{r appendix-crosstab, echo=TRUE}
+knitr::kable(substance_peak_crosstab(values_clean),
+             caption = "Heaviest legal use (rows) against heaviest illegal use (columns), on the original four answer options.")
+```
+
+Two things about this table are easy to misread, so both are worth stating
+plainly.
+
+**The margins are maxima over a set of substances, not single substances.** A
+respondent's row is the higher of their alcohol and nicotine answers; their
+column is the highest of their six illegal-substance answers. So *vaak* in the
+columns means "uses **at least one** illegal substance often", not "uses them
+all often". Someone who smokes weed daily and has never touched anything else
+sits in the *vaak* column.
+
+**Nothing is collapsed here.** All four original answer options keep their own
+row and column, including *nooit* — which is why this table, unlike the
+groupings themselves, can show you the 13 never-users directly. They are the
+first column, and its 13 split 2 / 0 / 6 / 5 down the rows.
+
+Both splits are now readable off this one table.
+
+- **The last two columns are shared.** *Soms* (49) and *vaak* (29) become
+  *illegaal soms* and *illegaal vaak* in **both** splits — the same 78 people,
+  grouped identically either way.
+- **The first two columns are the 38 people the splits disagree about**
+  (13 + 25). *Middelengebruik* divides them **by row**: the bottom row, who use
+  a legal substance often, become *legaal vaak* (5 + 17 = 22); everyone above it
+  becomes *legaal soms* (2 + 0 + 14 = 16). *Gebruiksgeschiedenis* divides the
+  very same 38 **by column** instead: *illegaal nooit* (13) against *illegaal
+  vroeger* (25).
+
+One more feature is worth noticing: the bottom row holds 90 of 116 respondents.
+Frequent legal use is close to the norm here, which is why it is a weak
+distinguishing feature and why *middelengebruik* can only use it to divide the
+38 rather than the whole sample.
+
+## A5. Where the two splits disagree
+
+```{r appendix-splitcross, echo=TRUE}
+knitr::kable(substance_split_crosstab(values_clean),
+             caption = "The two splits against each other.")
+```
+
+The disagreement is confined to a 2 × 2 corner. The bottom-right of the table is
+perfectly diagonal: *illegaal soms* and *illegaal vaak* are the same 49 and 29
+people under either split. Only the 38 in the top-left are shuffled, and they
+are shuffled substantially — of the 13 never-users, 8 land in *legaal soms* and
+5 in *legaal vaak*, so *middelengebruik* does not keep them together.
+
+That is the practical trade-off between the two buttons. *Middelengebruik*
+guarantees every group at least 16 respondents but scatters the never-users
+across its first two groups; *gebruiksgeschiedenis* isolates them as a group of
+13, below the n = 15 you would normally want, with correspondingly wide
+confidence intervals on its first bar.
+
+## A6. What the groups actually do
+
+```{r appendix-profile-1, echo=TRUE}
+knitr::kable(substance_group_profile(values_clean,
+                                     substance_use_group(values_clean),
+                                     SUBSTANCE_GROUP_LABELS),
+             row.names = FALSE,
+             caption = "middelengebruik. Per group: % who used the substance in the past year / % who used it frequently.")
+```
+
+```{r appendix-profile-2, echo=TRUE}
+knitr::kable(substance_group_profile(values_clean,
+                                     substance_history_group(values_clean),
+                                     SUBSTANCE_HISTORY_LABELS),
+             row.names = FALSE,
+             caption = "gebruiksgeschiedenis. Same format.")
+```
+
+Both sets of groups behave as their labels claim, and the two tables are
+identical from the third column onwards, as A5 implies.
+
+The instructive comparison is the first two columns. Under *middelengebruik* the
+two lower groups are separated **by design** on alcohol (0% vs 95% frequent
+drinking) and are identical on everything illegal — zero across the board, since
+neither group has used an illegal substance recently. Under
+*gebruiksgeschiedenis* they are separated on illegal-substance history, and
+alcohol then separates them **anyway**, without being asked to: 38% versus 64%
+frequent drinking. Legal and illegal use travel together, so the second split
+recovers much of the first as a by-product.
+
+Note also that the last two groups drink and smoke considerably more than the
+first two (97% and 79% for *illegaal vaak*). Each label names the heaviest use
+its group reaches, not its only use.
+
+## A7. How the substances hang together
+
+```{r appendix-cooccurrence, fig.height=5, fig.width=6.5, echo=TRUE}
+plot_substance_cooccurrence(values_clean)
+```
+
+Spearman correlations, since the items are ordinal with four points. The illegal
+substances form a **single tightly correlated bundle**, while alcohol and
+nicotine sit apart from it. This justifies treating "illegal use" as one
+dimension in both splits rather than ranking substances by hardness: in these
+data, someone who uses one illegal substance tends to use several, and which
+particular ones carries relatively little extra information.
+
+It also rules out an obvious third option. A grouping with cannabis as a middle
+step between legal and hard drugs sounds natural, but only **8** respondents
+used cannabis in the past year without also using a hard drug — far too few to
+plot. Cannabis is not a separate rung on a ladder here.
+
+## A8. How the groups relate to attitudes
+
+```{r appendix-attitudes-1, echo=TRUE}
+knitr::kable(substance_attitude_table(values_clean, scored_items, assign_final,
+                                      substance_use_group(values_clean),
+                                      SUBSTANCE_GROUP_LABELS),
+             row.names = FALSE,
+             caption = "middelengebruik. Mean attitude per group (1-7, higher = more pro-liberalisation) and the gaps between adjacent groups.")
+```
+
+```{r appendix-attitudes-2, echo=TRUE}
+knitr::kable(substance_attitude_table(values_clean, scored_items, assign_final,
+                                      substance_history_group(values_clean),
+                                      SUBSTANCE_HISTORY_LABELS),
+             row.names = FALSE,
+             caption = "gebruiksgeschiedenis. Same format.")
+```
+
+**Both splits give a clean, monotone gradient on the total scale**, and they
+agree closely: 3.71 → 4.30 → 4.85 → 5.05 for *middelengebruik*, 3.62 → 4.28 →
+4.85 → 5.05 for *gebruiksgeschiedenis*. The second is marginally the sharper of
+the two — its first group sits lower (3.62 vs 3.71) and its first gap is wider
+(0.66 vs 0.59) — which is what you would expect, since it defines that group by
+never having used rather than by drinking lightly.
+
+**The last gap is small in both.** *Illegaal soms → illegaal vaak* is 0.20 on
+the total scale, and identically so in both tables, since these are the same
+people. Occasional and habitual illegal users behave very differently but think
+about drug policy almost identically. Bars for those two groups will often look
+interchangeable, and that is a finding rather than noise.
+
+**The sub-scales do not move together, and this is the most interesting result
+in the appendix.** Moral tolerance (C1) and expected consequences (C2) diverge
+as involvement rises, and they cross over:
+
+| gebruiksgeschiedenis | C1 moreel | C2 gevolgen | C2 − C1 |
+|:--|--:|--:|--:|
+| illegaal nooit | 3.41 | 3.95 | **+0.54** |
+| illegaal vroeger | 4.22 | 4.38 | +0.16 |
+| illegaal soms | 4.88 | 4.80 | −0.08 |
+| illegaal vaak | 5.25 | 4.74 | **−0.51** |
+
+Respondents who have never used an illegal substance are **more permissive about
+consequences than about morals**: they doubt that liberalisation would go badly
+rather more than they accept that use is acceptable in the first place. Frequent
+users are the exact reverse — their permissiveness is moral, and their
+predictions about what liberalisation would do are no rosier than anyone else's.
+
+The ranges make the same point. Across the ladder, moral tolerance moves **1.84
+points** (3.41 → 5.25) while expected consequences moves only **0.85** (3.95 →
+4.80) before falling back. Substance-use groups differ mainly in the **moral**
+judgement they make about drugs, not in what they predict legalisation would do.
+
+This also dissolves the puzzle of the small gap at the top: between *illegaal
+soms* and *illegaal vaak*, C1 still rises 0.37 while C2 falls 0.06, and the two
+nearly cancel in the total. That −0.06 is well within noise at these group
+sizes, so it should be read as *flat*, not as a reversal — but the contrast with
+the +0.37 on C1 is large enough to take seriously.
+
+**For scale development** this is mildly reassuring: the two sub-scales are
+clearly not two names for the same gradient. Whether the crossover survives in
+the main study is worth checking — if it does, it is a substantive finding about
+how drug attitudes are organised rather than a psychometric detail.
+
+**A caution that applies to both.** These groups are defined by behaviour and
+compared on attitudes, so the ordering says nothing about direction. Permissive
+attitudes plausibly precede use as much as they follow it, and both are
+entangled with age, social circle and politics. Nothing here should be read
+causally.
+
+
+
+# Appendix B: the emotion questions
+
+The emotion question asks, for each of five topics, which of four emotions the
+respondent feels, with an explicit **"geen van deze"** and multiple answers
+allowed. This section documents what respondents answered and defines five
+groupings that can be built from it.
+
+The aim is a model in which emotion reaches policy preference through beliefs,
+so what matters here is that each grouping is a clear rule and that we know
+which part of the survey it speaks to. B7 shows that the five groupings are
+largely non-redundant and that each lights up a different part of the
+questionnaire. Everything below is generated by `emotion_appendix.R`.
+
+```{r appendix-emo-setup, echo=TRUE}
+# Shared inputs for every table in this section, so they are all computed from
+# exactly the same material.
+
+# The nine policy sliders (0-100), kept on their own scale, next to the attitude
+# items scored so that higher always means more pro-liberalisation.
+appendix_emo_sliders <- sapply(select_items("beleid_voorkeur", names(values_clean)),
+  function(cl) suppressWarnings(as.numeric(values_clean[[cl]])))
+colnames(appendix_emo_sliders) <- paste("beleidsslider", seq_len(ncol(appendix_emo_sliders)))
+appendix_emo_items <- cbind(scored_items, appendix_emo_sliders)
+
+# Readable item text for the tables; the sliders stand in for themselves.
+appendix_emo_labels <- c(setNames(item_meta$item_text_nl, item_meta$variable),
+                         setNames(colnames(appendix_emo_sliders),
+                                  colnames(appendix_emo_sliders)))
+
+# Inputs for the satisficing battery in B6.
+appendix_emo_duration <- suppressWarnings(
+  as.numeric(values_clean[["Duration (in seconds)"]]))
+appendix_emo_involvement <- rowMeans(
+  sapply(select_items("betrokkenheid", names(values_clean)),
+         function(cl) suppressWarnings(as.numeric(values_clean[[cl]]))), na.rm = TRUE)
+
+# Everything compared in B7: the five emotion groupings plus the splits the
+# report already uses, so overlap can be judged against them.
+appendix_emo_all_groupings <- c(
+  emotion_groupings(emotions_binary),
+  list(drugsaffect = factor(affect_group(emotions_binary, "fourB"),
+                            labels = AFFECT_GROUP_LABELS$fourB),
+       middelengebruik = factor(substance_use_group(values_clean),
+                                labels = SUBSTANCE_GROUP_LABELS),
+       politiek = factor(build_demographics(values_clean, data_values,
+                                            data_labels)$politics$assign,
+                         labels = c("links", "midden", "rechts"))))
+```
+
+## B1. What respondents answered
+
+```{r appendix-emo-freq, echo=TRUE}
+knitr::kable(emotion_frequency_table(emotions_binary, nrow(values_clean)),
+             row.names = FALSE,
+             caption = "How often each emotion was ticked per topic. Multi-select, so rows do not sum to 100%.")
+```
+
+Each topic has a distinct signature. **Alcohol is the *blij* topic** (69%),
+**tabak provokes mostly indifference or anger**, **harddrugs is the fear topic**
+(33% *bang*), and **hoop belongs almost entirely to drugsbeleid** — 45 of the 75
+*hoop* ticks in the whole question. That last pattern is sensible: one hopes
+about policy, not about a substance. It also means *hoop* and *blij* are not
+interchangeable positives.
+
+The same answers arranged as one state per respondent per topic:
+
+```{r appendix-emo-valence, echo=TRUE}
+knitr::kable(emotion_valence_table(emotions_binary), row.names = FALSE,
+             caption = "Each respondent falls in exactly one state per topic.")
+```
+
+**Ambivalence is rare** — outside alcohol, between 4 and 12 respondents per
+topic — and **"geen emotie" is common**, reaching half the sample for tabak.
+The data are sparse: respondents tick about four emotions in total across all
+five topics.
+
+**The split used on the descriptive charts.** The emotion buttons there split on
+the **raw answers** — one group per answer option, overlapping, so a respondent
+who ticked two emotions appears under both. The exclusive six-state version
+below is what the groupings later in this appendix are built from, and is shown
+here because it is the clearest single summary of the question:
+
+```{r appendix-emo-states, echo=TRUE}
+knitr::kable(emotion_topic_split_table(emotions_binary), row.names = FALSE,
+             caption = "The six states per topic. Every respondent falls in exactly one per topic.")
+```
+
+The table above is exclusive: anyone ticking a positive **and** a negative
+emotion counts as *ambivalent*, and anyone ticking both negatives or both
+positives is placed under the rarer of the two (*boos* before *bang*, *hoop*
+before *blij*). That tie-break affects 2 respondents for alcohol, 9 for tabak, 3
+for softdrugs, 6 for harddrugs and 4 for drugsbeleid.
+
+The **charts do not use that recoding**. They split on the raw answers, where
+those same respondents simply appear in two bars, so nothing has to be
+reconstructed to read a bar: it is the people who ticked that emotion about that
+topic, and no more than that. The cost is that the groups no longer partition
+the sample, which is why every chart shows counts while an emotion split is
+active. The composite groupings in B2 to B6 remain documented here as analyses
+rather than being offered as chart splits.
+
+**Hard drugs are the most diagnostic topic.** Applying the identical six-state
+split to each topic and measuring how well it separates the 32 item questions
+gives mean ε² of .060 for harddrugs (13 items above .06), against .026 for
+softdrugs, .024 for drugsbeleid, .016 for tabak and .014 for alcohol. Feelings
+about hard drugs carry roughly four times the information of feelings about
+alcohol.
+
+## B2. Which emotions carry information, and the affect score
+
+The natural summary of the question is an **affect balance**: positive emotions
+minus negative ones. The question is which topics to count. Computing the same
+index over different sets of topics and correlating it with the attitude total:
+
+```{r appendix-emo-topics, echo=TRUE}
+knitr::kable(affect_topic_table(emotions_binary,
+                                rowMeans(scored_items, na.rm = TRUE)),
+             row.names = FALSE,
+             caption = "The same affect index over different topics, against the attitude total.")
+```
+
+Emotions predict drug-policy attitudes **only when they are about illegal
+drugs**. Three results deserve to be recorded as findings about the instrument:
+
+- **Feelings about alcohol are entirely uninformative** (r = 0.00), even though
+  alcohol is the most emotionally charged topic in the question.
+- **Feelings about the drugsbeleid topic run backwards** (r = −0.20).
+  Respondents who feel positively about drug policy are *less*
+  pro-liberalisation. B5 shows why.
+- **Mixing topics destroys the signal.** All five topics together give r = 0.24,
+  less than half of the 0.53 from the two drug topics alone.
+
+**The score.** For those reasons the index is built on the two illegal-drug
+topics only:
+
+$$\text{drugsaffect} = (\text{blij} + \text{hoop}) - (\text{boos} + \text{bang/bezorgd})$$
+
+counted over **softdrugs and harddrugs**. Each topic contributes between −2 and
++2, so the score runs from −4 to +4; in this sample it runs from −4 to +3. It is
+a plain count difference rather than a weighted score, because the twenty
+binaries contain no latent structure that would justify weights: KMO = .48
+(below the .50 threshold for factorability), α = .44, and the strongest
+correlation between any two of them is .38. Any weighting would be fitted to
+noise.
+
+**The grouping.** The score is cut into four groups:
+
+| groep | regel | n |
+|:--|:--|--:|
+| **negatief** | score < 0 | 24 |
+| **onverschillig** | score = 0 **and** no emotion ticked on either drug topic | 35 |
+| **gemengd** | score = 0 **but** positive *and* negative both ticked | 22 |
+| **positief** | score > 0 | 35 |
+
+The middle two groups both score zero but are not the same people: 35
+respondents feel *nothing* about drugs, while 22 feel *both*. They differ by
+0.51 on the attitude scale (4.43 against 4.94), so merging them — as a simple
+three-way cut on the score would — averages away a real distinction. For a model
+in which emotion feeds into belief, "feels nothing" and "feels both" are exactly
+the states one would not want to merge.
+
+## B3. Angst versus woede
+
+Fear and anger are the two negative emotions, and they have different action
+tendencies: fear motivates protection and control, anger motivates punishment.
+If emotion reaches policy preference at all, these two should not reach it the
+same way.
+
+```{r appendix-emo-angerfear, echo=TRUE}
+knitr::kable(anger_fear_topic_table(emotions_binary), row.names = FALSE,
+             caption = "Where anger and fear actually occur.")
+```
+
+**Anger is barely a drug emotion.** More respondents are angry about **tabak**
+(29) than about hard drugs (14), and soft drugs draw almost no anger at all (4).
+Fear is spread more evenly and peaks, as expected, on hard drugs (38).
+
+This is why the grouping is defined over **all five topics** rather than the
+drug topics alone: restricted to soft and hard drugs it leaves only four
+anger-only respondents, which is not enough to work with. Over all five topics
+the four groups are *geen van beide* (25), *alleen bang* (35), *alleen boos*
+(8) and *bang en boos* (48).
+
+```{r appendix-emo-items-anger, echo=TRUE}
+knitr::kable(emotion_group_items_table(emotion_groupings(emotions_binary)[["angst versus woede"]],
+                                       appendix_emo_items, appendix_emo_labels),
+             row.names = FALSE,
+             caption = "Items this grouping separates most strongly.")
+```
+
+**Every one of the four strongest items is a policy slider; not a single belief
+item appears**, and the overall attitude score does not differ across the groups
+at all (p = .46). Fear and anger track concrete policy preferences while leaving
+the abstract belief items untouched — a dissociation worth knowing about, since
+the belief block is where one would naturally look first.
+
+With only 8 respondents in *alleen boos*, its means are indicative rather than
+reliable. The distinction is worth carrying into the main study, where it should
+reach a usable size.
+
+## B4. Dubbele maat: alcohol versus harddrugs
+
+Feeling positive about a legal substance while feeling negative about an illegal
+one is the classic inconsistency in drug attitudes. It covers 31 respondents,
+against 20 who are consistently positive about both and 6 consistently negative.
+
+```{r appendix-emo-items-double, echo=TRUE}
+knitr::kable(emotion_group_items_table(emotion_groupings(emotions_binary)[["dubbele maat"]],
+                                       appendix_emo_items, appendix_emo_labels),
+             row.names = FALSE,
+             caption = "Items this grouping separates most strongly.")
+```
+
+The questionnaire contains an item that states this double standard as a
+proposition — `beliefs_7`, *"Illegale harddrugs zijn ongezonder dan alcohol en
+tabak"*. **The emotional double standard barely registers on it.** Raw agreement
+runs 3.55 for the double-standard group against 2.65 for the consistently
+positive, in the expected direction but not distinguishable at this sample size
+(p = .31).
+
+Where the grouping does register is on **self-reported behaviour** (*"Ik
+experimenteer graag"*) and on the belief that **some people use hard drugs
+without ill effects**. So the felt inconsistency goes with caution and with
+denying harmless use, but not with explicitly endorsing the proposition that
+hard drugs are the more harmful. The emotional and propositional versions of the
+same double standard are not measuring the same thing — which is a point in
+favour of keeping the emotion grid, since it reaches something the belief items
+miss.
+
+## B5. Emotie over het beleid zelf
+
+The drugsbeleid topic is different in kind from the other four: its object is a
+proposal rather than a substance. Grouping on the two emotions actually used
+there gives *geen van beide* (56), *alleen hoopvol* (40), *alleen boos* (15) and
+*boos en hoopvol* (5).
+
+**This grouping behaves like a measure of salience rather than of position.**
+Against the involvement slider:
+
+| | betrokkenheid | p |
+|:--|--:|--:|
+| **boos** over drugsbeleid: nee → ja | 57 → **78** | **.0001** |
+| **hoop** over drugsbeleid: nee → ja | 60 → 62 | .65 |
+
+Anger about policy is a strong marker of involvement. Hope carries none at all.
+
+```{r appendix-emo-items-policy, echo=TRUE}
+knitr::kable(emotion_group_items_table(emotion_groupings(emotions_binary)[["emotie over beleid"]],
+                                       appendix_emo_items, appendix_emo_labels),
+             row.names = FALSE,
+             caption = "Items this grouping separates most strongly.")
+```
+
+The strongest item is `beliefs_11`, *"Drugsbeleid moet naar een drugsvrije
+samenleving toe werken"*, scored so that a higher number means more
+pro-liberalisation. The angry reject that goal (6.1); the **hopeful are the most
+accepting of it** (4.5), more so even than respondents with no policy emotion at
+all (4.9).
+
+That explains the backwards correlation in B2. **"Hoop" about drugsbeleid is
+largely being ticked by respondents content with a restrictive direction**,
+while others tick the same box hoping for the opposite — and the two cancel.
+Combined with its null result on involvement, *hoop* as currently worded is
+close to uninformative, whereas *boos* is doing real work.
+
+**Recommendation for the main study:** give hope an explicit object
+(*"hoopvol over de richting van het beleid"*), or drop drugsbeleid from the
+emotion grid and ask about it separately. This is the single most valuable
+change to the emotion question.
+
+## B6. Emotionele betrokkenheid, and whether it is a response style
+
+Thirty-two respondents chose *"geen van deze"* on three or more of the five
+topics. The obvious worry is that this is satisficing — that these are people
+hurrying through the survey rather than people without feelings about drugs. If
+so, the grouping would be a data-quality artefact rather than a substantive
+lens, and the same respondents should look careless elsewhere in the
+questionnaire.
+
+They do not.
+
+```{r appendix-emo-quality, echo=TRUE}
+knitr::kable(response_quality_table(
+               emotion_groupings(emotions_binary)[["emotionele betrokkenheid"]],
+               raw_items, scored_items, appendix_emo_sliders,
+               appendix_emo_duration, appendix_emo_involvement),
+             row.names = FALSE,
+             caption = "Standard satisficing indicators across the three engagement groups. Kruskal-Wallis, uncorrected.")
+```
+
+Across thirteen standard indicators — speed, straightlining, scale-point use,
+midpoint and extreme responding, yes-saying, person fit, round-number and
+default slider values, slider dispersion and item non-response — **only one
+reaches p < .05**, which is roughly what thirteen uncorrected tests produce by
+chance. That one, yes-saying, is **non-monotone** (4.17 / 3.96 / 4.14), so it
+does not describe a tendency that increases as engagement falls.
+
+The substantive indicators are equally reassuring. The low-engagement group
+takes **just as long** (15.6 against 15.2 and 17.0 minutes), uses **just as many
+different scale points** (6.0 against 6.1 and 6.2), and produces the **longest
+run of identical answers** at 2.9 out of 23 items — nowhere near straightlining.
+
+Two qualifications. Low-engagement respondents choose the **midpoint** somewhat
+more often (0.18 against 0.12 and 0.13, p = .09) and sit a little lower on the
+**involvement slider** (54.6 against 63.4 and 63.3, p = .14); neither is
+conventionally significant, but both point the same way and are worth watching
+in the larger sample. And across respondents the **number of emotions ticked
+correlates with the involvement slider** (ρ = .27, p = .004) — which is a
+validity signal rather than a quality problem, since someone more involved with
+drug policy might well have more feelings about it.
+
+**The conclusion is that "geen van deze" is being used substantively.** It marks
+respondents who genuinely have no emotional reaction to these topics, not
+respondents who have stopped reading. That is worth knowing independently of the
+grouping: it means the option is doing its job and should be kept.
+
+As a grouping, though, it is diffuse — it separates no item above ε² = .05,
+the weakest of the five. Its value is as a **control variable** rather than as a
+lens.
+
+## B7. How the five groupings relate
+
+```{r appendix-emo-overlap, echo=TRUE}
+knitr::kable(emotion_grouping_overlap(appendix_emo_all_groupings),
+             caption = "Cramer's V between every pair of groupings.")
+```
+
+The emotion groupings overlap each other moderately — unavoidably, since they
+are built from the same 25 binaries — but all of them are **only weakly related
+to the splits the report already has**: none exceeds V = .27 against
+middelengebruik and none exceeds V = .26 against the political split.
+*Emotie over beleid* is close to independent of everything, including V = .08
+against substance use.
+
+Taken together with the item tables above, each grouping points at a different
+part of the questionnaire:
+
+| grouping | what it lights up | strongest ε² |
+|:--|:--|--:|
+| drugsaffect (B2) | behaviour items — *experimenteren*, *gebruikers vermijden* | .270 |
+| dubbele maat (B4) | behaviour plus the harmless-use belief | .169 |
+| emotie over beleid (B5) | the moral goal item — *drugsvrije samenleving* | .107 |
+| angst versus woede (B3) | the policy sliders, and nothing else | .104 |
+| emotionele betrokkenheid (B6) | nothing in particular | .050 |
+
+**A caution.** Several groups are small — *alleen boos* (8), *boos en hoopvol*
+(5), *consistent negatief* (6) — and their means should be read as directions to
+check rather than as estimates. The behaviour items (`gedrag_beleid_*`) sit
+inside the C1 sub-scale, so their large effects partly restate the C1 pattern
+documented in A8 rather than adding to it. And the affect index and the attitude
+items are both about illegal drugs, so part of their association is conceptual:
+a respondent who says use is acceptable and one who ticks *blij* about softdrugs
+are not making fully independent statements. Nothing here establishes that
+emotion causes beliefs.
+
+```{=html}
+</div> <!-- end pane-appendix -->
+
+<script>
+/* ---- top-level tabs ---- */
+function showTab(name){
+  ['report','involvement','analysis','appendix'].forEach(function(t){
+    document.getElementById('pane-' + t).style.display =
+      (t === name) ? '' : 'none';
+    document.getElementById('tabbtn-' + t).classList.toggle('active', t === name);
+  });
+  // the floating TOC only makes sense for the report tab
+  var toc = document.getElementById('TOC');
+  if(toc) toc.style.display = (name === 'report') ? '' : 'none';
+}
+
+/* ---- involvement bimodality browser ---- */
+(function(){
+  var D = window.IV_DATA;
+  if(!D){ return; }
+  // default: combined definition, lowest subgroup, survey order
+  var state = { def: D.defs[D.defs.length - 1], sub: 1, order: 'survey' };
+
+  // jsonlite(auto_unbox = TRUE) turns a length-1 vector into a scalar, so
+  // normalise the mode positions back into an array before using them.
+  function modePositions(st){
+    var mp = st.modePos;
+    if (mp === null || mp === undefined) return [];
+    return Array.isArray(mp) ? mp : [mp];
+  }
+
+  // Colour the categories that ReMoDe actually identified as MODES, so the
+  // modality estimate can be read straight off the chart:
+  //   dark red = a detected mode away from the centre (a "pole")
+  //   orange   = a detected mode AT the neutral middle category - this is what
+  //              separates "weakly" from "strongly" polarised in the
+  //              classification, so it gets its own colour
+  //   blue     = ordinary category, not a mode
+  function barColour(i, st){
+    var mp = modePositions(st);
+    if (mp.indexOf(i + 1) === -1) return '#9FB6CE';        // not a mode
+    return (i + 1 === D.middleIndex) ? '#D9822B' : '#B22222';
+  }
+
+  function svgFor(belief){
+    var st = belief.states[state.def][state.sub - 1];
+    // the policy-slider items carry their own category labels
+    var shortLab = belief.scaleShort || D.scaleShort;
+    var k = shortLab.length, yMax = belief.yLimit;
+    var W = 720, H = 200, mL = 40, mR = 10, mT = 8, mB = 34;
+    var pw = W - mL - mR, ph = H - mT - mB;
+    var bw = pw / k * 0.7, gap = pw / k;
+    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;">';
+    // y grid: 0 and yMax
+    s += '<line x1="' + mL + '" y1="' + (mT + ph) + '" x2="' + (W - mR) +
+         '" y2="' + (mT + ph) + '" stroke="#ccc"/>';
+    s += '<line x1="' + mL + '" y1="' + mT + '" x2="' + (W - mR) +
+         '" y2="' + mT + '" stroke="#eee"/>';
+    s += '<text x="' + (mL - 5) + '" y="' + (mT + 4) + '" font-size="10" ' +
+         'text-anchor="end" fill="#888">' + yMax + '%</text>';
+    s += '<text x="' + (mL - 5) + '" y="' + (mT + ph) + '" font-size="10" ' +
+         'text-anchor="end" fill="#888">0%</text>';
+    for(var i = 0; i < k; i++){
+      var p = st.prop[i] || 0;
+      var h = Math.min(p, yMax) / yMax * ph;
+      var x = mL + gap * i + (gap - bw) / 2;
+      var y = mT + ph - h;
+      s += '<rect x="' + x + '" y="' + y + '" width="' + bw + '" height="' + h +
+           '" fill="' + barColour(i, st) + '"/>';
+      if(p > 0){
+        s += '<text x="' + (x + bw / 2) + '" y="' + (y - 3) + '" font-size="10" ' +
+             'text-anchor="middle" fill="#444">' + Math.round(p) + '%</text>';
+      }
+      s += '<text x="' + (x + bw / 2) + '" y="' + (mT + ph + 14) + '" font-size="11" ' +
+           'text-anchor="middle" fill="#333">' + shortLab[i] + '</text>';
+    }
+    return s + '</svg>';
+  }
+
+  var POLCOL = ['#3B6EA5', '#D9822B', '#B22222'];   // none / weak / strong
+
+  function subtitleFor(belief){
+    var st = belief.states[state.def][state.sub - 1];
+    var sd = (st.sd === null || st.sd === undefined) ? '–' : st.sd;
+    var warn = st.n < D.minNRank ? '  ⚠ small subgroup (excluded from ranking)' : '';
+    // stability is only computed for the two subgroups that drive the ranking
+    var stab = (st.stableUntil === null || st.stableUntil === undefined) ? '' :
+               '  |  stable to ' + st.stableUntil + '% removal';
+    return 'n = ' + st.n + '  |  modes (ReMoDe) = ' + st.modes +
+           '  |  ' + D.polNames[st.pol] +
+           '  |  SD = ' + sd + '  |  middle category = ' + st.pctMid + '%' +
+           stab + warn;
+  }
+
+  // Ranking follows Hoffstadt et al. (2025): the primary criterion is the change
+  // in POLARISATION CLASS (not polarised / weakly / strongly) between the lowest
+  // and highest sufficiently large involvement subgroup; ties are broken by how
+  // many of their six supporting indicators are satisfied.
+  function polDelta(belief){
+    var c = belief.crit[state.def];
+    if(!c || c.polHigh === null || c.polLow === null) return -99;
+    return c.polHigh - c.polLow;
+  }
+  function critScore(belief){
+    var c = belief.crit[state.def];
+    return (!c || c.score === null) ? -1 : c.score;
+  }
+
+  // re-order the belief blocks in the DOM: survey position, or polarisation
+  // increase for the currently selected involvement definition.
+  function orderItems(){
+    var mount = document.getElementById('iv-mount');
+    var items = Array.prototype.slice.call(mount.querySelectorAll('.iv-belief'));
+    if(state.order === 'polinc'){
+      items.sort(function(a, b){
+        var A = D.beliefs[+a.getAttribute('data-idx')],
+            B = D.beliefs[+b.getAttribute('data-idx')];
+        return (polDelta(B) - polDelta(A)) || (critScore(B) - critScore(A));
+      });
+    } else {
+      items.sort(function(a, b){
+        return (+a.getAttribute('data-idx')) - (+b.getAttribute('data-idx'));
+      });
+    }
+    items.forEach(function(el){ mount.appendChild(el); });
+  }
+
+  function critLine(belief){
+    var c = belief.crit[state.def];
+    if(!c || c.score === null){
+      return '<span style="color:#999">too few respondents per subgroup to rank</span>';
+    }
+    var d = c.polHigh - c.polLow;
+    var arrow = (d > 0 ? '&#9650; ' : d < 0 ? '&#9660; ' : '');
+    var col = d > 0 ? '#B22222' : (d < 0 ? '#3B6EA5' : '#777');
+    var met = D.critNames.filter(function(nm, i){ return c.checks[i] === 1; });
+    // jackknife stability of the two classifications this comparison rests on
+    var flag = '';
+    if (D.stability) {
+      var fmt = function(v){ return (v === null || v === undefined) ? 'n/a' : v + '%'; };
+      flag = c.unstable === 1
+        ? ' &nbsp;·&nbsp; <span style="color:#B22222" title="the mode count for ' +
+          'at least one end does not survive ' + D.stableMin + '% of the data ' +
+          'being removed">&#9888; unstable (' + fmt(c.stabLow) + ' / ' +
+          fmt(c.stabHigh) + ')</span>'
+        : ' &nbsp;·&nbsp; <span style="color:#2e7d32">&#10003; stable (' +
+          fmt(c.stabLow) + ' / ' + fmt(c.stabHigh) + ')</span>';
+    }
+    return '<span style="color:' + col + '"><b>' + arrow +
+           D.polNames[c.polLow] + ' &rarr; ' + D.polNames[c.polHigh] +
+           '</b></span> (subgroup ' + c.loGrp + ' vs ' + c.hiGrp + ')' +
+           ' &nbsp;·&nbsp; supporting indicators ' + c.score + '/6' +
+           (met.length ? ': ' + met.join(', ') : '') + flag;
+  }
+
+  function redraw(){
+    D.beliefs.forEach(function(belief, idx){
+      document.getElementById('iv-sub-' + idx).textContent = subtitleFor(belief);
+      document.getElementById('iv-crit-' + idx).innerHTML = critLine(belief);
+      document.getElementById('iv-svg-' + idx).innerHTML = svgFor(belief);
+    });
+    // readout + slider
+    var rng = D.binRanges[state.def] ? D.binRanges[state.def][state.sub - 1] : '';
+    document.getElementById('iv-readout').textContent =
+      'Involvement ' + D.binLabels[state.sub - 1] +
+      (rng ? ' (score ' + rng + ')' : '') +
+      '  —  subgroup ' + state.sub + ' of ' + D.binLabels.length;
+    document.getElementById('iv-slider').value = state.sub;
+    // active definition button
+    Array.prototype.forEach.call(
+      document.querySelectorAll('.iv-def-btn'), function(b){
+        b.classList.toggle('active', b.getAttribute('data-def') === state.def);
+      });
+  }
+
+  window.ivSetSub = function(v){
+    state.sub = Math.max(1, Math.min(D.binLabels.length, v)); redraw();
+  };
+  window.ivStep   = function(d){ ivSetSub(state.sub + d); };
+  function setDef(dn){ state.def = dn; orderItems(); redraw(); }
+  window.ivToggleOrder = function(btn){
+    state.order = (state.order === 'survey') ? 'polinc' : 'survey';
+    btn.setAttribute('data-current', state.order);
+    btn.textContent = (state.order === 'polinc')
+      ? 'Sorted by increase in polarisation (low→high involvement) — click for survey order'
+      : 'Survey order — click to sort by increase in polarisation';
+    orderItems();
+  };
+
+  function build(){
+    // the number of subgroups depends on how they were formed (4 quartiles with
+    // the authors' split, 5 otherwise), so size the slider from the data
+    var sl = document.getElementById('iv-slider');
+    sl.max = D.binLabels.length;
+    // definition buttons
+    var db = document.getElementById('iv-def-buttons');
+    D.defs.forEach(function(dn){
+      var b = document.createElement('button');
+      b.className = 'iv-def-btn'; b.setAttribute('data-def', dn);
+      b.textContent = D.defLabels[dn];
+      b.onclick = function(){ setDef(dn); };
+      db.appendChild(b);
+    });
+    // legend mapping the short codes to full scale labels
+    document.getElementById('iv-legend').innerHTML =
+      'Scale: ' + D.scaleShort.map(function(c, i){
+        return '<b>' + c + '</b> ' + D.scaleLabels[i];
+      }).join(' &nbsp;·&nbsp; ') +
+      '<br><span style="color:#B22222">&#9632;</span> mode detected by ReMoDe ' +
+      '(a pole) &nbsp;·&nbsp; <span style="color:#D9822B">&#9632;</span> mode at ' +
+      'the neutral middle category (keeps the item only <i>weakly</i> polarised) ' +
+      '&nbsp;·&nbsp; <span style="color:#9FB6CE">&#9632;</span> not a mode.';
+    // one block per belief
+    var mount = document.getElementById('iv-mount');
+    mount.innerHTML = '';                       // clear the loading placeholder
+    D.beliefs.forEach(function(belief, idx){
+      var wrap = document.createElement('div'); wrap.className = 'iv-belief';
+      wrap.setAttribute('data-idx', idx);
+      wrap.innerHTML =
+        '<div class="iv-title">' + belief.title + '</div>' +
+        '<div class="iv-sub" id="iv-sub-' + idx + '"></div>' +
+        '<div class="iv-sub" id="iv-crit-' + idx + '"></div>' +
+        '<div id="iv-svg-' + idx + '"></div>';
+      mount.appendChild(wrap);
+    });
+    orderItems();
+    redraw();
+  }
+
+  // run now if the DOM is already parsed, otherwise wait for it -- robust to
+  // scripts that execute after DOMContentLoaded has already fired.
+  if (document.readyState !== 'loading') { build(); }
+  else { document.addEventListener('DOMContentLoaded', build); }
+})();
+</script>
+```

@@ -1,0 +1,24 @@
+﻿variable,block,item_text_nl,category,direction_itempool,direction_used,reverse_coded,note
+beliefs_1,beliefs,Regulering van nu verboden middelen zal de criminaliteit in Nederland verminderen,Criminele markt & ondermijning,Pro,Pro,no,
+beliefs_2,beliefs,"Als we het verbod op bepaalde middelen opheffen, neemt het misbruik van deze middelen toe",Volksgezondheid,Anti,Anti,yes,
+beliefs_3,beliefs,Het gebruik van cannabis en XTC leidt vaak tot gebruik van harddrugs,Kennis van drugs,Anti,Anti,yes,
+beliefs_4,beliefs,Mensen mogen zelf beslissen ongezonde middelen te nemen,Staatsrechtelijke (individualiserende) waarden,Pro,Pro,no,
+beliefs_5,beliefs,Het legaliseren van drugs is in strijd met internationale verdragen en leidt tot conflicten met andere landen,Internationaal,Anti,Anti,yes,
+beliefs_6,beliefs,Met meer politiecapaciteit zouden we minder drugsproblemen hebben,Justitie,Anti,Anti,yes,
+beliefs_7,beliefs,Illegale harddrugs zijn ongezonder dan alcohol en tabak,Kennis van drugs,Anti,Anti,yes,
+beliefs_8,beliefs,Het legaliseren van drugs zou corruptie onder politieagenten en overheidsfunctionarissen verminderen,Criminele markt & ondermijning,Pro,Pro,no,
+beliefs_9,beliefs,Drugsgebruik ondermijnt de normen en waarden van onze samenleving,Staatsrechtelijke (autoritaire) waarden,Anti,Anti,yes,
+beliefs_10,beliefs,Door legalisering kunnen mensen met een verslaving gemakkelijker hulp zoeken,Volksgezondheid,Pro,Pro,no,
+beliefs_11,beliefs,Drugsbeleid moet naar een drugsvrije samenleving toe werken.,Staatsrechtelijke (autoritaire) waarden,Anti,Anti,yes,
+beliefs_12,beliefs,Het legaliseren van ‘softdrugs’ leidt uiteindelijk tot het legaliseren van harddrugs,Openbare orde en gemeenschap,Anti,Anti,yes,
+beliefs_13,beliefs,Echt vrije keuzes over persoonlijk drugsgebruik zijn zeldzaam,Volksgezondheid,Anti,Anti,yes,
+beliefs_14,beliefs,Het legaliseren van drugs zou drugsgebruik normaliseren,Jongeren en kwetsbare groepen,Anti,Anti,yes,
+beliefs_15,beliefs,Door drugs te legaliseren zouden jongeren er gemakkelijker aan kunnen komen,Jongeren en kwetsbare groepen,Anti,Anti,yes,
+beliefs_16,beliefs,Het verhogen van straffen heeft weinig of geen invloed op het aantal drugsgebruikers,Justitie,,Pro,no,Itempool had no direction; wording ('higher penalties have little effect') is pro-liberalisation and PC1 loading is +0.17 -> set to Pro.
+beliefs_17,beliefs,Heroïneverstrekking aan verslaafden is verstandig,Volksgezondheid,Anti,Pro,no,"Itempool labels this Anti, but 'heroin provision to addicts is sensible' is a harm-reduction (pro) statement and PC1 loading is +0.17. Treated as a labelling error in the itempool and set to Pro."
+beliefs_18,beliefs,Sommige mensen gebruiken harddrugs zonder nadelige gevolgen,Kennis van drugs,Pro,Pro,no,
+beliefs_19,beliefs,Legalisering is gunstig voor de staatkas,Openbare orde en gemeenschap,Pro,Pro,no,
+gedrag_beleid_1,gedrag_beleid,Ik vermijd drugsgebruikers,Gedrag (behavioural component),,Anti,yes,Behavioural: avoidance of drug users; r=-0.50 with pro-liberalisation belief total.
+gedrag_beleid_2,gedrag_beleid,Ik spreek rokers aan in niet-rookruimtes,Gedrag (behavioural component),,Anti,yes,Behavioural: rule enforcement; only r=-0.08 with belief total (weak - candidate to drop).
+gedrag_beleid_3,gedrag_beleid,Ik houd mij aan regels,Gedrag (behavioural component),,Anti,yes,Behavioural: rule conformity; r=-0.26 with belief total.
+gedrag_beleid_4,gedrag_beleid,Ik experimenteer graag,Gedrag (behavioural component),,Pro,no,Behavioural: sensation seeking / openness to experimenting; r=+0.46 with belief total.
