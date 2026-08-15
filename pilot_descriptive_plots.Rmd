@@ -163,13 +163,31 @@ file needs refreshing; the labels file is only needed as the codebook.
 
 ```{r import}
 # ---- Import both Qualtrics exports -----------------------------------------
-# The VALUES file stores numeric codes (the data we plot); the LABELS file
-# stores the matching text (used to build readable answer scales and titles).
-data_values <- read_qualtrics_data(here("Data", "Attitudeonderzoek_2026_values.csv"))
-data_labels <- read_qualtrics_data(here("Data", "Attitudeonderzoek_2026_labels.csv"))
+# A Qualtrics CSV export has THREE header rows before the data: (1) short
+# variable names, e.g. "beliefs_1" -- kept as column names; (2) the full
+# question text; (3) a JSON string of import metadata -- both skipped by
+# position below. Reading the whole file first (rather than skip = 2) is what
+# lets read_csv() parse the multi-line quoted cells in row 2 correctly, since
+# skipping by physical line would cut into them. Every column is read as text
+# so numeric codes and labels are handled uniformly; converted to numbers only
+# where needed. The VALUES file stores numeric codes (the data we plot); the
+# LABELS file stores the matching text (used to build readable answer scales
+# and titles).
+data_values <- readr::read_csv(here("Data", "Attitudeonderzoek_2026_values.csv"),
+                               col_types = readr::cols(.default = readr::col_character()),
+                               show_col_types = FALSE)[-(1:2), ]
+data_labels <- readr::read_csv(here("Data", "Attitudeonderzoek_2026_labels.csv"),
+                               col_types = readr::cols(.default = readr::col_character()),
+                               show_col_types = FALSE)[-(1:2), ]
 
-# The full question wording per column, read from the labels export header.
-wording <- read_question_wording(here("Data", "Attitudeonderzoek_2026_labels.csv"))
+# The full question wording per column, read from row 2 of the labels export
+# (n_max = 1, letting the header supply the names -- this also parses any
+# embedded newlines in that row correctly).
+wording_row <- readr::read_csv(here("Data", "Attitudeonderzoek_2026_labels.csv"), n_max = 1,
+                               col_types = readr::cols(.default = readr::col_character()),
+                               show_col_types = FALSE)
+wording <- as.character(unlist(wording_row[1, ]))
+names(wording) <- names(wording_row)
 ```
 
 :::: {.block-box}
@@ -213,9 +231,9 @@ are kept, so all analyses run on people who completed the survey.
 # directly would undercount, since it may hold fewer rows than the values file.
 status_scale <- build_scale(data_values, data_labels, "Status")
 
-data_values %>%
-  dplyr::mutate(`Response type` = status_scale$label[match(Status, status_scale$code)]) %>%
-  dplyr::count(`Response type`, name = "Rows") %>%
+data_values |>
+  dplyr::mutate(`Response type` = status_scale$label[match(Status, status_scale$code)]) |>
+  dplyr::count(`Response type`, name = "Rows") |>
   dplyr::arrange(dplyr::desc(Rows))
 ```
 
@@ -233,16 +251,45 @@ COMPLETE_CASES_ONLY <- TRUE   # TRUE  = listwise deletion; keep only respondents
 # i.e. a genuine answer. Listing those columns here keeps such respondents in
 # the sample instead of deleting them as incomplete.
 NO_OPINION_COLS <- grep("^beleid_voorkeur_[0-9]+$", names(data_values), value = TRUE)
+
+# Qualtrics metadata columns, excluded from the listwise-deletion test below
+# (they are not answers). "Last Seen Question IDs" and "Last Seen Flow Element
+# ID" are written only for people who did NOT finish, so they are blank
+# exactly for the completers -- treating them as answers would delete the
+# whole sample.
+QUALTRICS_META_COLS <- c(
+  "StartDate", "EndDate", "Status", "IPAddress", "Progress",
+  "Duration (in seconds)", "Finished", "RecordedDate", "ResponseId",
+  "RecipientLastName", "RecipientFirstName", "RecipientEmail",
+  "ExternalReference", "LocationLatitude", "LocationLongitude",
+  "DistributionChannel", "UserLanguage", "Q_RecaptchaScore", "Q_Language",
+  "Last Seen Question IDs", "Last Seen Flow Element ID"
+)
 ## -----------------------------------------------------------------------------
 
 # Step 1: keep only genuine responses (Status == 0 / "IP Address").
-values_genuine <- keep_real_responses(data_values)
+n_before <- nrow(data_values)
+values_genuine <- data_values |> dplyr::filter(Status == "0")
 n_genuine <- nrow(values_genuine)
+message(sprintf(
+  "Response-type filter: kept %d genuine responses, removed %d preview/test rows.",
+  n_genuine, n_before - n_genuine
+))
 
 # Step 2: listwise deletion over all answer columns (Qualtrics metadata columns
-# are excluded from the test -- see keep_complete_cases()).
+# and the no-opinion policy columns above are excluded from the test).
 values_clean <- if (COMPLETE_CASES_ONLY) {
-  keep_complete_cases(values_genuine, valid_blank_cols = NO_OPINION_COLS)
+  answer_cols <- setdiff(names(values_genuine), c(QUALTRICS_META_COLS, NO_OPINION_COLS))
+  is_missing  <- sapply(values_genuine[answer_cols], function(x) {
+    x[x == ""] <- NA
+    is.na(x)
+  })
+  complete <- rowSums(is_missing) == 0
+  message(sprintf(
+    "Listwise deletion: kept %d complete respondents, removed %d with missing data (of %d).",
+    sum(complete), sum(!complete), n_genuine
+  ))
+  values_genuine[complete, , drop = FALSE]
 } else values_genuine
 
 n_pilot <- nrow(values_clean)
