@@ -39,7 +39,7 @@ library(here)
 
 # All generic mechanics (reading the export, filtering, building scales,
 # plotting) live in this separate file so the report stays focused on content.
-source(here("survey_plot_functions.R"))
+source(here("R", "survey_plot_functions.R"))
 
 # Official ReMoDe package (Hoffstadt et al., 2026), used on the Involvement tab
 # to estimate the number and location of modes in each distribution.
@@ -48,22 +48,22 @@ library(remode)
 
 # Everything for the Involvement x bimodality analysis lives in its own file
 # (it also uses the helpers above, so it must be sourced after them).
-source(here("involvement_analysis.R"))
+source(here("R", "involvement_analysis.R"))
 
 # Data preparation for the interactive descriptive charts (demographic splits).
-source(here("descriptives_interactive.R"))
+source(here("R", "descriptives_interactive.R"))
 
 # Tables and figures behind the substance-use grouping, shown on the Appendix
 # tab (uses the grouping defined in descriptives_interactive.R, so it must be
 # sourced after it).
-source(here("substance_appendix.R"))
+source(here("R", "substance_appendix.R"))
 
 # Tables behind section B of the Appendix: the emotion questions.
-source(here("emotion_appendix.R"))
+source(here("R", "emotion_appendix.R"))
 
 # Writes all per-item results back onto the item pool as a coloured spreadsheet
 # (called at the very end of this report, once every analysis has run).
-source(here("itempool_results.R"))
+source(here("R", "itempool_results.R"))
 ```
 
 ```{=html}
