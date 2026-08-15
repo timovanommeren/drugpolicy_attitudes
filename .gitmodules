@@ -1,0 +1,6 @@
+[submodule "involvement_polarization"]
+	path = involvement_polarization
+	url = https://github.com/mfhstdt/involvement_polarization.git
+[submodule "remode"]
+	path = remode
+	url = https://github.com/hvdmaas/remode.git
