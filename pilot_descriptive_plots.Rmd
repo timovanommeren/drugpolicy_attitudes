@@ -214,9 +214,9 @@ are kept, so all analyses run on people who completed the survey.
 status_scale <- build_scale(data_values, data_labels, "Status")
 
 data_values %>%
-  mutate(`Response type` = status_scale$label[match(Status, status_scale$code)]) %>%
-  count(`Response type`, name = "Rows") %>%
-  arrange(desc(Rows))
+  dplyr::mutate(`Response type` = status_scale$label[match(Status, status_scale$code)]) %>%
+  dplyr::count(`Response type`, name = "Rows") %>%
+  dplyr::arrange(dplyr::desc(Rows))
 ```
 
 ```{r clean}

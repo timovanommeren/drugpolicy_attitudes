@@ -215,7 +215,7 @@ keep_complete_cases <- function(data, meta_cols = QUALTRICS_META_COLS,
 
 keep_real_responses <- function(data_values) {
   n_before <- nrow(data_values)
-  real <- data_values %>% filter(Status == "0")
+  real <- data_values %>% dplyr::filter(Status == "0")
   message(sprintf(
     "Response-type filter: kept %d genuine responses, removed %d preview/test rows.",
     nrow(real), n_before - nrow(real)
@@ -255,51 +255,51 @@ build_scale <- function(values_df, labels_df, columns, multi = FALSE) {
   # long form of the codes (values file) and labels (labels file), keyed by
   # respondent and item, then joined so each code meets its label.
   codes_long <- values_df %>%
-    select(ResponseId, all_of(columns)) %>%
-    pivot_longer(-ResponseId, names_to = "item", values_to = "code")
+    dplyr::select(ResponseId, dplyr::all_of(columns)) %>%
+    tidyr::pivot_longer(-ResponseId, names_to = "item", values_to = "code")
   labels_long <- labels_df %>%
-    select(ResponseId, all_of(columns)) %>%
-    pivot_longer(-ResponseId, names_to = "item", values_to = "label")
+    dplyr::select(ResponseId, dplyr::all_of(columns)) %>%
+    tidyr::pivot_longer(-ResponseId, names_to = "item", values_to = "label")
 
-  paired <- inner_join(codes_long, labels_long, by = c("ResponseId", "item"))
+  paired <- dplyr::inner_join(codes_long, labels_long, by = c("ResponseId", "item"))
 
   if (multi) {
     # each cell may hold several comma-separated codes/labels: split and pair
     # them element-by-element within each respondent x item.
     paired <- paired %>%
-      mutate(pair = Map(function(cc, ll) {
+      dplyr::mutate(pair = Map(function(cc, ll) {
         tibble(code = str_trim(str_split(cc, ",")[[1]]),
                label = str_trim(str_split(ll, ",")[[1]]))
       }, code, label)) %>%
-      select(pair) %>%
+      dplyr::select(pair) %>%
       tidyr::unnest(pair)
   } else {
     paired <- paired %>%
-      transmute(code = str_trim(code), label = str_trim(label))
+      dplyr::transmute(code = str_trim(code), label = str_trim(label))
   }
 
   scale <- paired %>%
-    filter(code != "", !is.na(code)) %>%
-    filter(label != "", label != code) %>%          # drop unmapped artefacts
-    count(code, label, name = "freq") %>%
-    group_by(code) %>%
-    slice_max(freq, n = 1, with_ties = FALSE) %>%    # modal label per code
-    ungroup() %>%
-    select(code, label)
+    dplyr::filter(code != "", !is.na(code)) %>%
+    dplyr::filter(label != "", label != code) %>%   # drop unmapped artefacts
+    dplyr::count(code, label, name = "freq") %>%
+    dplyr::group_by(code) %>%
+    dplyr::slice_max(freq, n = 1, with_ties = FALSE) %>%  # modal label per code
+    dplyr::ungroup() %>%
+    dplyr::select(code, label)
 
   # Safety net for the "refresh values only" workflow: if the values file
   # contains a code that the (possibly older) labels file never labelled, keep
   # the answer visible with a clear placeholder instead of silently dropping
   # it. This flags an out-of-date codebook rather than hiding a respondent.
   value_codes <- values_df %>%
-    select(all_of(columns)) %>%
+    dplyr::select(dplyr::all_of(columns)) %>%
     unlist(use.names = FALSE)
   if (multi) value_codes <- unlist(str_split(value_codes, ","))
   value_codes <- str_trim(value_codes)
   value_codes <- value_codes[value_codes != "" & !is.na(value_codes)]
   missing_codes <- setdiff(unique(value_codes), scale$code)
   if (length(missing_codes) > 0) {
-    scale <- bind_rows(
+    scale <- dplyr::bind_rows(
       scale,
       tibble(code = missing_codes,
              label = paste0("(code ", missing_codes, " - not in labels file)"))
@@ -307,9 +307,9 @@ build_scale <- function(values_df, labels_df, columns, multi = FALSE) {
   }
 
   scale %>%
-    mutate(code_num = suppressWarnings(as.numeric(code))) %>%
-    arrange(code_num) %>%
-    select(code, label)
+    dplyr::mutate(code_num = suppressWarnings(as.numeric(code))) %>%
+    dplyr::arrange(code_num) %>%
+    dplyr::select(code, label)
 }
 
 
@@ -349,8 +349,8 @@ tabulate_question <- function(values_df, column, scale, multi = FALSE) {
 
   counts <- as_tibble(as.data.frame(table(category = labelled),
                                     stringsAsFactors = FALSE)) %>%
-    rename(n = Freq) %>%
-    mutate(category = factor(category, levels = scale$label))
+    dplyr::rename(n = Freq) %>%
+    dplyr::mutate(category = factor(category, levels = scale$label))
 
   attr(counts, "n_valid") <- n_valid
   counts
@@ -421,15 +421,15 @@ count_values <- function(x, ordered_levels = NULL) {
   if (is.null(ordered_levels)) {
     counts <- as_tibble(as.data.frame(table(category = x),
                                       stringsAsFactors = FALSE)) %>%
-      rename(n = Freq) %>%
-      arrange(desc(n)) %>%
-      mutate(category = fct_inorder(category))
+      dplyr::rename(n = Freq) %>%
+      dplyr::arrange(dplyr::desc(n)) %>%
+      dplyr::mutate(category = fct_inorder(category))
   } else {
     x <- factor(x, levels = ordered_levels)
     counts <- as_tibble(as.data.frame(table(category = x),
                                       stringsAsFactors = FALSE)) %>%
-      rename(n = Freq) %>%
-      mutate(category = factor(category, levels = ordered_levels))
+      dplyr::rename(n = Freq) %>%
+      dplyr::mutate(category = factor(category, levels = ordered_levels))
   }
 
   attr(counts, "n_valid") <- n_valid
