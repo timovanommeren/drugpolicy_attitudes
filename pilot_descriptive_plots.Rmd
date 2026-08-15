@@ -2077,23 +2077,95 @@ knitr::kable(as.data.frame(table(Recommendation = verdict$recommendation)),
 # onto the item pool as a colour-coded spreadsheet. The source workbook is only
 # READ; a separate results file is generated from scratch on each knit, so
 # re-running with new data refreshes every number and colour automatically.
-item_results <- build_item_results(
-  item_meta    = item_meta,
-  raw_items    = raw_items,
-  scored_items = scored_items,
-  loadings_mat = loadings_mat,
-  assign_final = assign_final,
-  prim_load    = prim_load,
-  assigned_ok  = assigned_ok,
-  msa          = kmo_all$MSAi,
-  item_rest_all = item_rest_all,
-  item_stats   = item_stats,
-  verdict      = verdict,
-  iv_data      = iv_data,
-  iv_definition = "combined",   # which involvement definition to report
-  extreme_lo   = EXTREME_LO,
-  extreme_hi   = EXTREME_HI
+ip_vars <- colnames(raw_items)
+ip_iv_definition <- "combined"   # which involvement definition to report
+
+# ---- descriptives -------------------------------------------------------
+item_results <- data.frame(
+  variable      = ip_vars,
+  n             = colSums(!is.na(raw_items)),
+  mean_raw      = round(colMeans(raw_items, na.rm = TRUE), 2),
+  sd_raw        = round(apply(raw_items, 2, sd, na.rm = TRUE), 2),
+  stringsAsFactors = FALSE
 )
+item_results$extreme <- ifelse(item_results$mean_raw < EXTREME_LO |
+                               item_results$mean_raw > EXTREME_HI, "EXTREME", "")
+
+# ---- PCA: component + loading in one cell (plus a numeric copy so that the
+# loading can carry a colour gradient, which a text cell cannot) -----------
+# The loading reported is the one ON THE COMPONENT THE ITEM IS ASSIGNED TO,
+# not the largest loading in the row. These coincide for every item except a
+# manually forced one, where quoting the largest loading next to the forced
+# component label would misrepresent how well the item fits that sub-scale.
+ip_assigned_loading <- vapply(ip_vars, function(v) {
+  k <- assign_final[[v]]
+  if (is.na(k)) NA_real_ else loadings_mat[v, k]
+}, numeric(1))
+
+item_results$PCA <- ifelse(assigned_ok[ip_vars],
+                  sprintf("C%d (%.2f)", assign_final[ip_vars], ip_assigned_loading),
+                  "-")
+item_results$PCA_loading <- round(ip_assigned_loading, 2)
+
+# ---- scale diagnostics ---------------------------------------------------
+item_results$reversed      <- ifelse(item_meta[ip_vars, "reverse_coded"] == "yes", "yes", "")
+item_results$mean_recoded  <- round(colMeans(scored_items, na.rm = TRUE), 2)
+item_results$MSA           <- round(kmo_all$MSAi[ip_vars], 2)
+item_results$item_rest_r   <- round(item_rest_all[ip_vars], 2)
+item_results$alpha_if_dropped <- item_stats$alpha_if_dropped[match(ip_vars, item_stats$variable)]
+item_results$alpha_change     <- item_stats$change[match(ip_vars, item_stats$variable)]
+
+# ---- strongest within-block correlation ---------------------------------
+# Redundancy screen: for each item, the largest absolute correlation with
+# another item in the same block, and which item that is.
+item_results$strongest_r    <- NA_real_
+item_results$strongest_with <- NA_character_
+for (blk in unique(item_meta[ip_vars, "block"])) {
+  cols <- ip_vars[item_meta[ip_vars, "block"] == blk]
+  if (length(cols) < 2) next
+  ip_R <- cor(scored_items[, cols], use = "pairwise.complete.obs", method = "spearman")
+  diag(ip_R) <- NA
+  for (v in cols) {
+    j <- which.max(abs(ip_R[v, ]))
+    item_results$strongest_r[item_results$variable == v]    <- round(ip_R[v, j], 2)
+    item_results$strongest_with[item_results$variable == v] <- item_meta[colnames(ip_R)[j], "item_text_nl"]
+  }
+}
+
+# ---- involvement x bimodality -------------------------------------------
+# iv_data holds one entry per belief item, in survey order; behaviour items
+# were not part of that analysis and stay NA.
+ip_iv_vars <- grep("^beliefs_[0-9]+$", ip_vars, value = TRUE)
+ip_iv_vars <- ip_iv_vars[order(as.numeric(sub("^beliefs_", "", ip_iv_vars)))]
+ip_pol_lab <- iv_data$polNames
+
+item_results$pol_low <- item_results$pol_high <- item_results$pol_change <- NA
+item_results$modes_low <- item_results$modes_high <- NA
+item_results$stability_low <- item_results$stability_high <- NA
+item_results$stability_flag <- NA_character_
+
+for (i in seq_along(ip_iv_vars)) {
+  if (i > length(iv_data$beliefs)) break
+  ip_b <- iv_data$beliefs[[i]]
+  ip_cr <- ip_b$crit[[ip_iv_definition]]
+  ip_st <- ip_b$states[[ip_iv_definition]]
+  if (is.null(ip_cr) || is.null(ip_cr$polLow) || is.na(ip_cr$polLow)) next
+  k <- item_results$variable == ip_iv_vars[i]
+  item_results$pol_low[k]        <- ip_pol_lab[ip_cr$polLow + 1]
+  item_results$pol_high[k]       <- ip_pol_lab[ip_cr$polHigh + 1]
+  item_results$pol_change[k]     <- ip_cr$polHigh - ip_cr$polLow
+  item_results$modes_low[k]      <- ip_st[[ip_cr$loGrp]]$modes
+  item_results$modes_high[k]     <- ip_st[[ip_cr$hiGrp]]$modes
+  item_results$stability_low[k]  <- ip_cr$stabLow
+  item_results$stability_high[k] <- ip_cr$stabHigh
+  item_results$stability_flag[k] <- if (isTRUE(ip_cr$unstable == 1)) "unstable" else "stable"
+}
+
+# ---- overall recommendation ---------------------------------------------
+item_results$recommendation <- verdict$recommendation[match(ip_vars, verdict$variable)]
+item_results$reason         <- trimws(verdict$reason[match(ip_vars, verdict$variable)])
+
+rownames(item_results) <- NULL
 
 invisible(write_itempool_results(
   results       = item_results,
