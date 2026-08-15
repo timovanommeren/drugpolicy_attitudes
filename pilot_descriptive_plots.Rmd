@@ -367,6 +367,15 @@ for (col in background_cols) {
 
 # 2. Beleidsvoorkeur, opvattingen, gedrag, gebruik, emoties en betrokkenheid
 
+```{r political-split-sizes, echo=TRUE}
+# Sizes of the "links" / "rechts" political-preference groups used in the
+# Uncertainty paragraph below, on the same stemgedrag grouping build_demographics()
+# uses for the interactive charts (code 1 = links; codes 3-5 = rechts).
+stemgedrag_code <- suppressWarnings(as.numeric(values_clean[["stemgedrag"]]))
+n_links  <- sum(stemgedrag_code == 1, na.rm = TRUE)
+n_rechts <- sum(stemgedrag_code %in% c(3, 4, 5), na.rm = TRUE)
+```
+
 :::: {.block-box}
 All item questions are drawn below. Two things are worth knowing.
 
@@ -389,7 +398,8 @@ from that view and counted underneath it.
 
 **Uncertainty.** Every bar carries a **Wilson 95% confidence interval**. These
 are intervals for a *proportion*, so they narrow as a group gets larger — which
-is the point, since the groups differ a lot in size (links 59, rechts 17). They
+is the point, since the groups differ a lot in size (links `r n_links`,
+rechts `r n_rechts`). They
 are computed on the percentage scale and rescaled where the axis shows counts,
 so they mean the same thing on either kind of chart: a bar of 3 out of 5 carries
 a visibly wider interval than one of 30 out of 50, even though both are 60%. A
