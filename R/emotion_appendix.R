@@ -7,11 +7,11 @@
 # Most of section B's tables are now written inline in the appendix-emo-*
 # chunks of pilot_descriptive_plots.Rmd (each was called from exactly one
 # chunk). What's kept here are the pieces reused across multiple call sites,
-# or reused by descriptives_interactive.R (which is sourced before this file,
-# so it can only call functions defined here, not the other way round --
-# affect_group()/emotion_topic_membership() are called from
-# descriptives_interactive.R's build_descriptives_data(), itself only invoked
-# after every source() call has completed).
+# or reused by descriptives_interactive.R and the inlined descriptives-data
+# chunk (which is sourced/knitted before the appendix-emo-* chunks, so it can
+# only call functions defined here, not the other way round) --
+# affect_group()/emotion_topic_membership() are called from there, for the
+# "emotie" splits on the descriptive charts.
 #
 # The emotion question asks, for each of five topics, which of four emotions
 # the respondent feels (multi-select, with an explicit "geen van deze"). The
@@ -81,9 +81,9 @@ affect_balance <- function(emotions_binary, topics = DRUG_TOPICS)
 # affect_group()
 # -----------------------------------------------------------------------------
 # The four candidate groupings as functions of the score, so each is defined in
-# one place. `cut` selects which one. Used by descriptives_interactive.R's
-# build_descriptives_data() (the "emotie" splits on the descriptive charts) and
-# by the appendix-emo-setup chunk (the drugsaffect grouping in B7).
+# one place. `cut` selects which one. Used by the descriptives-data chunk's
+# inlined build (the "emotie" splits on the descriptive charts) and by the
+# appendix-emo-setup chunk (the drugsaffect grouping in B7).
 #
 #   "two"    1 niet-positief   score <= 0
 #            2 positief        score > 0
@@ -121,9 +121,9 @@ AFFECT_GROUP_LABELS <- list(
 # emotion_topic_membership()
 # -----------------------------------------------------------------------------
 # The RAW answers to one topic: a respondents x 5 logical matrix, one column per
-# answer option, TRUE where that option was ticked. Used by
-# descriptives_interactive.R's build_descriptives_data() for the "emotie"
-# descriptive-chart splits.
+# answer option, TRUE where that option was ticked. Used by the
+# descriptives-data chunk's inlined build for the "emotie" descriptive-chart
+# splits.
 #
 # Unlike the exclusive six-state split (see the appendix-emo-states chunk) the
 # columns OVERLAP - a respondent who ticked both "boos" and "bang" is TRUE in
