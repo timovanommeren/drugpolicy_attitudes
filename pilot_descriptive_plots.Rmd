@@ -278,6 +278,9 @@ message(sprintf(
 
 # Step 2: listwise deletion over all answer columns (Qualtrics metadata columns
 # and the no-opinion policy columns above are excluded from the test).
+# `values_clean` is the last text-only stage: the right respondents, but every
+# column still as exported text. It is turned into the typed analysis dataset
+# `pilot` below, and nothing after that point uses it.
 values_clean <- if (COMPLETE_CASES_ONLY) {
   answer_cols <- setdiff(names(values_genuine), c(QUALTRICS_META_COLS, NO_OPINION_COLS))
   is_missing  <- sapply(values_genuine[answer_cols], function(x) {
@@ -3567,43 +3570,29 @@ function showTab(name){
 </script>
 ```
 
-```{r stage1-equivalence-checks, echo=TRUE}
-# TEMPORARY (removed once every consumer reads `pilot`): proves the new dataset
-# reproduces each object the report currently builds separately, so migrating
-# the consumers one at a time is safe by construction. A knit failure here
-# means `pilot` and the old code disagree.
+```{r dataset-checks, echo=TRUE}
+# Invariants of the analysis dataset. These are cheap and they fail the knit
+# loudly, which is what you want if new data or a reworded question ever
+# breaks an assumption the rest of the report is built on.
 stopifnot(
-  identical(as.matrix(pilot[item_meta$variable]), raw_items),
-  identical(`colnames<-`(as.matrix(pilot[paste0(item_meta$variable, "_scored")]),
-                         item_meta$variable), scored_items),
-  identical(as.data.frame(pilot[names(emotions_binary)[-1]]),
-            emotions_binary[names(emotions_binary)[-1]]),
-  identical(as.integer(pilot$substance_group),   substance_use_group(values_clean)),
-  identical(as.integer(pilot$substance_history), substance_history_group(values_clean)),
-  identical(as.integer(pilot$affect_group),      affect_group(emotions_binary, "fourB")),
-  identical(pilot$affect_score,                  affect_balance(emotions_binary)),
-  identical(unname(as.matrix(pilot[paste0("intensity_", names(SUBSTANCE_COLUMNS))])),
-            unname(substance_intensity(values_clean))),
-  identical(pilot$duration_sec, appendix_emo_duration),
-  identical(pilot$betrokkenheid_mean, appendix_emo_involvement),
-  identical(unname(as.matrix(pilot[select_items("beleid_voorkeur", names(pilot))])),
-            unname(appendix_emo_sliders))
+  # one row per analysed respondent, no duplicates
+  nrow(pilot) == n_pilot,
+  !anyDuplicated(pilot$ResponseId),
+  # every item block is present and complete
+  all(item_meta$variable %in% names(pilot)),
+  all(paste0(item_meta$variable, "_scored") %in% names(pilot)),
+  length(select_items("beleid_voorkeur", names(pilot))) == 9L,
+  length(select_items("betrokkenheid",   names(pilot))) == 3L,
+  length(select_items("gebruik_ooit",    names(pilot))) == 9L,
+  # reverse-scoring is its own inverse on the flipped items, and a no-op elsewhere
+  all.equal(pilot[[reverse_cols[1]]],
+            (SCALE_MIN + SCALE_MAX) - pilot[[paste0(reverse_cols[1], "_scored")]]),
+  identical(pilot$beliefs_1, pilot$beliefs_1_scored),   # beliefs_1 is not reversed
+  # the file a network analysis will load is exactly the dataset used here
+  identical(readRDS(here("Data", "pilot_analysis.rds")), pilot)
 )
-# the demographic splits the interactive charts are drawn from
-local({
-  d <- build_demographics(pilot)
-  stopifnot(
-    identical(as.integer(pilot$politics),         d$politics$assign),
-    identical(as.integer(pilot$gender),           d$gender$assign),
-    identical(as.integer(pilot$age_band),         d$age$assign),
-    identical(as.integer(pilot$substance_group),  d$substance$assign),
-    identical(as.integer(pilot$substance_history), d$history$assign),
-    identical(as.integer(pilot$affect_group),     d$affect$assign)
-  )
-})
-# the exported file round-trips to exactly the in-memory dataset
-stopifnot(identical(readRDS(here("Data", "pilot_analysis.rds")), pilot))
-cat("All `pilot` equivalence checks passed.\n")
+cat("`pilot`:", nrow(pilot), "respondents x", ncol(pilot),
+    "columns - all checks passed.\n")
 ```
 
 # Reproducibility
