@@ -551,14 +551,14 @@ reading; the language split shows how the bilingual pilot breaks down.
 
 ```{r duration, fig.height=3.2}
 # One bar per respondent, sorted fastest -> slowest, in minutes.
-print(plot_duration_bars(values_clean[["Duration (in seconds)"]],
+print(plot_duration_bars(pilot$duration_sec,
                          title = "Completion time per respondent"))
 ```
 
 ```{r language, fig.height=2.4}
 # Survey language (UserLanguage) is metadata and is already readable, so it is
 # counted directly rather than via a code -> label scale.
-language_counts <- count_values(values_clean[["UserLanguage"]])
+language_counts <- count_values(pilot$UserLanguage)
 print(plot_bar_horizontal(language_counts, "Survey language used",
                           n_valid = attr(language_counts, "n_valid")))
 ```
@@ -578,7 +578,7 @@ background_cols <- c("consent", "leeftijd", "geslacht",
 
 for (col in background_cols) {
   scale   <- build_scale(data_values, data_labels, col)   # per-question scale
-  ct      <- tabulate_question(values_clean, col, scale)
+  ct      <- tabulate_question(pilot, col, scale)
   print(plot_bar_horizontal(ct, wording[[col]],
                             n_valid = attr(ct, "n_valid")))
 }
@@ -589,11 +589,10 @@ for (col in background_cols) {
 
 ```{r political-split-sizes, echo=TRUE}
 # Sizes of the "links" / "rechts" political-preference groups used in the
-# Uncertainty paragraph below, on the same stemgedrag grouping build_demographics()
-# uses for the interactive charts (code 1 = links; codes 3-5 = rechts).
-stemgedrag_code <- suppressWarnings(as.numeric(values_clean[["stemgedrag"]]))
-n_links  <- sum(stemgedrag_code == 1, na.rm = TRUE)
-n_rechts <- sum(stemgedrag_code %in% c(3, 4, 5), na.rm = TRUE)
+# Uncertainty paragraph below. Read off the same `politics` column the
+# interactive charts split on, so the two can never drift apart.
+n_links  <- sum(pilot$politics == "links",  na.rm = TRUE)
+n_rechts <- sum(pilot$politics == "rechts", na.rm = TRUE)
 ```
 
 :::: {.block-box}
@@ -756,15 +755,15 @@ about drug-policy attitudes, which is shown in the **Appendix**.
 # and shown as its own category in the charts rather than dropped.
 no_opinion <- data.frame(
   substance = sapply(NO_OPINION_COLS, function(v) item_title(wording[[v]])),
-  `geen mening (n)` = sapply(values_clean[NO_OPINION_COLS],
-                             function(x) sum(is.na(x) | x == "")),
+  # a blank slider cell is "Geen mening"; in `pilot` that is simply NA
+  `geen mening (n)` = sapply(pilot[NO_OPINION_COLS], function(x) sum(is.na(x))),
   check.names = FALSE, row.names = NULL
 )
 no_opinion$`geen mening (%)` <- round(100 * no_opinion$`geen mening (n)` /
-                                        nrow(values_clean), 1)
+                                        nrow(pilot), 1)
 knitr::kable(no_opinion, row.names = FALSE,
              caption = paste0("Respondenten die 'Geen mening' kozen (N = ",
-                              nrow(values_clean), ")"))
+                              nrow(pilot), ")"))
 ```
 
 ```{=html}
@@ -811,7 +810,7 @@ rather than being split across two bars.
 # One horizontal bar per observed combination, per topic. The emotion codes in a
 # cell are sorted first so that "2,4" and "4,2" count as the same combination.
 for (i in seq_along(emotion_cols)) {
-  combo <- sapply(strsplit(values_clean[[emotion_cols[i]]], ","), function(z)
+  combo <- sapply(strsplit(pilot[[emotion_cols[i]]], ","), function(z)
     paste(emotion_scale$label[match(sort(as.numeric(trimws(z))),
                                     as.numeric(emotion_scale$code))],
           collapse = " + "))
@@ -942,17 +941,17 @@ desc_blocks <- list()
 # ---- ordered Likert blocks ------------------------------------------------
 for (spec in list(list("beliefs", "Opvattingen (beliefs)"),
                   list("gedrag_beleid", "Gedrag"))) {
-  cols  <- select_items(spec[[1]], names(values_clean))
+  cols  <- select_items(spec[[1]], names(pilot))
   scale <- build_scale(data_values, data_labels, cols)
   items <- lapply(cols, function(cl) {
-    codes <- match(values_clean[[cl]], scale$code)
+    codes <- match(pilot[[cl]], as.numeric(scale$code))
     # mean / SD on the scale points, so the browser can offer the same
     # "order by SD / by mean" toggle as before
     cnt <- counts_by_group(codes, nrow(scale), dem)
     list(title = numbered_item_title(cl, wording),
          mean = round(mean(codes, na.rm = TRUE), 2),
          sd   = round(stats::sd(codes, na.rm = TRUE), 2),
-         counts = cnt, ci = ci_by_group(cnt, dem, nrow(values_clean)))
+         counts = cnt, ci = ci_by_group(cnt, dem, nrow(pilot)))
   })
   desc_blocks[[length(desc_blocks) + 1]] <- list(
     id = spec[[1]], title = spec[[2]], categories = scale$label,
@@ -962,18 +961,18 @@ for (spec in list(list("beliefs", "Opvattingen (beliefs)"),
 # ---- substance use: an explicit "skipped" category -------------------------
 # This question is the only one without ForceResponse, so a blank is a genuine
 # refusal. Giving it its own category keeps it visible instead of vanishing.
-cols  <- select_items("gebruik_ooit", names(values_clean))
+cols  <- select_items("gebruik_ooit", names(pilot))
 scale <- build_scale(data_values, data_labels, cols)
 cats  <- c(scale$label, "overgeslagen")
 items <- lapply(cols, function(cl) {
-  codes <- match(values_clean[[cl]], scale$code)
+  codes <- match(pilot[[cl]], as.numeric(scale$code))
   codes[is.na(codes)] <- nrow(scale) + 1L          # blank -> the skipped bin
   valid <- codes[codes <= nrow(scale)]        # exclude "skipped" from mean/SD
   cnt <- counts_by_group(codes, length(cats), dem)
   list(title = numbered_item_title(cl, wording),
        mean = round(mean(valid, na.rm = TRUE), 2),
        sd   = round(stats::sd(valid, na.rm = TRUE), 2),
-       counts = cnt, ci = ci_by_group(cnt, dem, nrow(values_clean)))
+       counts = cnt, ci = ci_by_group(cnt, dem, nrow(pilot)))
 })
 desc_blocks[[length(desc_blocks) + 1]] <- list(
   id = "gebruik_ooit", title = "Middelengebruik", categories = cats,
@@ -981,18 +980,18 @@ desc_blocks[[length(desc_blocks) + 1]] <- list(
 
 # ---- policy sliders: 7 policy bins + "Geen mening" + density ---------------
 anchors <- read_slider_anchors(here("Attitudeonderzoek_2026.qsf"), "beleid_voorkeur")
-cols    <- select_items("beleid_voorkeur", names(values_clean))
+cols    <- select_items("beleid_voorkeur", names(pilot))
 k_pol   <- nrow(anchors)
 # bin edges sit half-way between the labelled anchor positions, so every bin
 # is centred on one policy option
 edges <- c(-Inf, (anchors$pos[-k_pol] + anchors$pos[-1]) / 2, Inf)
 items <- lapply(cols, function(cl) {
-  val   <- suppressWarnings(as.numeric(values_clean[[cl]]))
+  val   <- pilot[[cl]]
   codes <- as.integer(cut(val, breaks = edges, labels = FALSE))
   codes[is.na(val)] <- k_pol + 1L                  # blank = "Geen mening"
   cnt <- counts_by_group(codes, k_pol + 1L, dem)
   list(title = item_title(wording[[cl]]),
-       counts  = cnt, ci = ci_by_group(cnt, dem, nrow(values_clean)),
+       counts  = cnt, ci = ci_by_group(cnt, dem, nrow(pilot)),
        density = density_by_group(val, dem))
 })
 desc_blocks[[length(desc_blocks) + 1]] <- list(
@@ -1001,15 +1000,15 @@ desc_blocks[[length(desc_blocks) + 1]] <- list(
   anchorPos = anchors$pos, hasDensity = TRUE, items = items)
 
 # ---- involvement sliders: equal-width bins + density -----------------------
-cols <- select_items("betrokkenheid", names(values_clean))
+cols <- select_items("betrokkenheid", names(pilot))
 nb   <- 5
 ed   <- seq(0, 100, length.out = nb + 1)
 items <- lapply(cols, function(cl) {
-  val   <- suppressWarnings(as.numeric(values_clean[[cl]]))
+  val   <- pilot[[cl]]
   codes <- pmin(floor(val / (100 / nb)) + 1L, nb)
   cnt <- counts_by_group(codes, nb, dem)
   list(title = item_title(wording[[cl]]),
-       counts  = cnt, ci = ci_by_group(cnt, dem, nrow(values_clean)),
+       counts  = cnt, ci = ci_by_group(cnt, dem, nrow(pilot)),
        density = density_by_group(val, dem, binwidth = 100 / nb))
 })
 desc_blocks[[length(desc_blocks) + 1]] <- list(
@@ -1030,7 +1029,7 @@ items <- lapply(desc_emotion_topics, function(tp) {
     cnt[[d]] <- lapply(seq_along(dem[[d]]$groups), function(g)
       as.integer(colSums(emotions_binary[!is.na(a) & a == g, cls], na.rm = TRUE)))
   }
-  list(title = tp, counts = cnt, ci = ci_by_group(cnt, dem, nrow(values_clean)))
+  list(title = tp, counts = cnt, ci = ci_by_group(cnt, dem, nrow(pilot)))
 })
 desc_blocks[[length(desc_blocks) + 1]] <- list(
   id = "emotions", title = "Emoties", categories = desc_emotion_labels,
@@ -1051,7 +1050,7 @@ dem_out <- lapply(names(dem), function(d) {
 })
 names(dem_out) <- names(dem)
 
-desc_data <- list(N = nrow(values_clean), demographics = dem_out, blocks = desc_blocks)
+desc_data <- list(N = nrow(pilot), demographics = dem_out, blocks = desc_blocks)
 
 cat('<script>window.DESC_DATA = ',
     jsonlite::toJSON(desc_data, auto_unbox = TRUE, digits = 3, na = "null"),
@@ -1371,40 +1370,37 @@ if (IV_STABILITY && file.exists(IV_STAB_CACHE)) {
   old <- readRDS(IV_STAB_CACHE)
   for (nm in names(old)) assign(nm, old[[nm]], envir = stab_cache)
 }
-# a local copy: the __bin_ policy-slider columns added below are only needed
-# for this analysis, not for the rest of the report
-iv_values <- values_clean
-belief_cols <- select_items("beliefs", names(iv_values))
+# The ordinal items this analysis runs on: the belief items as they stand,
+# plus the 0-100 policy sliders binned onto the seven labelled policy options
+# from the .qsf, so ReMoDe sees an ordinal distribution with the same number of
+# categories as the beliefs. A "Geen mening" answer is not on that ordinal
+# scale and stays NA. Held in one respondent x item matrix local to this
+# analysis; the binned sliders are not needed anywhere else in the report.
+belief_cols <- select_items("beliefs", names(pilot))
 scale       <- build_scale(data_values, data_labels, belief_cols)
 valid_codes <- as.numeric(scale$code)
 k           <- length(valid_codes)
 
-# Add the 0-100 policy sliders, binned onto the seven labelled policy options
-# from the .qsf so ReMoDe sees an ordinal distribution with the same number
-# of categories as the belief items; a "Geen mening" answer is not on that
-# ordinal scale and stays NA.
+iv_items <- as.matrix(pilot[belief_cols])
+
 slider_labels <- NULL
 anchors <- read_slider_anchors(here("Attitudeonderzoek_2026.qsf"), "beleid_voorkeur")
 if (!is.null(anchors) && nrow(anchors) == k) {
-  edges <- c(-Inf, (anchors$pos[-k] + anchors$pos[-1]) / 2, Inf)
-  slider_cols <- select_items("beleid_voorkeur", names(iv_values))
-  for (cl in slider_cols) {
-    v <- suppressWarnings(as.numeric(iv_values[[cl]]))
-    iv_values[[paste0("__bin_", cl)]] <-
-      as.character(cut(v, breaks = edges, labels = FALSE))
-  }
-  belief_cols   <- c(belief_cols, paste0("__bin_", slider_cols))
-  slider_labels <- anchors$label
-  names(slider_labels) <- NULL
+  edges  <- c(-Inf, (anchors$pos[-k] + anchors$pos[-1]) / 2, Inf)
+  binned <- vapply(select_items("beleid_voorkeur", names(pilot)),
+                   function(cl) as.numeric(cut(pilot[[cl]], breaks = edges,
+                                               labels = FALSE)),
+                   numeric(nrow(pilot)))
+  colnames(binned) <- paste0("__bin_", colnames(binned))
+  iv_items      <- cbind(iv_items, binned)
+  slider_labels <- unname(anchors$label)
 }
+belief_cols <- colnames(iv_items)
 
 # involvement definitions: each individual item, plus the combined mean
-inv_cols <- select_items("betrokkenheid", names(iv_values))
-inv <- lapply(inv_cols, function(col) suppressWarnings(as.numeric(iv_values[[col]])))
-names(inv) <- inv_cols
-combined <- rowMeans(do.call(cbind, inv), na.rm = TRUE)
-combined[is.nan(combined)] <- NA
-inv[["combined"]] <- combined
+inv_cols <- select_items("betrokkenheid", names(pilot))
+inv <- as.list(pilot[inv_cols])
+inv[["combined"]] <- pilot$betrokkenheid_mean
 def_names <- names(inv)
 
 # readable label per definition (item wording, or a note for the combination)
@@ -1424,7 +1420,7 @@ midpoint_val <- (min(valid_codes) + max(valid_codes)) / 2
 
 beliefs <- list()
 for (bcol in belief_cols) {
-  belief_values <- suppressWarnings(as.numeric(iv_values[[bcol]]))
+  belief_values <- iv_items[, bcol]
 
   states    <- list()
   crit      <- list()
@@ -1710,11 +1706,11 @@ TEXT_CAP  <- 46           # characters of item wording shown on the row axis
 
 for (block_name in names(blocks)) {
   cols <- grep(paste0("^", blocks[[block_name]], "_[0-9]+$"),
-               names(values_clean), value = TRUE)
+               names(pilot), value = TRUE)
   if (length(cols) < 2) next
   cols <- cols[order(as.numeric(sub(".*_", "", cols)))]
 
-  item_matrix <- sapply(values_clean[cols], function(x) suppressWarnings(as.numeric(x)))
+  item_matrix <- as.matrix(pilot[cols])
   numbers   <- sub(".*_", "", cols)
   full_text <- sub("^.*? - ", "", gsub("[\r\n]+", " ", wording[cols]))
   # The ROW axis carries the item wording itself, so a cell can be read without
@@ -1776,16 +1772,16 @@ block_prefix <- c(beliefs = "B", gedrag_beleid = "G", gebruik_ooit = "S",
                   beleid_voorkeur = "P", betrokkenheid = "I")
 
 all_cols <- unlist(lapply(names(block_prefix), function(pfx) {
-  cl <- grep(paste0("^", pfx, "_[0-9]+$"), names(values_clean), value = TRUE)
+  cl <- grep(paste0("^", pfx, "_[0-9]+$"), names(pilot), value = TRUE)
   cl[order(as.numeric(sub(".*_", "", cl)))]
 }))
 all_labels <- unlist(lapply(names(block_prefix), function(pfx) {
-  cl <- grep(paste0("^", pfx, "_[0-9]+$"), names(values_clean), value = TRUE)
+  cl <- grep(paste0("^", pfx, "_[0-9]+$"), names(pilot), value = TRUE)
   cl <- cl[order(as.numeric(sub(".*_", "", cl)))]
   paste0(block_prefix[[pfx]], sub(".*_", "", cl))
 }))
 
-all_matrix <- sapply(values_clean[all_cols], function(x) suppressWarnings(as.numeric(x)))
+all_matrix <- as.matrix(pilot[all_cols])
 colnames(all_matrix) <- all_labels
 R_all <- cor(all_matrix, use = "pairwise.complete.obs", method = method)
 
@@ -1798,7 +1794,7 @@ long_all$col <- factor(long_all$col, levels = all_labels)
 
 # where one block ends and the next begins, for the separator lines
 block_ends <- head(cumsum(vapply(names(block_prefix), function(pfx)
-  sum(grepl(paste0("^", pfx, "_[0-9]+$"), names(values_clean))), numeric(1))), -1)
+  sum(grepl(paste0("^", pfx, "_[0-9]+$"), names(pilot))), numeric(1))), -1)
 
 ggplot(long_all, aes(x = col, y = row, fill = r)) +
   geom_tile(colour = "white", size = 0.15) +
@@ -1908,7 +1904,7 @@ colnames(scored_items) <- item_meta$variable
 n_complete <- sum(complete.cases(raw_items))
 ```
 
-The 23 items come from the **`r nrow(values_clean)` respondents who completed the
+The 23 items come from the **`r nrow(pilot)` respondents who completed the
 survey** (`r n_complete` complete cases on this block — the same people, since
 listwise deletion was applied globally in the *Data cleaning* step). There is
 therefore no missing data left in this analysis, and pairwise and listwise
@@ -2456,9 +2452,9 @@ merged.
 # Full answer distribution per substance, all four options kept apart (the
 # grouping later collapses "nooit"/"niet in het laatste jaar" into one).
 # `overgeslagen` counts blanks; percentages are of the whole sample.
-n_total_subst <- nrow(values_clean)
+n_total_subst <- nrow(pilot)
 freq_rows <- lapply(names(SUBSTANCE_COLUMNS), function(substance) {
-  code <- suppressWarnings(as.numeric(values_clean[[SUBSTANCE_COLUMNS[substance]]]))
+  code <- pilot[[SUBSTANCE_COLUMNS[substance]]]
   n <- vapply(1:4, function(k) sum(code == k, na.rm = TRUE), numeric(1))
   data.frame(
     Middel                    = SUBSTANCE_LABELS[substance],
@@ -2494,13 +2490,13 @@ other substance), which is why the lifetime-versus-current distinction that
 # Three nested prevalences per substance: ever used, used in the last year,
 # used often. The two gaps are the two splits (see prose below).
 prevalence_long <- do.call(rbind, lapply(names(SUBSTANCE_COLUMNS), function(substance) {
-  code <- suppressWarnings(as.numeric(values_clean[[SUBSTANCE_COLUMNS[substance]]]))
+  code <- pilot[[SUBSTANCE_COLUMNS[substance]]]
   data.frame(
     middel = SUBSTANCE_LABELS[substance],
     niveau = factor(c("ooit gebruikt", "afgelopen jaar", "vaak"),
                     levels = c("ooit gebruikt", "afgelopen jaar", "vaak")),
     pct = 100 * c(sum(code >= 2, na.rm = TRUE), sum(code >= 3, na.rm = TRUE),
-                  sum(code == 4, na.rm = TRUE)) / nrow(values_clean),
+                  sum(code == 4, na.rm = TRUE)) / nrow(pilot),
     row.names = NULL)
 }))
 # order substances by lifetime prevalence, so the drop-off pattern is readable
@@ -2542,8 +2538,8 @@ does not contain one. Each row below is a progressively looser reading of
 ```{r appendix-bottleneck, echo=TRUE}
 # How many respondents qualify as a "non-user" under progressively looser
 # readings of the word -- what constrains both splits' first group.
-bottleneck_code <- vapply(SUBSTANCE_COLUMNS, function(cl)
-  suppressWarnings(as.numeric(values_clean[[cl]])), numeric(nrow(values_clean)))
+bottleneck_code <- as.matrix(pilot[SUBSTANCE_COLUMNS])
+colnames(bottleneck_code) <- names(SUBSTANCE_COLUMNS)
 bottleneck_all_sub <- names(SUBSTANCE_COLUMNS)
 
 none_of <- function(substances, threshold)
@@ -2587,8 +2583,8 @@ true abstainers.
 # Heaviest legal use (max over alcohol/nicotine) against heaviest illegal use
 # (max over the six illegal substances), on the original four answer options
 # -- nothing collapsed, so "nooit" keeps its own row and column.
-crosstab_code <- vapply(SUBSTANCE_COLUMNS, function(cl)
-  suppressWarnings(as.numeric(values_clean[[cl]])), numeric(nrow(values_clean)))
+crosstab_code <- as.matrix(pilot[SUBSTANCE_COLUMNS])
+colnames(crosstab_code) <- names(SUBSTANCE_COLUMNS)
 peak <- function(substances)
   factor(apply(crosstab_code[, substances, drop = FALSE], 1, max), levels = 1:4,
          labels = c("nooit", "vroeger", "soms", "vaak"))
@@ -2717,8 +2713,7 @@ its group reaches, not its only use.
 ```{r appendix-cooccurrence, fig.height=5, fig.width=6.5, echo=TRUE}
 # Spearman correlations between the nine substance items (Spearman, not
 # Pearson, since the answers are ordinal with only four points).
-cooc_mat <- vapply(SUBSTANCE_COLUMNS, function(cl)
-  suppressWarnings(as.numeric(values_clean[[cl]])), numeric(nrow(values_clean)))
+cooc_mat <- as.matrix(pilot[SUBSTANCE_COLUMNS])
 colnames(cooc_mat) <- SUBSTANCE_LABELS[names(SUBSTANCE_COLUMNS)]
 cooc_r <- stats::cor(cooc_mat, use = "pairwise.complete.obs", method = "spearman")
 
@@ -2901,7 +2896,7 @@ emo_freq_rows <- lapply(EMOTION_TOPICS, function(topic) {
   out <- data.frame(Onderwerp = topic, check.names = FALSE, row.names = NULL)
   for (e in c(EMOTION_TYPES, EMOTION_NONE))
     out[[EMOTION_LABELS[e]]] <- sprintf("%d (%.0f%%)", counts[e],
-                                        100 * counts[e] / nrow(values_clean))
+                                        100 * counts[e] / nrow(pilot))
   out
 })
 emo_freq_tbl <- do.call(rbind, emo_freq_rows)

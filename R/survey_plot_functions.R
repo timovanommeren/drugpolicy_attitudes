@@ -204,7 +204,9 @@ build_scale <- function(values_df, labels_df, columns, multi = FALSE) {
 # -----------------------------------------------------------------------------
 tabulate_question <- function(values_df, column, scale, multi = FALSE) {
   raw <- values_df[[column]]
-  raw[raw == ""] <- NA
+  # a numeric column already encodes a blank cell as NA; only the raw
+  # character exports need the empty string translating
+  if (is.character(raw)) raw[raw == ""] <- NA
 
   if (multi) {
     n_valid <- sum(!is.na(raw))
@@ -286,7 +288,7 @@ plot_bar_horizontal <- function(count_table, title, n_valid = NULL,
 #   a tibble (category, n); attribute "n_valid" holds the number answered
 # -----------------------------------------------------------------------------
 count_values <- function(x, ordered_levels = NULL) {
-  x[x == ""] <- NA
+  if (is.character(x)) x[x == ""] <- NA
   n_valid <- sum(!is.na(x))
   x <- x[!is.na(x)]
 
