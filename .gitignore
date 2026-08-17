@@ -2,3 +2,10 @@
 .Rhistory
 pilot_descriptive_plots.html
 analysis_of_instrument.html
+
+# regenerated from the Rmd on every knit
+Data/pilot_analysis.rds
+Data/pilot_analysis.csv
+
+# Excel lock files
+~$*.xlsx

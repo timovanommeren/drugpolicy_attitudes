@@ -352,7 +352,158 @@ This yields **`r ncol(emotions_binary) - 1` binary variables**
 (`r length(emotion_cols)` topics × `r nrow(emotion_scale)` emotions), named
 `topic_emotion` (e.g. `harddrugs_bang_bezorgd`), each 1 = ticked, 0 = not
 ticked, `NA` = the topic was not answered. They are available to every analysis
-in this report as `emotions_binary`, keyed by `ResponseId`.
+in this report as `emotions_binary`, keyed by `ResponseId`, and they are merged
+into the single analysis dataset assembled next.
+
+### One analysis dataset
+
+Cleaning and transformation end here. Everything above is assembled into a
+single respondent-level dataset, **`pilot`** — one row per analysed respondent,
+every variable converted to its proper type once and every derived variable
+computed once. That is the dataset the rest of this report reads, and the one
+a network analysis should use: each belief, behaviour, slider and emotion
+binary is a candidate node, and the grouping variables are covariates.
+
+```{r build-dataset, echo=TRUE}
+# ---- Item metadata and the response-scale bounds ---------------------------
+# Needed here to reverse-score the Likert items; used again in the
+# psychometric section. (`library(psych)` deliberately stays down there: it
+# masks several common names and there is no reason to attach it this early.)
+item_meta <- read.csv(here("item_metadata.csv"), fileEncoding = "UTF-8-BOM",
+                      stringsAsFactors = FALSE)
+rownames(item_meta) <- item_meta$variable
+SCALE_MIN <- 1     # lowest response code on the Likert items
+SCALE_MAX <- 7     # highest response code
+
+# ---- The column blocks, resolved once from the data ------------------------
+likert_cols <- item_meta$variable                              # beliefs_* + gedrag_beleid_*
+slider_cols <- select_items("beleid_voorkeur", names(values_clean))
+invol_cols  <- select_items("betrokkenheid",   names(values_clean))
+subst_cols  <- select_items("gebruik_ooit",    names(values_clean))
+demo_cols   <- c("consent", "leeftijd", "stad", "stemgedrag", "geslacht", "Q22")
+
+# Qualtrics exports everything as text; a blank cell becomes NA.
+num <- function(x) suppressWarnings(as.numeric(x))
+
+pilot <- values_clean |>
+  dplyr::transmute(
+    # identity and response metadata
+    ResponseId,
+    duration_sec = num(`Duration (in seconds)`),
+    duration_min = duration_sec / 60,
+    UserLanguage,
+    # demographics and item blocks, as their numeric answer codes
+    dplyr::across(dplyr::all_of(demo_cols), num),
+    dplyr::across(dplyr::all_of(c(likert_cols, slider_cols, invol_cols, subst_cols)), num),
+    # the emotion cells stay TEXT: each holds several comma-separated codes
+    # ("1,2,4"), which the binaries above and the combination chart both parse
+    dplyr::across(dplyr::all_of(emotion_cols), as.character)
+  )
+
+# ---- Reverse-scored copies: high = more pro-liberalisation on EVERY item ----
+# On a 1-7 scale the reversal is (min + max) - x = 8 - x. Kept as extra
+# `_scored` columns so the raw answers stay available for the extreme-response
+# check, which has to use what respondents actually ticked.
+reverse_cols <- item_meta$variable[item_meta$reverse_coded == "yes"]
+pilot[paste0(likert_cols, "_scored")]  <- pilot[likert_cols]
+pilot[paste0(reverse_cols, "_scored")] <- (SCALE_MIN + SCALE_MAX) - pilot[reverse_cols]
+
+# ---- Combined involvement: the mean of the three sliders, computed ONCE -----
+# rowMeans returns NaN for a respondent missing all three; normalise to NA.
+betrokkenheid_mean <- rowMeans(pilot[invol_cols], na.rm = TRUE)
+betrokkenheid_mean[is.nan(betrokkenheid_mean)] <- NA
+pilot$betrokkenheid_mean <- betrokkenheid_mean
+
+# ---- Substance-use intensity, under readable names -------------------------
+# 0 = not in the last year, 1 = incidental, 2 = frequent.
+intensity <- substance_intensity(values_clean)
+colnames(intensity) <- paste0("intensity_", names(SUBSTANCE_COLUMNS))
+pilot <- dplyr::bind_cols(pilot, tibble::as_tibble(intensity))
+
+# ---- The 25 emotion x topic binaries ---------------------------------------
+# emotions_binary is built row-by-row off values_clean, so it is already in the
+# same order; the assertion makes that guarantee explicit rather than assumed.
+stopifnot(identical(emotions_binary$ResponseId, pilot$ResponseId))
+pilot <- dplyr::bind_cols(pilot,
+                          emotions_binary[setdiff(names(emotions_binary), "ResponseId")])
+
+# ---- Derived grouping variables, each computed exactly once ----------------
+# Stored as factors (readable, and what a network analysis wants as
+# covariates); code that needs the underlying 1..k index uses as.integer().
+age_scale <- build_scale(data_values, data_labels, "leeftijd")
+
+pol <- rep(NA_integer_, nrow(pilot))                  # non-voters / "Anders" stay NA
+pol[pilot$stemgedrag == 1]            <- 1L           # PRO / GroenLinks-PvdA of linkser
+pol[pilot$stemgedrag == 2]            <- 2L           # D66
+pol[pilot$stemgedrag %in% c(3, 4, 5)] <- 3L           # CDA/CU/SGP + VVD + JA21/PVV/FvD
+gen <- rep(NA_integer_, nrow(pilot))                  # "Anders" (n = 1) too small to plot
+gen[pilot$geslacht == 1] <- 1L
+gen[pilot$geslacht == 2] <- 2L
+
+pilot$substance_group   <- factor(substance_use_group(values_clean),
+                                  levels = 1:4, labels = SUBSTANCE_GROUP_LABELS)
+pilot$substance_history <- factor(substance_history_group(values_clean),
+                                  levels = 1:4, labels = SUBSTANCE_HISTORY_LABELS)
+pilot$affect_score      <- affect_balance(emotions_binary)
+pilot$affect_group      <- factor(affect_group(emotions_binary, "fourB"),
+                                  levels = 1:4, labels = AFFECT_GROUP_LABELS$fourB)
+pilot$politics          <- factor(pol, levels = 1:3,
+                                  labels = c("links", "midden", "rechts"))
+pilot$gender            <- factor(gen, levels = 1:2, labels = c("Man", "Vrouw"))
+pilot$age_band          <- factor(match(pilot$leeftijd, as.numeric(age_scale$code)),
+                                  levels = seq_along(age_scale$label),
+                                  labels = age_scale$label)
+
+# The four additional emotion groupings (Appendix B3-B6). Their display names
+# contain spaces, so the columns get syntactic names and the labels live here.
+EMOTION_GROUPING_LABELS <- c(
+  emo_angst_woede    = "angst versus woede",
+  emo_dubbele_maat   = "dubbele maat",
+  emo_beleid         = "emotie over beleid",
+  emo_betrokkenheid  = "emotionele betrokkenheid"
+)
+emotion_grouping_cols <- emotion_groupings(emotions_binary)
+for (nm in names(EMOTION_GROUPING_LABELS)) {
+  pilot[[nm]] <- emotion_grouping_cols[[EMOTION_GROUPING_LABELS[[nm]]]]
+}
+
+# ---- Guards against two silent failure modes -------------------------------
+# 1. select_items() and the block greps match "^<prefix>_<digits>$". A derived
+#    column named that way would be silently swept into an item block.
+stopifnot(!any(grepl("^(beliefs|gedrag_beleid|gebruik_ooit|beleid_voorkeur|betrokkenheid)_[0-9]+$",
+                     setdiff(names(pilot),
+                             c(likert_cols, slider_cols, invol_cols, subst_cols)))))
+# 2. The emotion column names are derived from question wording, while
+#    emotion_appendix.R hardcodes the topic list. If wording ever drifts, fail
+#    loudly here rather than opaquely in Appendix B.
+stopifnot(all(paste0(rep(EMOTION_TOPICS, each = length(c(EMOTION_TYPES, EMOTION_NONE))),
+                     "_", c(EMOTION_TYPES, EMOTION_NONE)) %in% names(pilot)))
+```
+
+```{r export-dataset, echo=TRUE}
+# The cleaned dataset is written out on every knit so a separate network
+# analysis can load it in one line instead of re-running this report. The .rds
+# preserves types and factor levels exactly; the .csv is for inspection.
+saveRDS(pilot, here("Data", "pilot_analysis.rds"))
+readr::write_csv(pilot, here("Data", "pilot_analysis.csv"))
+
+# what a reader (and a future network script) is getting
+tibble::tibble(
+  `column group` = c("identity / metadata", "demographic codes",
+                     "beliefs + behaviour", "reverse-scored copies",
+                     "policy sliders", "involvement", "substance use",
+                     "emotion cells (raw text)", "emotion x topic binaries",
+                     "derived groupings"),
+  columns = c(4L, length(demo_cols), length(likert_cols), length(likert_cols),
+              length(slider_cols), length(invol_cols) + 1L,
+              length(subst_cols) + length(SUBSTANCE_COLUMNS),
+              length(emotion_cols), ncol(emotions_binary) - 1L,
+              7L + length(EMOTION_GROUPING_LABELS))
+) |>
+  knitr::kable(caption = paste0("`pilot`: ", nrow(pilot), " respondents x ",
+                                ncol(pilot), " columns, written to ",
+                                "Data/pilot_analysis.rds and .csv"))
+```
 
 :::: {.block-box}
 **What the survey definition (.qsf) tells us about the data.** Checked against
@@ -1728,8 +1879,8 @@ categories live in <code>item_metadata.csv</code>; sub-scale names live in
 library(psych)      # principal(), alpha(), omega(), KMO(), fa.parallel()
 
 ## ---- EDITABLE DECISIONS -----------------------------------------------------
-SCALE_MIN      <- 1     # lowest response code on the Likert items
-SCALE_MAX      <- 7     # highest response code
+## SCALE_MIN / SCALE_MAX are set in the Data cleaning section, where they are
+## first needed (to reverse-score the items into `pilot`).
 N_COMPONENTS   <- 2     # components retained (justified in section D)
 ROTATION       <- "oblimin"  # oblique: sub-scales are expected to correlate
 LOAD_MIN       <- 0.40  # minimum primary loading to assign an item to a component
@@ -1744,11 +1895,8 @@ EXTREME_LO <- SCALE_MIN + 0.25 * (SCALE_MAX - SCALE_MIN)   # 2.5
 EXTREME_HI <- SCALE_MIN + 0.75 * (SCALE_MAX - SCALE_MIN)   # 5.5
 ## -----------------------------------------------------------------------------
 
-# Item metadata: variable, block, wording, theoretical category, direction,
-# whether it is reverse-coded, and a note explaining any decision.
-item_meta <- read.csv(here("item_metadata.csv"), fileEncoding = "UTF-8-BOM",
-                      stringsAsFactors = FALSE)
-rownames(item_meta) <- item_meta$variable
+# `item_meta` (variable, block, wording, theoretical category, direction,
+# reverse-coded flag, notes) is read in the Data cleaning section.
 
 # Numeric matrix of the raw answer codes (genuine responses only).
 raw_items <- sapply(item_meta$variable,
@@ -3439,6 +3587,45 @@ function showTab(name){
   else { document.addEventListener('DOMContentLoaded', build); }
 })();
 </script>
+```
+
+```{r stage1-equivalence-checks, echo=TRUE}
+# TEMPORARY (removed once every consumer reads `pilot`): proves the new dataset
+# reproduces each object the report currently builds separately, so migrating
+# the consumers one at a time is safe by construction. A knit failure here
+# means `pilot` and the old code disagree.
+stopifnot(
+  identical(as.matrix(pilot[item_meta$variable]), raw_items),
+  identical(`colnames<-`(as.matrix(pilot[paste0(item_meta$variable, "_scored")]),
+                         item_meta$variable), scored_items),
+  identical(as.data.frame(pilot[names(emotions_binary)[-1]]),
+            emotions_binary[names(emotions_binary)[-1]]),
+  identical(as.integer(pilot$substance_group),   substance_use_group(values_clean)),
+  identical(as.integer(pilot$substance_history), substance_history_group(values_clean)),
+  identical(as.integer(pilot$affect_group),      affect_group(emotions_binary, "fourB")),
+  identical(pilot$affect_score,                  affect_balance(emotions_binary)),
+  identical(unname(as.matrix(pilot[paste0("intensity_", names(SUBSTANCE_COLUMNS))])),
+            unname(substance_intensity(values_clean))),
+  identical(pilot$duration_sec, appendix_emo_duration),
+  identical(pilot$betrokkenheid_mean, appendix_emo_involvement),
+  identical(unname(as.matrix(pilot[select_items("beleid_voorkeur", names(pilot))])),
+            unname(appendix_emo_sliders))
+)
+# the demographic splits the interactive charts are drawn from
+local({
+  d <- build_demographics(values_clean, data_values, data_labels, emotions_binary)
+  stopifnot(
+    identical(as.integer(pilot$politics),         d$politics$assign),
+    identical(as.integer(pilot$gender),           d$gender$assign),
+    identical(as.integer(pilot$age_band),         d$age$assign),
+    identical(as.integer(pilot$substance_group),  d$substance$assign),
+    identical(as.integer(pilot$substance_history), d$history$assign),
+    identical(as.integer(pilot$affect_group),     d$affect$assign)
+  )
+})
+# the exported file round-trips to exactly the in-memory dataset
+stopifnot(identical(readRDS(here("Data", "pilot_analysis.rds")), pilot))
+cat("All `pilot` equivalence checks passed.\n")
 ```
 
 # Reproducibility
