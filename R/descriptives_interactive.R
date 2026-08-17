@@ -47,9 +47,9 @@ ILLICIT_SUBSTANCES <- c("cannabis", "psychedelica", "mdma", "cocaine",
 
 
 # -----------------------------------------------------------------------------
-# substance_intensity()
+# substance_gebruik()
 # -----------------------------------------------------------------------------
-# Turns the four answer options into an INTENSITY per substance:
+# Collapses the four answer options into a 0/1/2 use level per substance:
 #
 #   1 "nooit"                          -> 0  not used in the last year
 #   2 "niet (in het laatste jaar)"     -> 0  not used in the last year
@@ -60,7 +60,7 @@ ILLICIT_SUBSTANCES <- c("cannabis", "psychedelica", "mdma", "cocaine",
 # The appendix works from the UNCOLLAPSED codes; this collapse is only used for
 # the grouping.
 # -----------------------------------------------------------------------------
-substance_intensity <- function(values_clean) {
+substance_gebruik <- function(values_clean) {
   vapply(SUBSTANCE_COLUMNS, function(column) {
     code <- suppressWarnings(as.numeric(values_clean[[column]]))
     ifelse(is.na(code), NA_integer_,
@@ -91,11 +91,11 @@ substance_intensity <- function(values_clean) {
 # Returns an integer vector of 1..4 (or NA), the same length as `values_clean`.
 # -----------------------------------------------------------------------------
 substance_use_group <- function(values_clean) {
-  intensity <- substance_intensity(values_clean)
+  gebruik <- substance_gebruik(values_clean)
 
-  # highest intensity reached on any substance of each kind
+  # highest gebruik level reached on any substance of each kind
   max_of <- function(substances)
-    apply(intensity[, substances, drop = FALSE], 1, max, na.rm = FALSE)
+    apply(gebruik[, substances, drop = FALSE], 1, max, na.rm = FALSE)
   peak_illicit <- max_of(ILLICIT_SUBSTANCES)
   peak_legal   <- max_of(LEGAL_SUBSTANCES)
 
@@ -132,7 +132,7 @@ SUBSTANCE_GROUP_LABELS <- c("legaal soms", "legaal vaak",
 # one at all, while substance_use_group() divides them by how heavily they drink
 # and smoke. Groups 3 and 4 are exactly the same people in both.
 #
-# Note this grouping needs the RAW codes, not the intensities: the intensities
+# Note this grouping needs the RAW codes, not the collapsed use levels: those
 # deliberately merge "nooit" with "niet in het laatste jaar", which is precisely
 # the distinction this grouping is built on.
 # -----------------------------------------------------------------------------
@@ -140,7 +140,7 @@ substance_history_group <- function(values_clean) {
   code <- vapply(SUBSTANCE_COLUMNS, function(column)
     suppressWarnings(as.numeric(values_clean[[column]])), numeric(nrow(values_clean)))
   ever_illicit  <- rowSums(code[, ILLICIT_SUBSTANCES, drop = FALSE] >= 2) > 0
-  recent_peak   <- apply(substance_intensity(values_clean)[, ILLICIT_SUBSTANCES,
+  recent_peak   <- apply(substance_gebruik(values_clean)[, ILLICIT_SUBSTANCES,
                                                            drop = FALSE], 1, max)
   group <- rep(NA_integer_, nrow(values_clean))
   group[!ever_illicit]                     <- 1L   # illegaal nooit

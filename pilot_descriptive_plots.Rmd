@@ -385,6 +385,15 @@ invol_cols  <- select_items("betrokkenheid",   names(values_clean))
 subst_cols  <- select_items("gebruik_ooit",    names(values_clean))
 demo_cols   <- c("consent", "leeftijd", "stad", "stemgedrag", "geslacht", "Q22")
 
+# The nine policy sliders ask about the same nine substances, in the same
+# order, as the nine gebruik_ooit_* items -- so they are renamed from
+# beleid_voorkeur_<n> to beleid_<substance>, which is what a network plot
+# needs on a node. POLICY_COLUMNS maps substance -> new column name, exactly
+# parallel to SUBSTANCE_COLUMNS.
+POLICY_COLUMNS <- setNames(paste0("beleid_", names(SUBSTANCE_COLUMNS)),
+                           names(SUBSTANCE_COLUMNS))
+stopifnot(length(slider_cols) == length(POLICY_COLUMNS))
+
 # Qualtrics exports everything as text; a blank cell becomes NA.
 num <- function(x) suppressWarnings(as.numeric(x))
 
@@ -401,7 +410,14 @@ pilot <- values_clean |>
     # the emotion cells stay TEXT: each holds several comma-separated codes
     # ("1,2,4"), which the binaries above and the combination chart both parse
     dplyr::across(dplyr::all_of(emotion_cols), as.character)
-  )
+  ) |>
+  # beleid_voorkeur_1..9 -> beleid_alcohol, beleid_nicotine, ...
+  dplyr::rename(dplyr::all_of(setNames(slider_cols, POLICY_COLUMNS)))
+
+# The question wording is keyed by the ORIGINAL export names, so alias it onto
+# the new ones; every `wording[[col]]` lookup downstream then works unchanged.
+wording[POLICY_COLUMNS] <- wording[slider_cols]
+slider_cols <- unname(POLICY_COLUMNS)   # from here on, the pilot names
 
 # ---- Reverse-scored copies: high = more pro-liberalisation on EVERY item ----
 # On a 1-7 scale the reversal is (min + max) - x = 8 - x. Kept as extra
@@ -417,11 +433,11 @@ betrokkenheid_mean <- rowMeans(pilot[invol_cols], na.rm = TRUE)
 betrokkenheid_mean[is.nan(betrokkenheid_mean)] <- NA
 pilot$betrokkenheid_mean <- betrokkenheid_mean
 
-# ---- Substance-use intensity, under readable names -------------------------
+# ---- Substance-use gebruik, under readable names -------------------------
 # 0 = not in the last year, 1 = incidental, 2 = frequent.
-intensity <- substance_intensity(values_clean)
-colnames(intensity) <- paste0("intensity_", names(SUBSTANCE_COLUMNS))
-pilot <- dplyr::bind_cols(pilot, tibble::as_tibble(intensity))
+gebruik <- substance_gebruik(values_clean)
+colnames(gebruik) <- paste0("gebruik_", names(SUBSTANCE_COLUMNS))
+pilot <- dplyr::bind_cols(pilot, tibble::as_tibble(gebruik))
 
 # ---- The 25 emotion x topic binaries ---------------------------------------
 # emotions_binary is built row-by-row off values_clean, so it is already in the
@@ -757,9 +773,9 @@ about drug-policy attitudes, which is shown in the **Appendix**.
 # "Geen mening" is exported as an empty cell, so it is counted explicitly here
 # and shown as its own category in the charts rather than dropped.
 no_opinion <- data.frame(
-  substance = sapply(NO_OPINION_COLS, function(v) item_title(wording[[v]])),
+  substance = sapply(POLICY_COLUMNS, function(v) item_title(wording[[v]])),
   # a blank slider cell is "Geen mening"; in `pilot` that is simply NA
-  `geen mening (n)` = sapply(pilot[NO_OPINION_COLS], function(x) sum(is.na(x))),
+  `geen mening (n)` = sapply(pilot[POLICY_COLUMNS], function(x) sum(is.na(x))),
   check.names = FALSE, row.names = NULL
 )
 no_opinion$`geen mening (%)` <- round(100 * no_opinion$`geen mening (n)` /
@@ -983,7 +999,7 @@ desc_blocks[[length(desc_blocks) + 1]] <- list(
 
 # ---- policy sliders: 7 policy bins + "Geen mening" + density ---------------
 anchors <- read_slider_anchors(here("Attitudeonderzoek_2026.qsf"), "beleid_voorkeur")
-cols    <- select_items("beleid_voorkeur", names(pilot))
+cols    <- unname(POLICY_COLUMNS)
 k_pol   <- nrow(anchors)
 # bin edges sit half-way between the labelled anchor positions, so every bin
 # is centred on one policy option
@@ -1390,7 +1406,7 @@ slider_labels <- NULL
 anchors <- read_slider_anchors(here("Attitudeonderzoek_2026.qsf"), "beleid_voorkeur")
 if (!is.null(anchors) && nrow(anchors) == k) {
   edges  <- c(-Inf, (anchors$pos[-k] + anchors$pos[-1]) / 2, Inf)
-  binned <- vapply(select_items("beleid_voorkeur", names(pilot)),
+  binned <- vapply(unname(POLICY_COLUMNS),
                    function(cl) as.numeric(cut(pilot[[cl]], breaks = edges,
                                                labels = FALSE)),
                    numeric(nrow(pilot)))
@@ -1696,25 +1712,24 @@ can read and edit it (change <code>blocks</code>, <code>threshold</code>, or
 # inflate edges and distort centrality once a network is estimated
 # (Burger et al., 2022). Pairs at or above `threshold` are outlined in black.
 
-blocks <- list(                       # block label -> variable-name prefix
-  "Beliefs"           = "beliefs",
-  "Behaviour"         = "gedrag_beleid",
-  "Substance use"     = "gebruik_ooit",
-  "Policy preference" = "beleid_voorkeur",
-  "Involvement"       = "betrokkenheid"
+blocks <- list(                       # block label -> its columns, in survey order
+  "Beliefs"           = select_items("beliefs",       names(pilot)),
+  "Behaviour"         = select_items("gedrag_beleid", names(pilot)),
+  "Substance use"     = select_items("gebruik_ooit",  names(pilot)),
+  "Policy preference" = unname(POLICY_COLUMNS),
+  "Involvement"       = select_items("betrokkenheid", names(pilot))
 )
 threshold <- 0.5          # flag pairs at or above this |r|
 method    <- "spearman"   # ordinal-appropriate; use "pearson" if you prefer
 TEXT_CAP  <- 46           # characters of item wording shown on the row axis
 
 for (block_name in names(blocks)) {
-  cols <- grep(paste0("^", blocks[[block_name]], "_[0-9]+$"),
-               names(pilot), value = TRUE)
+  cols <- blocks[[block_name]]
   if (length(cols) < 2) next
-  cols <- cols[order(as.numeric(sub(".*_", "", cols)))]
 
   item_matrix <- as.matrix(pilot[cols])
-  numbers   <- sub(".*_", "", cols)
+  # items are numbered by their position in the block, which is survey order
+  numbers   <- as.character(seq_along(cols))
   full_text <- sub("^.*? - ", "", gsub("[\r\n]+", " ", wording[cols]))
   # The ROW axis carries the item wording itself, so a cell can be read without
   # looking anything up. The text is capped at TEXT_CAP characters (with an
@@ -1771,18 +1786,13 @@ numbers match the per-block matrices above, where the full wording is shown.
 # are labelled with their r: at 46 x 46 the numbers are unreadable, and what
 # matters here is WHERE the strong blocks of correlation sit, not their exact
 # size. Thin white lines separate the blocks.
-block_prefix <- c(beliefs = "B", gedrag_beleid = "G", gebruik_ooit = "S",
-                  beleid_voorkeur = "P", betrokkenheid = "I")
+# one short axis-label prefix per block, in the same order as `blocks` above
+block_letter <- c("Beliefs" = "B", "Behaviour" = "G", "Substance use" = "S",
+                  "Policy preference" = "P", "Involvement" = "I")
 
-all_cols <- unlist(lapply(names(block_prefix), function(pfx) {
-  cl <- grep(paste0("^", pfx, "_[0-9]+$"), names(pilot), value = TRUE)
-  cl[order(as.numeric(sub(".*_", "", cl)))]
-}))
-all_labels <- unlist(lapply(names(block_prefix), function(pfx) {
-  cl <- grep(paste0("^", pfx, "_[0-9]+$"), names(pilot), value = TRUE)
-  cl <- cl[order(as.numeric(sub(".*_", "", cl)))]
-  paste0(block_prefix[[pfx]], sub(".*_", "", cl))
-}))
+all_cols   <- unlist(unname(blocks[names(block_letter)]))
+all_labels <- unlist(lapply(names(block_letter), function(b)
+  paste0(block_letter[[b]], seq_along(blocks[[b]]))))
 
 all_matrix <- as.matrix(pilot[all_cols])
 colnames(all_matrix) <- all_labels
@@ -1796,8 +1806,7 @@ long_all$row <- factor(long_all$row, levels = all_labels)
 long_all$col <- factor(long_all$col, levels = all_labels)
 
 # where one block ends and the next begins, for the separator lines
-block_ends <- head(cumsum(vapply(names(block_prefix), function(pfx)
-  sum(grepl(paste0("^", pfx, "_[0-9]+$"), names(pilot))), numeric(1))), -1)
+block_ends <- head(cumsum(lengths(blocks[names(block_letter)])), -1)
 
 ggplot(long_all, aes(x = col, y = row, fill = r)) +
   geom_tile(colour = "white", size = 0.15) +
@@ -1836,8 +1845,7 @@ if (nrow(cross) == 0) {
   cat("No cross-block pair reaches |r| >=", threshold, "\n")
 } else {
   label_of <- function(code) {
-    pfx <- names(block_prefix)[match(sub("[0-9]+$", "", code), block_prefix)]
-    v <- paste0(pfx, "_", sub("^[A-Z]", "", code))
+    v <- all_cols[match(code, all_labels)]      # axis code -> column name
     paste0(code, ". ", cap_text(sub("^.*? - ", "", gsub("[\r\n]+", " ", wording[[v]])), 55))
   }
   knitr::kable(data.frame(
@@ -2666,7 +2674,7 @@ confidence intervals on its first bar.
 # year, and % using it often. Used for both splits below (2 call sites), so
 # kept as one small local helper rather than duplicated. `group` is a grouping
 # factor from `pilot`; the intensities were computed in the cleaning section.
-substance_intensities <- as.matrix(pilot[paste0("intensity_", names(SUBSTANCE_COLUMNS))])
+substance_intensities <- as.matrix(pilot[paste0("gebruik_", names(SUBSTANCE_COLUMNS))])
 colnames(substance_intensities) <- names(SUBSTANCE_COLUMNS)
 
 substance_group_profile <- function(group) {
@@ -2864,7 +2872,7 @@ questionnaire. Everything below is generated by `emotion_appendix.R`.
 
 # The nine policy sliders (0-100), kept on their own scale, next to the attitude
 # items scored so that higher always means more pro-liberalisation.
-appendix_emo_sliders <- as.matrix(pilot[select_items("beleid_voorkeur", names(pilot))])
+appendix_emo_sliders <- as.matrix(pilot[POLICY_COLUMNS])
 colnames(appendix_emo_sliders) <- paste("beleidsslider", seq_len(ncol(appendix_emo_sliders)))
 appendix_emo_items <- cbind(scored_items, appendix_emo_sliders)
 
@@ -3581,7 +3589,7 @@ stopifnot(
   # every item block is present and complete
   all(item_meta$variable %in% names(pilot)),
   all(paste0(item_meta$variable, "_scored") %in% names(pilot)),
-  length(select_items("beleid_voorkeur", names(pilot))) == 9L,
+  all(POLICY_COLUMNS %in% names(pilot)),
   length(select_items("betrokkenheid",   names(pilot))) == 3L,
   length(select_items("gebruik_ooit",    names(pilot))) == 9L,
   # reverse-scoring is its own inverse on the flipped items, and a no-op elsewhere
