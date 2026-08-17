@@ -7,12 +7,14 @@
 # build_descriptives_data() defined here), the Appendix's substance tables,
 # and B7's "politiek" grouping.
 #
-# build_demographics() stays here (rather than moving into the
-# descriptives-data chunk) because it has two independent call sites: once
-# from that chunk, and again later from the appendix-emo-setup chunk.
+# The substance-grouping functions are called once each while `pilot` is being
+# assembled; build_demographics() then attaches display metadata (label,
+# grouped vs stacked) to the grouping columns pilot already carries.
 #
 # DEPENDENCIES: survey_plot_functions.R (build_scale, select_items, item_title,
-# read_slider_anchors) must be sourced first.
+# read_slider_anchors) must be sourced first. build_demographics() also uses
+# the emotion constants from emotion_appendix.R, which is sourced later - fine,
+# since it is only ever called after every source() has run.
 # =============================================================================
 
 
@@ -181,59 +183,49 @@ SUBSTANCE_HISTORY_LABELS <- c("illegaal nooit", "illegaal vroeger",
 # four splits are omitted, so the function still works before the emotion
 # variables have been built.
 # -----------------------------------------------------------------------------
-build_demographics <- function(values_clean, values_all, labels_all,
-                               emotions_binary = NULL) {
-  code <- function(v) suppressWarnings(as.numeric(values_clean[[v]]))
-
-  pol <- rep(NA_integer_, nrow(values_clean))
-  pol[code("stemgedrag") == 1]              <- 1L   # PRO / GroenLinks-PvdA of linkser
-  pol[code("stemgedrag") == 2]              <- 2L   # D66
-  pol[code("stemgedrag") %in% c(3, 4, 5)]   <- 3L   # CDA/CU/SGP + VVD + JA21/PVV/FvD
-
-  gen <- rep(NA_integer_, nrow(values_clean))
-  gen[code("geslacht") == 1] <- 1L
-  gen[code("geslacht") == 2] <- 2L
-
-  age_scale <- build_scale(values_all, labels_all, "leeftijd")
-  age <- match(values_clean[["leeftijd"]], age_scale$code)
+build_demographics <- function(pilot) {
+  # Each split just wraps a grouping column that `pilot` already carries; this
+  # function only adds the display metadata the charts need (a label, and
+  # whether the bars are grouped or stacked).
+  #
+  # NOTE `assign` must be the INTEGER group index, not the factor itself:
+  # split_rows() compares it to a bare integer with `==`, and comparing a
+  # factor to an integer compares against the LABEL ("links" == "1"), which is
+  # never true - every group would silently come out empty. Taking `groups`
+  # from levels() keeps the labels and the 1..k codes in lockstep by
+  # construction.
+  grouped <- function(label, column, mode = "grouped")
+    list(label = label, mode = mode,
+         groups = levels(column), assign = as.integer(column))
 
   splits <- list(
-    politics = list(label = "Politieke voorkeur", mode = "grouped",
-                    groups = c("links", "midden", "rechts"), assign = pol),
-    gender   = list(label = "Geslacht", mode = "grouped",
-                    groups = c("Man", "Vrouw"), assign = gen),
-    age      = list(label = "Leeftijd", mode = "stacked",
-                    groups = age_scale$label, assign = age),
-    substance = list(label = "Middelengebruik", mode = "grouped",
-                     groups = SUBSTANCE_GROUP_LABELS,
-                     assign = substance_use_group(values_clean)),
-    history   = list(label = "Gebruiksgeschiedenis", mode = "grouped",
-                     groups = SUBSTANCE_HISTORY_LABELS,
-                     assign = substance_history_group(values_clean))
+    politics  = grouped("Politieke voorkeur",   pilot$politics),
+    gender    = grouped("Geslacht",             pilot$gender),
+    age       = grouped("Leeftijd",             pilot$age_band, mode = "stacked"),
+    substance = grouped("Middelengebruik",      pilot$substance_group),
+    history   = grouped("Gebruiksgeschiedenis", pilot$substance_history)
   )
 
   # ---- emotion splits -------------------------------------------------------
-  # One split per emotion topic, each showing the same six mutually exclusive
-  # states (see emotion_topic_split()). Deliberately NOT the composite indices
-  # documented in Appendix B: those need a paragraph to explain, whereas a bar
-  # here is simply "the people who ticked this emotion about this topic".
-  if (!is.null(emotions_binary)) {
-    for (topic in EMOTION_TOPICS) {
-      # The RAW answers, not a derived state: one group per answer option, and a
-      # respondent who ticked two emotions appears under both. See
-      # emotion_topic_membership().
-      membership <- emotion_topic_membership(emotions_binary, topic)
-      splits[[paste0("emo_", topic)]] <-
-        list(label = paste("Emotie:", topic), mode = "grouped",
-             groups = colnames(membership), membership = membership)
-    }
-    # Drugsaffect summarises the two drug topics at once: the one composite kept
-    # on the charts, because it answers a question the per-topic splits cannot -
-    # how someone feels about illegal drugs overall. Defined in Appendix B2.
-    splits$affect <- list(label = "Drugsaffect", mode = "grouped",
-                          groups = AFFECT_GROUP_LABELS$fourB,
-                          assign = affect_group(emotions_binary, "fourB"))
+  # One split per emotion topic, on the RAW answers: one group per answer
+  # option, and a respondent who ticked two emotions appears under both. These
+  # groups therefore OVERLAP, so the split carries a membership matrix instead
+  # of an assign vector - sliced straight out of pilot's binary columns.
+  # Deliberately NOT the composite indices documented in Appendix B: those need
+  # a paragraph to explain, whereas a bar here is simply "the people who ticked
+  # this emotion about this topic".
+  emotion_options <- c(EMOTION_TYPES, EMOTION_NONE)
+  for (topic in EMOTION_TOPICS) {
+    membership <- as.matrix(pilot[paste0(topic, "_", emotion_options)]) == 1
+    colnames(membership) <- EMOTION_RAW_LABELS
+    splits[[paste0("emo_", topic)]] <-
+      list(label = paste("Emotie:", topic), mode = "grouped",
+           groups = colnames(membership), membership = membership)
   }
+  # Drugsaffect summarises the two drug topics at once: the one composite kept
+  # on the charts, because it answers a question the per-topic splits cannot -
+  # how someone feels about illegal drugs overall. Defined in Appendix B2.
+  splits$affect <- grouped("Drugsaffect", pilot$affect_group)
 
   splits
 }

@@ -848,10 +848,9 @@ for (i in seq_along(emotion_cols)) {
 # descriptives_browser.js), which is what makes the split buttons instant.
 
 # Demographic/substance/emotion split definitions this whole cube is built
-# against (build_demographics() stays in descriptives_interactive.R -- it has
-# a second, independent call site in the appendix-emo-setup chunk below, for
-# the "politiek" grouping in B7).
-dem <- build_demographics(values_clean, data_values, data_labels, emotions_binary)
+# against. build_demographics() only attaches the display metadata (label,
+# grouped vs stacked) to grouping columns `pilot` already carries.
+dem <- build_demographics(pilot)
 
 # jsonlite would emit a JSON *object* (not *array*) for a named vector, so
 # strip the names the emotion vectors carry from the cleaning step.
@@ -3597,7 +3596,7 @@ stopifnot(
 )
 # the demographic splits the interactive charts are drawn from
 local({
-  d <- build_demographics(values_clean, data_values, data_labels, emotions_binary)
+  d <- build_demographics(pilot)
   stopifnot(
     identical(as.integer(pilot$politics),         d$politics$assign),
     identical(as.integer(pilot$gender),           d$gender$assign),
