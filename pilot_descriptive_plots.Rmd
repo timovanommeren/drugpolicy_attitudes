@@ -1898,17 +1898,13 @@ EXTREME_HI <- SCALE_MIN + 0.75 * (SCALE_MAX - SCALE_MIN)   # 5.5
 # `item_meta` (variable, block, wording, theoretical category, direction,
 # reverse-coded flag, notes) is read in the Data cleaning section.
 
-# Numeric matrix of the raw answer codes (genuine responses only).
-raw_items <- sapply(item_meta$variable,
-                    function(v) suppressWarnings(as.numeric(values_clean[[v]])))
-colnames(raw_items) <- item_meta$variable
-
-# Reverse-code the negatively worded ("Anti") items so that on EVERY item a
-# high score means a more pro-liberalisation attitude. On a 1-7 scale the
-# reversal is (min + max) - x = 8 - x.
-scored_items <- raw_items
-flip <- item_meta$reverse_coded == "yes"
-scored_items[, flip] <- (SCALE_MIN + SCALE_MAX) - scored_items[, flip]
+# The psych functions below want matrices, so take the two item blocks
+# straight out of `pilot` as matrix views. `_scored` reverses the negatively
+# worded ("Anti") items so a high score means more pro-liberalisation on every
+# item; both were built in the Data cleaning section.
+raw_items    <- as.matrix(pilot[item_meta$variable])
+scored_items <- as.matrix(pilot[paste0(item_meta$variable, "_scored")])
+colnames(scored_items) <- item_meta$variable
 
 n_complete <- sum(complete.cases(raw_items))
 ```
@@ -2563,7 +2559,7 @@ bottleneck_tbl <- data.frame(
     "geen illegaal middel afgelopen jaar, legaal hooguit soms"),
   n = c(none_of(bottleneck_all_sub, 2), none_of(bottleneck_all_sub, 3),
         none_of(ILLICIT_SUBSTANCES, 2), none_of(ILLICIT_SUBSTANCES, 3),
-        sum(substance_use_group(values_clean) == 1, na.rm = TRUE)),
+        sum(as.integer(pilot$substance_group) == 1, na.rm = TRUE)),
   `gebruikt als` = c("", "", "gebruiksgeschiedenis groep 1", "",
                      "middelengebruik groep 1"),
   check.names = FALSE, row.names = NULL
@@ -2643,11 +2639,8 @@ distinguishing feature and why *middelengebruik* can only use it to divide the
 
 ```{r appendix-splitcross, echo=TRUE}
 # The two substance-use groupings tabulated against each other.
-split_tab <- table(
-  middelengebruik = factor(substance_use_group(values_clean), levels = 1:4,
-                           labels = SUBSTANCE_GROUP_LABELS),
-  gebruiksgeschiedenis = factor(substance_history_group(values_clean),
-                                levels = 1:4, labels = SUBSTANCE_HISTORY_LABELS))
+split_tab <- table(middelengebruik      = pilot$substance_group,
+                   gebruiksgeschiedenis = pilot$substance_history)
 split_crosstab <- as.data.frame.matrix(addmargins(split_tab))
 names(split_crosstab)[ncol(split_crosstab)] <- "totaal"
 rownames(split_crosstab)[nrow(split_crosstab)] <- "totaal"
@@ -2673,34 +2666,33 @@ confidence intervals on its first bar.
 ```{r appendix-profile-1, echo=TRUE}
 # What each group actually does, per substance: % using it at all in the past
 # year, and % using it often. Used for both splits below (2 call sites), so
-# kept as one small local helper rather than duplicated.
-substance_group_profile <- function(values_clean, group, labels) {
-  intensity <- substance_intensity(values_clean)
+# kept as one small local helper rather than duplicated. `group` is a grouping
+# factor from `pilot`; the intensities were computed in the cleaning section.
+substance_intensities <- as.matrix(pilot[paste0("intensity_", names(SUBSTANCE_COLUMNS))])
+colnames(substance_intensities) <- names(SUBSTANCE_COLUMNS)
+
+substance_group_profile <- function(group) {
   pct <- function(rows, substance, min_level)
-    round(100 * mean(intensity[rows, substance] >= min_level, na.rm = TRUE))
+    round(100 * mean(substance_intensities[rows, substance] >= min_level, na.rm = TRUE))
 
   out <- data.frame(Middel = SUBSTANCE_LABELS[names(SUBSTANCE_COLUMNS)],
                     check.names = FALSE, row.names = NULL)
-  for (g in seq_along(labels)) {
-    rows <- which(group == g)
-    out[[paste0(labels[g], " (n=", length(rows), ")")]] <-
+  for (g in seq_along(levels(group))) {
+    rows <- which(as.integer(group) == g)
+    out[[paste0(levels(group)[g], " (n=", length(rows), ")")]] <-
       vapply(names(SUBSTANCE_COLUMNS), function(s)
         sprintf("%d%% / %d%%", pct(rows, s, 1), pct(rows, s, 2)), character(1))
   }
   out
 }
 
-knitr::kable(substance_group_profile(values_clean,
-                                     substance_use_group(values_clean),
-                                     SUBSTANCE_GROUP_LABELS),
+knitr::kable(substance_group_profile(pilot$substance_group),
              row.names = FALSE,
              caption = "middelengebruik. Per group: % who used the substance in the past year / % who used it frequently.")
 ```
 
 ```{r appendix-profile-2, echo=TRUE}
-knitr::kable(substance_group_profile(values_clean,
-                                     substance_history_group(values_clean),
-                                     SUBSTANCE_HISTORY_LABELS),
+knitr::kable(substance_group_profile(pilot$substance_history),
              row.names = FALSE,
              caption = "gebruiksgeschiedenis. Same format.")
 ```
@@ -2770,8 +2762,8 @@ plot. Cannabis is not a separate rung on a ladder here.
 # Mean attitude per group, on the total scale and both PCA sub-scales, with
 # the gaps between adjacent groups. Used for both splits below (2 call
 # sites), so kept as one small local helper rather than duplicated.
-substance_attitude_table <- function(values_clean, scored_items, component,
-                                     group, labels) {
+substance_attitude_table <- function(scored_items, component, group) {
+  labels <- levels(group)
   score <- function(columns) rowMeans(scored_items[, columns, drop = FALSE], na.rm = TRUE)
   scales <- list(
     `Totaal (alle items)` = score(colnames(scored_items)),
@@ -2780,7 +2772,7 @@ substance_attitude_table <- function(values_clean, scored_items, component,
   )
   gap_names <- paste0("Δ ", labels[-length(labels)], " → ", labels[-1])
   rows <- lapply(names(scales), function(nm) {
-    m <- tapply(scales[[nm]], group, mean, na.rm = TRUE)
+    m <- tapply(scales[[nm]], as.integer(group), mean, na.rm = TRUE)
     data.frame(Schaal = nm,
                setNames(as.data.frame(t(round(m, 2))), labels),
                setNames(as.data.frame(t(round(diff(m), 2))), gap_names),
@@ -2789,17 +2781,15 @@ substance_attitude_table <- function(values_clean, scored_items, component,
   do.call(rbind, rows)
 }
 
-knitr::kable(substance_attitude_table(values_clean, scored_items, assign_final,
-                                      substance_use_group(values_clean),
-                                      SUBSTANCE_GROUP_LABELS),
+knitr::kable(substance_attitude_table(scored_items, assign_final,
+                                      pilot$substance_group),
              row.names = FALSE,
              caption = "middelengebruik. Mean attitude per group (1-7, higher = more pro-liberalisation) and the gaps between adjacent groups.")
 ```
 
 ```{r appendix-attitudes-2, echo=TRUE}
-knitr::kable(substance_attitude_table(values_clean, scored_items, assign_final,
-                                      substance_history_group(values_clean),
-                                      SUBSTANCE_HISTORY_LABELS),
+knitr::kable(substance_attitude_table(scored_items, assign_final,
+                                      pilot$substance_history),
              row.names = FALSE,
              caption = "gebruiksgeschiedenis. Same format.")
 ```
@@ -2877,8 +2867,7 @@ questionnaire. Everything below is generated by `emotion_appendix.R`.
 
 # The nine policy sliders (0-100), kept on their own scale, next to the attitude
 # items scored so that higher always means more pro-liberalisation.
-appendix_emo_sliders <- sapply(select_items("beleid_voorkeur", names(values_clean)),
-  function(cl) suppressWarnings(as.numeric(values_clean[[cl]])))
+appendix_emo_sliders <- as.matrix(pilot[select_items("beleid_voorkeur", names(pilot))])
 colnames(appendix_emo_sliders) <- paste("beleidsslider", seq_len(ncol(appendix_emo_sliders)))
 appendix_emo_items <- cbind(scored_items, appendix_emo_sliders)
 
@@ -2888,23 +2877,18 @@ appendix_emo_labels <- c(setNames(item_meta$item_text_nl, item_meta$variable),
                                   colnames(appendix_emo_sliders)))
 
 # Inputs for the satisficing battery in B6.
-appendix_emo_duration <- suppressWarnings(
-  as.numeric(values_clean[["Duration (in seconds)"]]))
-appendix_emo_involvement <- rowMeans(
-  sapply(select_items("betrokkenheid", names(values_clean)),
-         function(cl) suppressWarnings(as.numeric(values_clean[[cl]]))), na.rm = TRUE)
+appendix_emo_duration    <- pilot$duration_sec
+appendix_emo_involvement <- pilot$betrokkenheid_mean
 
 # Everything compared in B7: the five emotion groupings plus the splits the
-# report already uses, so overlap can be judged against them.
+# report already uses, so overlap can be judged against them. All of these are
+# columns of `pilot`, computed once in the Data cleaning section.
 appendix_emo_all_groupings <- c(
-  emotion_groupings(emotions_binary),
-  list(drugsaffect = factor(affect_group(emotions_binary, "fourB"),
-                            labels = AFFECT_GROUP_LABELS$fourB),
-       middelengebruik = factor(substance_use_group(values_clean),
-                                labels = SUBSTANCE_GROUP_LABELS),
-       politiek = factor(build_demographics(values_clean, data_values,
-                                            data_labels)$politics$assign,
-                         labels = c("links", "midden", "rechts"))))
+  setNames(as.list(pilot[names(EMOTION_GROUPING_LABELS)]),
+           unname(EMOTION_GROUPING_LABELS)),
+  list(drugsaffect     = pilot$affect_group,
+       middelengebruik = pilot$substance_group,
+       politiek        = pilot$politics))
 ```
 
 ## B1. What respondents answered
@@ -3127,7 +3111,7 @@ the four groups are *geen van beide* (25), *alleen bang* (35), *alleen boos*
 (8) and *bang en boos* (48).
 
 ```{r appendix-emo-items-anger, echo=TRUE}
-knitr::kable(emotion_group_items_table(emotion_groupings(emotions_binary)[["angst versus woede"]],
+knitr::kable(emotion_group_items_table(pilot$emo_angst_woede,
                                        appendix_emo_items, appendix_emo_labels),
              row.names = FALSE,
              caption = "Items this grouping separates most strongly.")
@@ -3150,7 +3134,7 @@ one is the classic inconsistency in drug attitudes. It covers 31 respondents,
 against 20 who are consistently positive about both and 6 consistently negative.
 
 ```{r appendix-emo-items-double, echo=TRUE}
-knitr::kable(emotion_group_items_table(emotion_groupings(emotions_binary)[["dubbele maat"]],
+knitr::kable(emotion_group_items_table(pilot$emo_dubbele_maat,
                                        appendix_emo_items, appendix_emo_labels),
              row.names = FALSE,
              caption = "Items this grouping separates most strongly.")
@@ -3190,7 +3174,7 @@ Against the involvement slider:
 Anger about policy is a strong marker of involvement. Hope carries none at all.
 
 ```{r appendix-emo-items-policy, echo=TRUE}
-knitr::kable(emotion_group_items_table(emotion_groupings(emotions_binary)[["emotie over beleid"]],
+knitr::kable(emotion_group_items_table(pilot$emo_beleid,
                                        appendix_emo_items, appendix_emo_labels),
              row.names = FALSE,
              caption = "Items this grouping separates most strongly.")
@@ -3228,7 +3212,7 @@ They do not.
 # A battery of standard data-quality / satisficing indicators, compared
 # across the "emotionele betrokkenheid" groups (Kruskal-Wallis, uncorrected --
 # with this many indicators, ~1 significant result is expected by chance).
-quality_group <- emotion_groupings(emotions_binary)[["emotionele betrokkenheid"]]
+quality_group <- pilot$emo_betrokkenheid
 quality_share <- function(mat) rowMeans(matrix(mat, nrow = nrow(raw_items)), na.rm = TRUE)
 quality_profile <- colMeans(scored_items, na.rm = TRUE)
 
