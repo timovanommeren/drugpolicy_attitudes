@@ -257,8 +257,17 @@ plot_bar_horizontal <- function(count_table, title, n_valid = NULL,
     geom_col(fill = "#3B6EA5", width = 0.7) +
     geom_text(aes(label = n), hjust = -0.3, size = 3.3, colour = "grey20") +
     scale_x_continuous(expand = expansion(mult = c(0, 0.12))) +
+    # Answer options can be long - the consent item's option is a sentence - and
+    # an unwrapped label either runs off the panel or squeezes the bars into
+    # nothing. Wrapping keeps the whole text readable at the cost of height.
+    scale_y_discrete(labels = scales::label_wrap(45)) +
     labs(
-      title = str_wrap(title, width = 70),
+      # Capped BEFORE wrapping. Some question texts are not a sentence: the
+      # consent item's wording is the whole consent form, and wrapping that at
+      # 70 characters produced forty lines of title that pushed the bars off
+      # the figure entirely. A title identifies the chart; the full wording
+      # belongs in the report text, not on the plot.
+      title = str_wrap(cap_text(title, 140), width = 70),
       subtitle = subtitle,
       x = "Number of respondents",
       y = NULL
@@ -400,10 +409,44 @@ plot_duration_bars <- function(durations_seconds,
 #   a character vector of matching column names, ordered by their number
 # -----------------------------------------------------------------------------
 select_items <- function(prefix, all_names) {
-  # match "<prefix>_<number>" (e.g. beliefs_1). The [0-9] class works in both
-  # the base and stringr regex engines.
-  cols <- grep(paste0("^", prefix, "_[0-9]+$"), all_names, value = TRUE)
-  cols[order(as.numeric(str_extract(cols, "[0-9]+$")))]
+  # Match "<prefix>", any number of intermediate segments, then the ITEM NUMBER:
+  # `beliefs_1` in the first pilot, `beliefs_crim_1` in the second, where the
+  # items were regrouped into four matrix questions and the blocks are named
+  # after their subject.
+  #
+  # Ending on a number is what keeps the derived copies out. `pilot` also holds
+  # `beliefs_1_scored` and `beliefs_crim_1_scored`, and a pattern that allowed
+  # any trailing segment swept those in - every caller then asked for
+  # `beliefs_1_scored_scored`, which exists nowhere.
+  # [A-Za-z0-9] works in both the base and stringr regex engines.
+  cols <- grep(paste0("^", prefix, "(_[A-Za-z0-9]+)*_[0-9]+$"), all_names,
+               value = TRUE)
+  if (!length(cols)) return(cols)
+
+  # Order by every segment, not just the last one: sorting `beliefs_crim_1`,
+  # `beliefs_heal_1`, ... on the trailing number alone would interleave the
+  # blocks.
+  index <- strsplit(sub(paste0("^", prefix, "_"), "", cols), "_")
+  depth <- max(lengths(index))
+  padded <- vapply(index, function(i) c(i, rep("0", depth - length(i))),
+                   character(depth))
+  padded <- matrix(padded, nrow = depth)          # one ROW per segment position
+
+  # A numeric segment sorts numerically, so beliefs_10 still follows beliefs_2.
+  # A NAMED segment has no order of its own, so it takes the order in which the
+  # names first appear in `all_names` - the export's order, which is the order
+  # the questionnaire asked them in. Sorting those alphabetically would give
+  # crim, harm, heal, soci: the last block moves to second, silently renumbering
+  # most of the questionnaire.
+  # apply() over the ROWS returns one COLUMN per segment position, i.e. one row
+  # per item - which is what the paste below needs. No transpose.
+  ranks <- apply(padded, 1, function(segment) {
+    n <- suppressWarnings(as.numeric(segment))
+    if (all(!is.na(n))) sprintf("%04d", n)
+    else sprintf("%04d", match(segment, unique(segment)))
+  })
+  key <- apply(matrix(ranks, ncol = depth), 1, paste, collapse = "-")
+  cols[order(key)]
 }
 
 
@@ -441,4 +484,115 @@ cap_text <- function(x, max_chars = 46) {
     if (space > max_chars * 0.6) cut <- substr(cut, 1, space - 1)
     paste0(trimws(cut), "…")
   }, character(1), USE.NAMES = FALSE)
+}
+
+
+# -----------------------------------------------------------------------------
+# write_pdf()
+# -----------------------------------------------------------------------------
+# Opens a pdf device, evaluates `expr` into it, and always closes it again.
+#
+# Writing a pdf fails if that file is currently open in a viewer, which it
+# often is while you are iterating on a figure. Say so and carry on, rather
+# than halting the script after the expensive part has already run.
+#
+# Lives here rather than in one analysis script because both network_analysis.R
+# and PCA.R write figures this way; keeping it in either of them would mean the
+# other has to source a script that attaches its whole modelling stack.
+# -----------------------------------------------------------------------------
+write_pdf <- function(path, expr, ...) {
+  ok <- tryCatch({ pdf(path, ...); TRUE },
+                 error = function(e) { warning("Could not write '", path,
+                   "': ", conditionMessage(e), ". Is it open in a viewer?",
+                   call. = FALSE); FALSE })
+  if (!ok) return(invisible(FALSE))
+  on.exit(dev.off(), add = TRUE)
+  force(expr)
+  invisible(TRUE)
+}
+
+
+# -----------------------------------------------------------------------------
+# block_frequencies()
+# -----------------------------------------------------------------------------
+# One frequency table for a whole question block: a row per item, a column per
+# response option, counts in the cells.
+#
+# Every descriptives block opens with one of these. The charts below them show
+# shape and let you split by subgroup; the table is what you read an exact
+# number off, and it is the fastest way to spot an option nobody used or an item
+# far more skipped than its neighbours.
+#
+# Two kinds of question need two kinds of table, so the SCALE decides:
+#   discrete   a scale with rows (Likert, multiple choice, the emotion ticks)
+#              gives one column per option, in scale order, zeros kept
+#   slider     a scale with no rows (0-100 sliders have no answer options at
+#              all) is binned into tens instead - a raw frequency over 101
+#              possible values would say nothing
+#
+# `multi = TRUE` for the emotion question, whose cells hold several codes.
+block_frequencies <- function(values_df, columns, scale, multi = FALSE,
+                              wording = NULL, bin_width = 10) {
+  label_of <- function(column)
+    if (is.null(wording) || is.na(wording[column])) column else item_title(wording[[column]])
+
+  if (nrow(scale) > 0) {
+    counts <- lapply(columns, function(column) {
+      tab <- tabulate_question(values_df, column, scale, multi = multi)
+      stats::setNames(as.integer(tab$n), as.character(tab$category))
+    })
+    out <- data.frame(item = vapply(columns, label_of, character(1)),
+                      do.call(rbind, counts), check.names = FALSE)
+    out$N <- vapply(columns, function(column)
+      attr(tabulate_question(values_df, column, scale, multi = multi), "n_valid"),
+      integer(1))
+  } else {
+    # slider: bin the 0-100 range, and keep every bin so gaps are visible
+    breaks <- seq(0, 100, by = bin_width)
+    bins   <- paste0(utils::head(breaks, -1), "-", breaks[-1])
+    counts <- lapply(columns, function(column) {
+      x <- suppressWarnings(as.numeric(values_df[[column]]))
+      b <- cut(x, breaks = breaks, include.lowest = TRUE, labels = bins)
+      as.integer(table(factor(b, levels = bins)))
+    })
+    out <- data.frame(item = vapply(columns, label_of, character(1)),
+                      do.call(rbind, counts), check.names = FALSE)
+    names(out)[-1] <- bins
+    out$N <- vapply(columns, function(column)
+      sum(!is.na(suppressWarnings(as.numeric(values_df[[column]])))), integer(1))
+  }
+  rownames(out) <- NULL
+  out
+}
+
+
+# -----------------------------------------------------------------------------
+# block_descriptives()
+# -----------------------------------------------------------------------------
+# Mean and standard deviation per item, the summary a paper reports for a rating
+# scale. Used at the top of the belief and policy blocks, where a full frequency
+# table is too wide to read: seven or eleven columns of counts say less about a
+# 1-7 item than its centre and spread do.
+#
+# The blocks whose options are categories rather than degrees - substance use,
+# the emotion ticks - keep their frequency table, because a mean over "nooit /
+# niet afgelopen jaar / wel eens / vaak" would imply an interval scale the
+# question does not have.
+#
+# Takes the TYPED dataset (`pilot`), not the raw export: the columns are already
+# numeric there, and for the policy sliders they already carry their substance
+# names.
+block_descriptives <- function(data, columns, wording = NULL, digits = 2) {
+  label_of <- function(column)
+    if (is.null(wording) || is.na(wording[column])) column else item_title(wording[[column]])
+
+  values <- lapply(columns, function(column) stats::na.omit(data[[column]]))
+  data.frame(
+    item = vapply(columns, label_of, character(1)),
+    N    = vapply(values, length, integer(1)),
+    M    = round(vapply(values, mean, numeric(1)), digits),
+    SD   = round(vapply(values, stats::sd, numeric(1)), digits),
+    min  = vapply(values, min, numeric(1)),
+    max  = vapply(values, max, numeric(1)),
+    row.names = NULL, check.names = FALSE)
 }

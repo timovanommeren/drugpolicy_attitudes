@@ -45,28 +45,57 @@ LEGAL_SUBSTANCES   <- c("alcohol", "nicotine")
 ILLICIT_SUBSTANCES <- c("cannabis", "psychedelica", "mdma", "cocaine",
                         "speed", "heroine")
 
+# Where support for regulating MDMA starts, on the 0-100 policy slider whose
+# anchors run from a ban to free sale. Used by the chart split of the same name.
+MDMA_SUPPORT_MIN <- 40
+
 
 # -----------------------------------------------------------------------------
 # substance_gebruik()
 # -----------------------------------------------------------------------------
-# Collapses the four answer options into a 0/1/2 use level per substance:
+# The four answer options as a 0-based use level per substance:
 #
-#   1 "nooit"                          -> 0  not used in the last year
-#   2 "niet (in het laatste jaar)"     -> 0  not used in the last year
-#   3 "wel eens (in het laatste jaar)" -> 1  incidental
-#   4 "vaak (in het laatste jaar)"     -> 2  frequent
+#   1 "nooit"                          -> 0  never used it
+#   2 "niet (in het laatste jaar)"     -> 1  used it, but not in the last year
+#   3 "wel eens (in het laatste jaar)" -> 2  incidental
+#   4 "vaak (in het laatste jaar)"     -> 3  frequent
+#
+# ALL FOUR LEVELS ARE KEPT. This used to merge 1 and 2 into a single "no use in
+# the last year", on the reasoning that the step from never to not-recently is
+# a lifetime distinction rather than a frequency one. It is kept apart now
+# because that distinction is one of the things the survey is meant to measure:
+# someone who stopped years ago and someone who never started are not the same
+# respondent, and the substance ladder is built on exactly that difference.
+#
+# The consequence is that this is now a re-basing of the raw code rather than a
+# collapse. `pilot` therefore carries ONE set of substance columns rather than
+# two: these levels, named after the substance. SUBSTANCE_COLUMNS still names
+# the raw items in the EXPORT, which is what this function reads.
 #
 # Returns a respondents x 9 integer matrix, columns named after the substances.
-# The appendix works from the UNCOLLAPSED codes; this collapse is only used for
-# the grouping.
 # -----------------------------------------------------------------------------
 substance_gebruik <- function(values_clean) {
-  vapply(SUBSTANCE_COLUMNS, function(column) {
+  out <- vapply(SUBSTANCE_COLUMNS, function(column) {
     code <- suppressWarnings(as.numeric(values_clean[[column]]))
-    ifelse(is.na(code), NA_integer_,
-           ifelse(code <= 2, 0L, ifelse(code == 3, 1L, 2L)))
+    ifelse(is.na(code), NA_integer_, as.integer(code) - 1L)
   }, integer(nrow(values_clean)))
+
+  # vapply drops to a named VECTOR when there is only one respondent, and every
+  # grouping below indexes the result as a matrix - `[, substances]` on a vector
+  # silently selects the wrong thing or errors. Restored here rather than
+  # guarded at each of the three call sites.
+  if (is.null(dim(out)))
+    out <- matrix(out, nrow = 1L, dimnames = list(NULL, names(out)))
+  out
 }
+
+# The use levels above, named, so a threshold reads as what it means rather
+# than as a number. Every comparison against `substance_gebruik()` below and in
+# the report goes through these.
+USE_NEVER  <- 0L   # nooit
+USE_PAST   <- 1L   # niet in het laatste jaar
+USE_SOME   <- 2L   # wel eens in het laatste jaar
+USE_OFTEN  <- 3L   # vaak in het laatste jaar
 
 
 # -----------------------------------------------------------------------------
@@ -99,11 +128,14 @@ substance_use_group <- function(values_clean) {
   peak_illicit <- max_of(ILLICIT_SUBSTANCES)
   peak_legal   <- max_of(LEGAL_SUBSTANCES)
 
+  # The group definitions are unchanged; only the levels they are read against
+  # are. "No illicit use in the last year" is now two levels (never and past)
+  # rather than one, which is why the first two lines test `<= USE_PAST`.
   group <- rep(NA_integer_, nrow(values_clean))
-  group[peak_illicit == 0 & peak_legal <= 1] <- 1L   # legaal soms
-  group[peak_illicit == 0 & peak_legal == 2] <- 2L   # legaal vaak
-  group[peak_illicit == 1]                   <- 3L   # illegaal soms
-  group[peak_illicit == 2]                   <- 4L   # illegaal vaak
+  group[peak_illicit <= USE_PAST & peak_legal <= USE_SOME]  <- 1L  # legaal soms
+  group[peak_illicit <= USE_PAST & peak_legal == USE_OFTEN] <- 2L  # legaal vaak
+  group[peak_illicit == USE_SOME]                           <- 3L  # illegaal soms
+  group[peak_illicit == USE_OFTEN]                          <- 4L  # illegaal vaak
   group
 }
 
@@ -132,26 +164,83 @@ SUBSTANCE_GROUP_LABELS <- c("legaal soms", "legaal vaak",
 # one at all, while substance_use_group() divides them by how heavily they drink
 # and smoke. Groups 3 and 4 are exactly the same people in both.
 #
-# Note this grouping needs the RAW codes, not the collapsed use levels: those
-# deliberately merge "nooit" with "niet in het laatste jaar", which is precisely
-# the distinction this grouping is built on.
+# The never / not-recently distinction this grouping is built on now survives
+# substance_gebruik(), so both steps read off the one use level rather than the
+# raw codes being fetched separately for the first.
 # -----------------------------------------------------------------------------
 substance_history_group <- function(values_clean) {
-  code <- vapply(SUBSTANCE_COLUMNS, function(column)
-    suppressWarnings(as.numeric(values_clean[[column]])), numeric(nrow(values_clean)))
-  ever_illicit  <- rowSums(code[, ILLICIT_SUBSTANCES, drop = FALSE] >= 2) > 0
-  recent_peak   <- apply(substance_gebruik(values_clean)[, ILLICIT_SUBSTANCES,
-                                                           drop = FALSE], 1, max)
+  peak <- apply(substance_gebruik(values_clean)[, ILLICIT_SUBSTANCES,
+                                                  drop = FALSE], 1, max)
   group <- rep(NA_integer_, nrow(values_clean))
-  group[!ever_illicit]                     <- 1L   # illegaal nooit
-  group[ever_illicit & recent_peak == 0]   <- 2L   # illegaal vroeger
-  group[recent_peak == 1]                  <- 3L   # illegaal soms
-  group[recent_peak == 2]                  <- 4L   # illegaal vaak
+  group[peak == USE_NEVER] <- 1L   # illegaal nooit
+  group[peak == USE_PAST]  <- 2L   # illegaal vroeger
+  group[peak == USE_SOME]  <- 3L   # illegaal soms
+  group[peak == USE_OFTEN] <- 4L   # illegaal vaak
   group
 }
 
 SUBSTANCE_HISTORY_LABELS <- c("illegaal nooit", "illegaal vroeger",
                               "illegaal soms", "illegaal vaak")
+
+
+# -----------------------------------------------------------------------------
+# substance_ladder_group()
+# -----------------------------------------------------------------------------
+# Four ordered groups, built for the second pilot, where the split above leaves
+# eight people in `illegaal vaak`:
+#
+#   nooit             has used nothing at all
+#   legaal            alcohol or nicotine, never cannabis, never a hard drug
+#   cannabis          has used cannabis, never a hard drug
+#   overig illegaal   has used psychedelica, MDMA, cocaine, speed or heroine
+#
+# WHAT IT CLASSIFIES ON. Which substances a person has used, not how often.
+# That is the dimension these data actually have: use is close to a perfect
+# cumulative ladder - nearly everyone who has used a hard drug has also used
+# cannabis and alcohol, and a Guttman scan over the illicit substances ordered
+# by prevalence leaves almost no exceptions. A person's highest rung therefore
+# summarises their answers with very little loss, whereas a split on frequency
+# cuts across that ladder and mixes people who have used quite different things.
+#
+# WHY CANNABIS IS ITS OWN RUNG rather than grouped either way. Grouped with the
+# hard drugs it would dominate them - it is much the most common illicit
+# substance here, so "illegal use" would mostly mean "has used cannabis".
+# Grouped with alcohol and nicotine it does no work at all: it then decides
+# almost nobody's group, because the people it would move are already moved by
+# their drinking. On its own rung it separates a group that the other splits
+# scatter across their legal categories.
+#
+# READ THE LABEL CAREFULLY. `cannabis` means "has used cannabis", mostly not
+# recently - most of this group last used it more than a year ago. It is not a
+# group of current users.
+#
+# Heavy painkillers are excluded, as in the two splits above: they are legal on
+# prescription and the item cannot separate prescribed use from the rest.
+# -----------------------------------------------------------------------------
+HARD_SUBSTANCES <- c("psychedelica", "mdma", "cocaine", "speed", "heroine")
+
+substance_ladder_group <- function(values_clean) {
+  # every rung asks "ever used", which is any level above "nooit" - the
+  # distinction substance_gebruik() now keeps
+  code <- substance_gebruik(values_clean)
+  ever <- function(substances)
+    apply(code[, substances, drop = FALSE] > USE_NEVER, 1, any)
+
+  hard     <- ever(HARD_SUBSTANCES)
+  cannabis <- ever("cannabis")
+  legal    <- ever(LEGAL_SUBSTANCES)
+
+  # assigned from the top rung down, so each respondent lands on the highest one
+  # they reach
+  group <- rep(NA_integer_, nrow(values_clean))
+  group[!hard & !cannabis & !legal] <- 1L
+  group[!hard & !cannabis &  legal] <- 2L
+  group[!hard &  cannabis]          <- 3L
+  group[ hard]                      <- 4L
+  group
+}
+
+SUBSTANCE_LADDER_LABELS <- c("nooit", "legaal", "cannabis", "hard drugs")
 
 
 # -----------------------------------------------------------------------------
@@ -199,33 +288,68 @@ build_demographics <- function(pilot) {
          groups = levels(column), assign = as.integer(column))
 
   splits <- list(
-    politics  = grouped("Politieke voorkeur",   pilot$politics),
-    gender    = grouped("Geslacht",             pilot$gender),
-    age       = grouped("Leeftijd",             pilot$age_band, mode = "stacked"),
-    substance = grouped("Middelengebruik",      pilot$substance_group),
-    history   = grouped("Gebruiksgeschiedenis", pilot$substance_history)
+    politics  = grouped("Politieke voorkeur", pilot$politics),
+    gender    = grouped("Geslacht",           pilot$gender),
+    age       = grouped("Leeftijd",           pilot$age_band, mode = "stacked")
   )
 
-  # ---- emotion splits -------------------------------------------------------
-  # One split per emotion topic, on the RAW answers: one group per answer
-  # option, and a respondent who ticked two emotions appears under both. These
-  # groups therefore OVERLAP, so the split carries a membership matrix instead
-  # of an assign vector - sliced straight out of pilot's binary columns.
-  # Deliberately NOT the composite indices documented in Appendix B: those need
-  # a paragraph to explain, whereas a bar here is simply "the people who ticked
-  # this emotion about this topic".
-  emotion_options <- c(EMOTION_TYPES, EMOTION_NONE)
-  for (topic in EMOTION_TOPICS) {
-    membership <- as.matrix(pilot[paste0(topic, "_", emotion_options)]) == 1
-    colnames(membership) <- EMOTION_RAW_LABELS
-    splits[[paste0("emo_", topic)]] <-
-      list(label = paste("Emotie:", topic), mode = "grouped",
-           groups = colnames(membership), membership = membership)
+  # Which substance split the charts offer depends on which the dataset carries.
+  # The second pilot has the substance ladder and uses that alone; the first has
+  # the two frequency-based splits it was built on, and keeps both. The buttons
+  # in sections/descriptives.Rmd are generated from whatever appears here, so
+  # neither report offers a split its data cannot support.
+  if (is.null(pilot$substance_ladder)) {
+
+    # ---- pilot 1 --------------------------------------------------------------
+    splits$substance <- grouped("Middelengebruik",      pilot$substance_group)
+    splits$history   <- grouped("Gebruiksgeschiedenis", pilot$substance_history)
+
+    # One split per emotion topic, on the RAW answers: one group per answer
+    # option, and a respondent who ticked two emotions appears under both. These
+    # groups therefore OVERLAP, so the split carries a membership matrix instead
+    # of an assign vector - sliced straight out of pilot's binary columns.
+    emotion_options <- c(EMOTION_TYPES, EMOTION_NONE)
+    for (topic in EMOTION_TOPICS) {
+      membership <- as.matrix(pilot[paste0(topic, "_", emotion_options)]) == 1
+      colnames(membership) <- unname(EMOTION_LABELS[emotion_options])
+      splits[[paste0("emo_", topic)]] <-
+        list(label = paste("Emotie:", topic), mode = "grouped",
+             groups = colnames(membership), membership = membership)
+    }
+    # Drugsaffect summarises the two drug topics at once. Defined in Appendix B2.
+    splits$affect <- grouped("Drugsaffect", pilot$affect_group)
+
+  } else {
+
+    # ---- pilot 2 --------------------------------------------------------------
+    splits$substance <- grouped("Middelengebruik", pilot$substance_ladder)
+
+    # The emotion splits are NOT offered here. Their groups overlap - one
+    # respondent can tick three emotions and appear in three bars - so they never
+    # sum to the sample and a reader cannot compare their heights to anything.
+    # The emotion binaries are still on `pilot`; only the chart split is gone.
+
+    # Highest completed education, as the six answer options the survey offers.
+    # NOT collapsed: the charts show the answers respondents actually gave, and
+    # the smallest of them (gepromoveerd, n = 3) is visible as a small group in
+    # the legend rather than folded into a larger one. Stacked for the same
+    # reason as the age bands - six series of side-by-side bars over a 7-point
+    # scale is 42 bars per chart, which nobody can read.
+    splits$opleiding <- grouped("Opleiding", pilot$opleiding_niveau,
+                                mode = "stacked")
+
+    # Asked directly by the survey ("Woon je in een middelgrote tot grote
+    # stad?"), so this is the answer itself, not a derived grouping.
+    splits$stad <- grouped("Woonplaats",
+      factor(pilot$stad, levels = 1:2, labels = c("grote stad", "geen grote stad")))
+
+    # Support for regulating MDMA, at the midpoint-ish cut of 40 on the 0-100
+    # slider. The two respondents who answered "Geen mening" are NA and appear
+    # in neither group rather than being counted as opponents.
+    splits$mdma <- grouped("MDMA-regulering",
+      factor(ifelse(pilot$beleid_mdma >= MDMA_SUPPORT_MIN, 2L, 1L),
+             levels = 1:2, labels = c("tegen", "voor")))
   }
-  # Drugsaffect summarises the two drug topics at once: the one composite kept
-  # on the charts, because it answers a question the per-topic splits cannot -
-  # how someone feels about illegal drugs overall. Defined in Appendix B2.
-  splits$affect <- grouped("Drugsaffect", pilot$affect_group)
 
   splits
 }

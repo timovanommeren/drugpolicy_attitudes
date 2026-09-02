@@ -53,9 +53,16 @@ emotion_col <- function(emotions_binary, topic, emotion)
   emotions_binary[[paste0(topic, "_", emotion)]]
 
 # how many of a set of emotions the respondent ticked, summed over a set of topics
+#
+# Indexing by an explicit vector of column names rather than nesting sapply():
+# sapply() drops to a plain vector when handed a single topic or a single
+# emotion, and rowSums() then fails with "must be an array of at least two
+# dimensions". That is not hypothetical - the second pilot removed the "hoop"
+# option, leaving POSITIVE_EMOTIONS one element long. Data-frame `[` keeps its
+# shape whatever the length, and names a missing column loudly instead of
+# silently contributing NULL.
 emotion_count <- function(emotions_binary, topics, emotions)
-  rowSums(sapply(topics, function(t)
-    rowSums(sapply(emotions, function(e) emotion_col(emotions_binary, t, e)))))
+  rowSums(emotions_binary[as.vector(outer(topics, emotions, paste, sep = "_"))])
 
 
 # -----------------------------------------------------------------------------
@@ -137,10 +144,10 @@ AFFECT_GROUP_LABELS <- list(
 # any split built from this matrix is shown in COUNTS rather than percentages.
 # -----------------------------------------------------------------------------
 emotion_topic_membership <- function(emotions_binary, topic) {
-  options <- c("boos", "bang_bezorgd", "hoop", "blij", EMOTION_NONE)
+  options <- c(EMOTION_TYPES, EMOTION_NONE)
   m <- vapply(options, function(e)
     emotion_col(emotions_binary, topic, e) == 1, logical(nrow(emotions_binary)))
-  colnames(m) <- EMOTION_RAW_LABELS
+  colnames(m) <- unname(EMOTION_LABELS[options])
   m
 }
 
