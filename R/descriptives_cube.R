@@ -130,7 +130,7 @@ desc_blocks[[length(desc_blocks) + 1]] <- list(
   orderable = TRUE, items = items)
 
 # ---- policy sliders: 7 policy bins + "Geen mening" + density ---------------
-anchors <- read_slider_anchors(here("Attitudeonderzoek_2026.qsf"), "beleid_voorkeur")
+anchors <- read_slider_anchors(QSF_PATH, "beleid_voorkeur")
 cols    <- unname(POLICY_COLUMNS)
 k_pol   <- nrow(anchors)
 # bin edges sit half-way between the labelled anchor positions, so every bin

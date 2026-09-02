@@ -42,6 +42,22 @@ COMPLETE_CASES_ONLY <- TRUE   # listwise deletion over REQUIRED_COLS
 SCALE_MIN <- 1                # lowest response code on the Likert items
 SCALE_MAX <- 7                # highest
 PILOT2_EXPORT <- "Attitudeonderzoek 2026_September 1, 2026_04.15.csv"
+# The INSTRUMENT that produced that export, snapshotted under qsf/. Pinned
+# beside the data rather than read from Attitudeonderzoek_2026.qsf in the repo
+# root, because that root file is whatever Qualtrics has today: it is
+# redownloaded whenever the survey changes, and it has already been overwritten
+# once (commit 97f9ce8), taking pilot 1's instrument with it.
+#
+# The failure this prevents is silent. A renamed or deleted question throws
+# ("no question tagged ... in the .qsf"), but an answer option ADDED OR
+# REORDERED under an unchanged tag returns new labels for old codes with no
+# error at all - and Qualtrics does not renumber codes when an option is
+# removed, which is why this survey's emotion codes are 1, 2, 4, 5. Reading
+# pilot 2's data through next year's instrument would relabel it quietly.
+#
+# The file name is the instrument's own SurveyEntry$LastModified, so which
+# version this is can be checked rather than trusted.
+PILOT2_QSF <- "pilot2_2026-08-25.qsf"
 ## -----------------------------------------------------------------------------
 
 
@@ -51,7 +67,8 @@ if (!exists("pilot")) {
 # One export, three header rows, as in v1. There is no LABELS file this time:
 # the code -> label map comes from the .qsf instead (see R/qualtrics_qsf.R).
 # Question WORDING still comes from the export itself - every Qualtrics file
-# carries it in row 2, so no second source is needed for that.#
+# carries it in row 2, so no second source is needed for that.
+#
 # Read as a TIBBLE by read_csv() and converted to an ordinary data.frame right
 # here, at the front door, so every frame downstream is a plain data.frame -
 # dplyr keeps whatever class it is given. Nothing in the report depends on
@@ -65,11 +82,59 @@ raw <- as.data.frame(
                   col_types = readr::cols(.default = readr::col_character()),
                   show_col_types = FALSE))
 
-wording <- as.character(unlist(raw[1, ]))
-names(wording) <- names(raw)
-
 data_values <- raw[-(1:2), ]
-questions   <- qsf_questions()
+
+# Resolved once here and exported: the shared analysis files (descriptives_cube,
+# involvement) read the policy-slider anchors from QSF_PATH rather than naming a
+# file, so they follow whichever pilot is loaded.
+QSF_PATH  <- here("qsf", PILOT2_QSF)
+questions <- qsf_questions(QSF_PATH)
+
+
+# ---- Item wording, from the instrument -------------------------------------
+# Row 2 of a Qualtrics export carries the question text, and that is where this
+# used to come from. The trouble is WHEN that text is captured: it is whatever
+# the survey says at DOWNLOAD time, not at response time. Re-download last
+# year's responses after rewording an item and the old data arrives under the
+# new question text, silently. The .qsf pinned above cannot do that, because it
+# is a file in the repository that changes only when someone changes it.
+#
+# So the instrument is the source and the export is the check. Every question
+# column takes its wording from the .qsf; anything the .qsf does not describe
+# (Qualtrics metadata: StartDate, Duration, UserLanguage) keeps the export's
+# text, since it is not survey content.
+#
+# `qsf_survey_wording()` numbers matrix sub-items by POSITION, matching how the
+# export numbers its columns - see the note in qsf_items() about Choice keys
+# with gaps in them, which two questions in this survey already have.
+export_wording <- stats::setNames(as.character(unlist(raw[1, ])), names(raw))
+
+qsf_wording <- unlist(lapply(names(questions), function(tag) {
+  items <- tryCatch(qsf_items(tag, questions), error = function(e) character(0))
+  if (length(items)) items
+  else stats::setNames(qsf_text(questions[[tag]]$QuestionText), tag)
+}))
+
+wording <- export_wording
+overlap <- intersect(names(qsf_wording), names(wording))
+wording[overlap] <- qsf_wording[overlap]
+
+# The export and the instrument must agree on every column they share. They do
+# today, character for character, across all 36 question columns. A mismatch
+# means the pinned .qsf is not the survey this export came from, which is worth
+# stopping for rather than rendering a report labelled by the wrong instrument.
+#
+# The export's text for a matrix sub-item is "stem - sub-item" and the .qsf
+# gives the sub-item alone, so the stem is stripped before comparing - the same
+# non-greedy strip item_title() applies for display.
+squish <- function(x) trimws(gsub("[[:space:]]+", " ", x))
+mismatched <- overlap[squish(sub("^.*? - ", "", export_wording[overlap])) !=
+                      squish(qsf_wording[overlap])]
+if (length(mismatched))
+  stop("the pinned .qsf (", PILOT2_QSF, ") disagrees with the export on ",
+       length(mismatched), " column(s): ",
+       paste(utils::head(mismatched, 5), collapse = ", "),
+       ". Is it the instrument this export came from?", call. = FALSE)
 
 # The 14 belief items live in four matrix questions, which Qualtrics tags
 # beliefs_1 .. beliefs_4, so the items arrive as beliefs_<block>_<item>. The

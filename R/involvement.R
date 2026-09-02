@@ -184,7 +184,7 @@ k           <- length(valid_codes)
 iv_items <- as.matrix(pilot[belief_cols])
 
 slider_labels <- NULL
-anchors <- read_slider_anchors(here("Attitudeonderzoek_2026.qsf"), "beleid_voorkeur")
+anchors <- read_slider_anchors(QSF_PATH, "beleid_voorkeur")
 if (!is.null(anchors) && nrow(anchors) == k) {
   edges  <- c(-Inf, (anchors$pos[-k] + anchors$pos[-1]) / 2, Inf)
   binned <- vapply(unname(POLICY_COLUMNS),

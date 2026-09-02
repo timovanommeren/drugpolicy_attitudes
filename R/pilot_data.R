@@ -41,6 +41,23 @@ COMPLETE_CASES_ONLY <- TRUE   # TRUE  = listwise deletion; keep only respondents
                               #         missings per analysis (pairwise)
 SCALE_MIN <- 1                # lowest response code on the Likert items
 SCALE_MAX <- 7                # highest
+
+# The instrument this pilot was fielded under is NOT in the repository. The
+# survey was edited for pilot 2 and the .qsf redownloaded over the top of it
+# (commit 97f9ce8) before any of this was versioned, so pilot 1's own
+# definition is gone and cannot be recovered from git.
+#
+# It barely matters, because this layer reads its answer labels from the LABELS
+# export rather than from the .qsf - which is the only reason pilot 1 still
+# renders correctly at all. The one thing it does take from a .qsf is the
+# policy-slider anchors, via read_slider_anchors() in descriptives_cube.R and
+# involvement.R, and those are read from the CURRENT instrument below.
+#
+# So: if the beleid_voorkeur slider anchors are ever changed in Qualtrics,
+# pilot 1's slider charts will silently take the new labels, and no test can
+# catch it because there is nothing left to compare against. Snapshot the .qsf
+# alongside the export for every wave from here on and this cannot recur.
+PILOT1_QSF <- "Attitudeonderzoek_2026.qsf"   # repo root: the CURRENT instrument
 ## -----------------------------------------------------------------------------
 
 
@@ -75,6 +92,10 @@ read_export <- function(file, ...)
     readr::read_csv(here("Data", PILOT1_DIR, file),
                     col_types = readr::cols(.default = readr::col_character()),
                     show_col_types = FALSE, ...))
+
+# Exported for the shared analysis files, which read the slider anchors from
+# QSF_PATH rather than naming a file, so they follow whichever pilot is loaded.
+QSF_PATH <- here(PILOT1_QSF)
 
 data_values <- read_export("Attitudeonderzoek_2026_values.csv")[-(1:2), ]
 data_labels <- read_export("Attitudeonderzoek_2026_labels.csv")[-(1:2), ]
