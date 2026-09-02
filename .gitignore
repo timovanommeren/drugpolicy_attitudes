@@ -49,3 +49,8 @@ remode_stability_cache.rds
 .claude/settings.local.json
 .claude/skills/*
 !.claude/skills/pilot-report/
+
+
+# ---- files -----------------------------------------------------
+affectiveslider
+images

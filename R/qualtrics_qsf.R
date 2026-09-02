@@ -40,11 +40,33 @@ qsf_text <- function(x) {
   x <- as.character(x)[1]
   if (is.na(x)) return(NA_character_)
   x <- gsub("<[^>]*>", " ", x)                    # tags
-  x <- gsub("&nbsp;", " ", x, fixed = TRUE)
-  x <- gsub("&amp;", "&", x, fixed = TRUE)
-  x <- gsub("&lt;", "<", x, fixed = TRUE)
-  x <- gsub("&gt;", ">", x, fixed = TRUE)
-  trimws(gsub("[[:space:]]+", " ", x))
+
+  # Named and numeric entities, because the export shows the CHARACTER and the
+  # .qsf stores the entity: the consent text reads "&euro;2,33" here and
+  # "€2,33" there. Left undecoded, every wording comparison against an
+  # export fails on punctuation rather than on content.
+  named <- c("&nbsp;" = " ", "&amp;" = "&", "&lt;" = "<", "&gt;" = ">",
+             "&quot;" = "\"", "&#39;" = "'", "&apos;" = "'",
+             "&euro;" = "€", "&eacute;" = "é", "&euml;" = "ë",
+             "&iuml;" = "ï", "&ouml;" = "ö", "&uuml;" = "ü",
+             "&hellip;" = "…", "&ndash;" = "–", "&mdash;" = "—",
+             "&rsquo;" = "’", "&lsquo;" = "‘",
+             "&ldquo;" = "“", "&rdquo;" = "”")
+  for (entity in names(named)) x <- gsub(entity, named[[entity]], x, fixed = TRUE)
+
+  # numeric entities, e.g. &#8364; for the euro sign
+  for (entity in unique(regmatches(x, gregexpr("&#[0-9]+;", x))[[1]]))
+    x <- gsub(entity, intToUtf8(as.integer(gsub("[^0-9]", "", entity))),
+              x, fixed = TRUE)
+
+  x <- gsub("[[:space:]]+", " ", x)
+
+  # Tags become a space rather than nothing, so that "regel1<br>regel2" does not
+  # run together. The cost is a stray space wherever a tag sat before
+  # punctuation - the consent text links an email address, giving "...@uva.nl ,
+  # of Han..." where the export reads "...@uva.nl, of Han...". Closed up here so
+  # the two sources agree character for character.
+  trimws(gsub(" +([,.;:!?])", "\\1", x))
 }
 
 
@@ -90,10 +112,32 @@ qsf_scale <- function(tag, questions = qsf_questions()) {
 
 
 # The sub-item labels of a matrix or slider question, keyed by the export column
-# they produce. Used to name the emotion topics and the policy sliders.
+# they produce. Used to name the emotion topics and the policy sliders, and to
+# supply item wording.
+#
+# THE COLUMN NUMBER IS A POSITION, NOT THE CHOICE KEY. Qualtrics keeps a
+# choice's original key forever - delete the third item of a five-item matrix
+# and the keys left behind are 1, 2, 4, 5 - but the CSV export renumbers the
+# columns consecutively from 1. Two questions in this survey are already in
+# that state:
+#
+#   beliefs_1      keys 1, 2, 4   ->  columns beliefs_1_1, beliefs_1_2, beliefs_1_3
+#   gedrag_beleid  keys 1, 3, 4   ->  columns gedrag_beleid_1, _2, _3
+#
+# Naming by key therefore pointed at columns that do not exist, and worse,
+# pointed one item off for everything after the gap. It went unnoticed because
+# the two questions this function was written for (Q28, gebruik_ooit) have no
+# gaps. Items are ordered by ChoiceOrder, which is the order the export
+# numbers them in.
 qsf_items <- function(tag, questions = qsf_questions()) {
   p <- questions[[tag]]
   if (is.null(p)) stop("no question tagged '", tag, "' in the .qsf", call. = FALSE)
-  stats::setNames(vapply(p$Choices, function(c) qsf_text(c$Display), character(1)),
-                  paste0(tag, "_", names(p$Choices)))
+
+  order <- if (length(p$ChoiceOrder)) as.character(unlist(p$ChoiceOrder))
+           else names(p$Choices)
+  stopifnot(all(order %in% names(p$Choices)))
+
+  stats::setNames(
+    vapply(order, function(k) qsf_text(p$Choices[[k]]$Display), character(1)),
+    paste0(tag, "_", seq_along(order)))
 }
