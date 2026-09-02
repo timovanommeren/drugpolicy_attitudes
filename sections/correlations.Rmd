@@ -1,0 +1,243 @@
+```{r setup-correlations, include=FALSE}
+# Runs standalone and as a child of pilot_descriptive_plots.Rmd. `pilot_data.R`
+# builds the dataset only if it is not already in scope, so as a child every
+# line here is free.
+library(here)
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
+                      fig.width = 7, dpi = 110)
+# Which pilot: the parent report sets PILOT_DATA before including this file;
+# on its own this section defaults to the first pilot. The data layer builds
+# the dataset only if it is not already in scope, so as a child it is free.
+if (!exists("PILOT_DATA")) PILOT_DATA <- "pilot_data.R"
+source(here("R", PILOT_DATA))
+source(here("PCA.R"))    # BLOCK_NAMES, TEXT_CAP
+```
+
+```{=html}
+<h1 id="analyses-pilot-phase">Analyses (pilot phase)</h1>
+
+<div class="block-box">
+<strong>Why only simple correlations for now?</strong> The end goal is a
+psychological <em>network</em> of these attitude items, but network estimation
+needs a much larger sample than this pilot: at small N the regularised
+estimators used in the field (e.g.&nbsp;EBICglasso) give <em>unstable</em> edge
+structures and poor specificity, so a network fitted now would not be
+trustworthy (Burger et&nbsp;al., 2022). The pilot is therefore for
+<strong>refining the instrument</strong>, and the checks below are chosen with
+that paper's reporting standards in mind:
+<ul>
+<li><strong>Redundancy / &ldquo;topological overlap&rdquo; (their Box&nbsp;A,
+    Instrument design).</strong> Items from one questionnaire can be nearly
+    redundant; a strongly correlated pair produces an artificially strong edge
+    and distorts centrality later. Screening within-block correlations now lets
+    you spot pairs that may be measuring the same thing and could be
+    reworded, merged, or dropped. The threshold below (|r|&nbsp;&gt;&nbsp;0.5)
+    is a <em>pragmatic screen</em>, not a rule from the paper &mdash; the paper
+    motivates checking redundancy but does not fix a cut-off (formal tests such
+    as <code>goldbricker</code> exist for later).</li>
+<li><strong>Variable distribution / variance.</strong> Floor- and ceiling
+    effects and near-zero variance restrict range and bias edges and centrality.
+    The Descriptive-report tab already shows every item's distribution &mdash;
+    watch for items where almost everyone picks one option.</li>
+<li><strong>Deterministic relations &amp; skip-structures.</strong> Do not later
+    put a sum-score in the network together with its component items, and be
+    careful with items only shown to some respondents (skip logic); both induce
+    artefactual dependencies. Worth checking the item pool for these now.</li>
+<li><strong>Measurement level drives the estimator.</strong> These are ordinal
+    Likert / 0&ndash;100 slider items, so plan an ordinal-appropriate estimator
+    (e.g.&nbsp;polychoric-based EBICglasso, or <code>mgm</code> for mixed types),
+    and report it. That is why the screen below uses <em>Spearman</em>
+    (rank-based) rather than Pearson correlations.</li>
+<li><strong>Plan the accuracy / stability checks.</strong> When N is large
+    enough, assess edge-weight accuracy with a bootstrap (<code>bootnet</code>)
+    and centrality stability with the case-drop bootstrap (CS-coefficient,
+    ideally &ge;&nbsp;0.5). Running these on the pilot will simply show poor
+    stability &mdash; a concrete signal of how much more data you need.</li>
+<li><strong>Report everything.</strong> All preprocessing (recoding, collapsing
+    categories, missing-data handling), the estimator and its settings, software
+    versions and the random seed &mdash; so the eventual network is reproducible.</li>
+</ul>
+The table(s) below list, per block, the item pairs whose Spearman
+correlation exceeds the threshold. The code is intentionally plain base R so you
+can read and edit it (change <code>blocks</code>, <code>threshold</code>, or
+<code>method</code>).
+</div>
+```
+
+```{r pca-setup, echo=TRUE}
+# Sourced here rather than in the setup chunk because PCA.R builds BLOCKS from
+# names(pilot), and `pilot` is only assembled in build-dataset above. Its
+# RUN_STANDALONE guard is FALSE under knitr, so this DEFINES pca_block(),
+# BLOCK_NAMES, BLOCKS and the thresholds and runs nothing; the same
+# pca_block() is what `Rscript PCA.R` calls, so the console script and this tab
+# cannot drift apart. psych is reached through its namespace inside PCA.R, so
+# this does not attach it - library(psych) still waits for the sub-scale chunk,
+# where its masking is accounted for.
+source(here("PCA.R"))
+```
+
+```{r analysis-correlations, echo=TRUE, results='asis', message=FALSE, warning=FALSE, fig.height=6.2, fig.width=9.5}
+# ---- Within-block correlation matrices: a pilot redundancy screen -----------
+# One matrix per block of items. Spearman correlations (the items are ordinal);
+# the colour runs blue (negative) - white (zero) - red (positive), so a strongly
+# red off-diagonal cell is a candidate for redundancy: near-duplicate items
+# inflate edges and distort centrality once a network is estimated
+# (Burger et al., 2022). Pairs at or above `threshold` are outlined in black.
+
+# BLOCK_NAMES and TEXT_CAP come from PCA.R, sourced in the setup chunk, so the
+# screen and the per-block PCA below cannot disagree about what a block is or
+# how much wording fits on an axis. The COLUMNS differ deliberately: the screen
+# reads the raw items (it is looking for duplicated questions, and reversing an
+# item does not change which pair is redundant), while the PCA reads the
+# reverse-scored copies so that the sign of a loading means something.
+blocks <- setNames(
+  list(
+    select_items("beliefs",       names(pilot)),
+    select_items("gedrag_beleid", names(pilot)),
+    subst_cols,
+    unname(POLICY_COLUMNS),
+    select_items("betrokkenheid", names(pilot))
+  ),
+  BLOCK_NAMES
+)
+threshold <- 0.5          # flag pairs at or above this |r|
+method    <- "spearman"   # ordinal-appropriate; use "pearson" if you prefer
+
+for (block_name in names(blocks)) {
+  cols <- blocks[[block_name]]
+  if (length(cols) < 2) next
+
+  item_matrix <- as.matrix(pilot[cols])
+  # items are numbered by their position in the block, which is survey order
+  numbers   <- as.character(seq_along(cols))
+  full_text <- sub("^.*? - ", "", gsub("[\r\n]+", " ", wording[cols]))
+  # The ROW axis carries the item wording itself, so a cell can be read without
+  # looking anything up. The columns keep the bare numbers, since the wording
+  # cannot be shown twice at a readable size.
+  #
+  # WRAPPED, not truncated. Cutting the text at a character count is what makes
+  # items indistinguishable when several share an opening clause - and the part
+  # that identifies an item is often the end of it.
+  row_labels <- paste0(numbers, ". ", full_text)
+  colnames(item_matrix) <- numbers
+
+  R <- cor(item_matrix, use = "pairwise.complete.obs", method = method)
+
+  # long format for a tile plot; keep the lower triangle plus the diagonal
+  long <- expand.grid(row = numbers, col = numbers, stringsAsFactors = FALSE)
+  long$r <- as.vector(R)
+  long <- long[match(long$row, numbers) >= match(long$col, numbers), ]
+  long$flag <- abs(long$r) >= threshold & long$row != long$col
+  long$row_lab <- factor(row_labels[match(long$row, numbers)], levels = row_labels)
+  long$col <- factor(long$col, levels = numbers)
+
+  n_flag <- sum(long$flag)
+  cat("\n\n###", block_name, paste0("(", length(cols), " items, ", n_flag,
+      " pair", if (n_flag != 1) "s", " with |r| >= ", threshold, ")"), "\n\n")
+
+  print(
+    ggplot(long, aes(x = col, y = row_lab, fill = r)) +
+      geom_tile(colour = "white") +
+      geom_tile(data = long[long$flag, ], colour = "black", fill = NA) +
+      geom_text(aes(label = ifelse(as.character(col) == row, "",
+                                   sub("^0", "", sprintf("%.2f", r)))),
+                size = if (length(cols) > 12) 2.1 else 2.8, colour = "grey15") +
+      scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B",
+                           midpoint = 0, limits = c(-1, 1), name = "r") +
+      scale_y_discrete(limits = rev(row_labels),
+                       labels = scales::label_wrap(TEXT_CAP)) +
+      labs(x = NULL, y = NULL) +
+      theme_minimal(base_size = 9) +
+      theme(axis.text.x = element_text(size = 8, colour = "grey15"),
+            axis.text.y = element_text(size = 7.5, colour = "grey15", hjust = 1,
+                                       lineheight = 0.9),
+            panel.grid = element_blank())
+  )
+}
+```
+
+### All blocks together
+
+The matrices above only look *within* a block, which is where near-duplicate
+wording is most likely. Redundancy can cross blocks too — a belief item may
+track a policy slider closely — so the same screen is repeated over every item at
+once. Items are prefixed with their block (**B** beliefs, **G** gedrag,
+**S** middelengebruik, **P** beleidsvoorkeur, **I** betrokkenheid) and the
+numbers match the per-block matrices above, where the full wording is shown.
+
+```{r analysis-correlations-all, echo=TRUE, message=FALSE, warning=FALSE, fig.height=9.5, fig.width=9.5}
+# ---- One matrix over every item in the survey -------------------------------
+# Same method and threshold as the per-block matrices. Only the strongest pairs
+# are labelled with their r: at 46 x 46 the numbers are unreadable, and what
+# matters here is WHERE the strong blocks of correlation sit, not their exact
+# size. Thin white lines separate the blocks.
+# one short axis-label prefix per block, in the same order as `blocks` above
+block_letter <- c("Beliefs" = "B", "Behaviour" = "G", "Substance use" = "S",
+                  "Policy preference" = "P", "Involvement" = "I")
+
+all_cols   <- unlist(unname(blocks[names(block_letter)]))
+all_labels <- unlist(lapply(names(block_letter), function(b)
+  paste0(block_letter[[b]], seq_along(blocks[[b]]))))
+
+all_matrix <- as.matrix(pilot[all_cols])
+colnames(all_matrix) <- all_labels
+R_all <- cor(all_matrix, use = "pairwise.complete.obs", method = method)
+
+long_all <- expand.grid(row = all_labels, col = all_labels, stringsAsFactors = FALSE)
+long_all$r <- as.vector(R_all)
+long_all <- long_all[match(long_all$row, all_labels) >= match(long_all$col, all_labels), ]
+long_all$flag <- abs(long_all$r) >= threshold & long_all$row != long_all$col
+long_all$row <- factor(long_all$row, levels = all_labels)
+long_all$col <- factor(long_all$col, levels = all_labels)
+
+# where one block ends and the next begins, for the separator lines
+block_ends <- head(cumsum(lengths(blocks[names(block_letter)])), -1)
+
+ggplot(long_all, aes(x = col, y = row, fill = r)) +
+  geom_tile(colour = "white", size = 0.15) +
+  geom_tile(data = long_all[long_all$flag, ], colour = "black", fill = NA, size = 0.4) +
+  geom_text(data = long_all[long_all$flag, ],
+            aes(label = sub("^0", "", sprintf("%.2f", r))), size = 1.9, colour = "grey10") +
+  geom_vline(xintercept = block_ends + 0.5, colour = "grey40", size = 0.35) +
+  geom_hline(yintercept = block_ends + 0.5, colour = "grey40", size = 0.35) +
+  scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B",
+                       midpoint = 0, limits = c(-1, 1), name = "r") +
+  scale_y_discrete(limits = rev(all_labels)) +
+  coord_fixed() +
+  labs(x = NULL, y = NULL) +
+  theme_minimal(base_size = 8) +
+  theme(axis.text.x = element_text(size = 6, angle = 90, hjust = 1, vjust = 0.5,
+                                   colour = "grey15"),
+        axis.text.y = element_text(size = 6, colour = "grey15"),
+        panel.grid = element_blank())
+```
+
+```{r analysis-correlations-all-flagged, echo=TRUE}
+# The cross-block pairs that clear the threshold, listed with their wording so
+# the matrix above does not have to be squinted at.
+cross <- long_all[long_all$flag, ]
+# as.character() is essential here: `row` and `col` are factors by this point,
+# and sub() on a factor works on its integer codes, not its labels - which
+# silently emptied this table when it was written without the conversion.
+cross$code_row  <- as.character(cross$row)
+cross$code_col  <- as.character(cross$col)
+cross$block_row <- sub("[0-9]+$", "", cross$code_row)
+cross$block_col <- sub("[0-9]+$", "", cross$code_col)
+cross <- cross[cross$block_row != cross$block_col, ]
+cross <- cross[order(-abs(cross$r)), ]
+
+if (nrow(cross) == 0) {
+  cat("No cross-block pair reaches |r| >=", threshold, "\n")
+} else {
+  label_of <- function(code) {
+    v <- all_cols[match(code, all_labels)]      # axis code -> column name
+    paste0(code, ". ", cap_text(sub("^.*? - ", "", gsub("[\r\n]+", " ", wording[[v]])), 55))
+  }
+  knitr::kable(data.frame(
+    item_1 = vapply(cross$code_row, label_of, character(1)),
+    item_2 = vapply(cross$code_col, label_of, character(1)),
+    r = round(cross$r, 2), row.names = NULL, check.names = FALSE),
+    row.names = FALSE,
+    caption = paste0("Cross-block pairs with |r| >= ", threshold))
+}
+```

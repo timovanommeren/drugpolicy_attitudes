@@ -1,0 +1,484 @@
+```{r setup-item-scale, include=FALSE}
+# Runs standalone and as a child of pilot_descriptive_plots.Rmd. `pilot_data.R`
+# builds the dataset only if it is not already in scope, so as a child every
+# line here is free.
+library(here)
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
+                      fig.width = 7, dpi = 110)
+# Which pilot: the parent report sets PILOT_DATA before including this file;
+# on its own this section defaults to the first pilot. The data layer builds
+# the dataset only if it is not already in scope, so as a child it is free.
+if (!exists("PILOT_DATA")) PILOT_DATA <- "pilot_data.R"
+source(here("R", PILOT_DATA))
+source(here("R", "itempool_results.R"))
+```
+
+```{=html}
+<h1 id="item-subscale-analysis">Item &amp; sub-scale analysis (APQ pilot approach)</h1>
+
+<div class="block-box">
+This section follows the pilot procedure used to develop the <em>Attitudes on
+Psychedelics Questionnaire</em> (APQ; &Zcaron;uljevi&cacute; et&nbsp;al., 2022),
+who wrote: &ldquo;Content examination of 83 items was performed using principal
+component analysis to group items into sub-scales &hellip; We examined
+inter-item correlations, item-total correlations, and sub-scale and total
+reliability. We calculated a mean score for each item to see if any had a
+deviation of response distribution to either extremely negative or positive
+answers.&rdquo; The same five steps are applied below to our 23 Likert items
+(19 belief + 4 behaviour items, all 1&ndash;7).
+<br><br>
+<strong>Every decision is editable.</strong> Recoding direction and item
+categories live in <code>item_metadata.csv</code>; sub-scale names live in
+<code>subscale_labels.csv</code>; all thresholds are set in the single
+<em>Decisions</em> chunk below. Analyses use <code>psych</code> and base R only.
+</div>
+```
+
+## A. Decisions and thresholds (edit here)
+
+```{r scale-setup, echo=TRUE, message=FALSE, warning=FALSE}
+library(psych)   # alpha(), omega(), KMO(), fa.parallel() below
+
+# The retention and cut-off decisions (N_COMPONENTS, ROTATION, LOAD_MIN,
+# ITEMREST_MIN, MSA_MIN, ALPHA_GAIN, EXTREME_LO/HI) live in R/subscales.R,
+# beside the solution they govern. raw_items, scored_items and n_complete
+# come from R/pilot_data.R.
+source(here("R", "subscales.R"))
+```
+
+The 23 items come from the **`r nrow(pilot)` respondents who completed the
+survey** (`r n_complete` complete cases on this block — the same people, since
+listwise deletion was applied globally in the *Data cleaning* step). There is
+therefore no missing data left in this analysis, and pairwise and listwise
+correlations coincide.
+
+```{r recoding-table, echo=TRUE}
+# Which items were reverse-coded, and why. `direction_itempool` is the label
+# taken from drugsbeleid_itempool.xlsx; `direction_used` is what the analysis
+# actually applies. Where they differ, the reason is given in `note`.
+recode_tbl <- item_meta[, c("variable", "direction_itempool", "direction_used",
+                            "reverse_coded", "note")]
+knitr::kable(recode_tbl[recode_tbl$note != "" |
+                        recode_tbl$direction_itempool != recode_tbl$direction_used, ],
+             row.names = FALSE,
+             caption = "Items where the analysis departs from the item-pool label")
+```
+
+## B. Item descriptives and the extreme-response check
+
+```{r item-descriptives, echo=TRUE}
+# APQ step 5: "calculated a mean score for each item to see if any had a
+# deviation of response distribution to either extremely negative or positive
+# answers". The check uses the RAW mean (what respondents actually ticked).
+item_desc <- data.frame(
+  variable  = colnames(raw_items),
+  mean_raw  = round(colMeans(raw_items, na.rm = TRUE), 2),
+  sd_raw    = round(apply(raw_items, 2, sd, na.rm = TRUE), 2),
+  mean_recoded = round(colMeans(scored_items, na.rm = TRUE), 2),
+  n         = colSums(!is.na(raw_items)),
+  stringsAsFactors = FALSE
+)
+item_desc$extreme <- ifelse(item_desc$mean_raw < EXTREME_LO |
+                            item_desc$mean_raw > EXTREME_HI, "EXTREME", "")
+knitr::kable(item_desc[order(item_desc$mean_raw), ], row.names = FALSE,
+             caption = paste0("Item means on the raw 1-7 scale. Flagged if < ",
+                              EXTREME_LO, " or > ", EXTREME_HI, "."))
+```
+
+## C. Factorability
+
+```{r factorability, echo=TRUE}
+item_cor <- cor(scored_items, use = "pairwise.complete.obs")
+kmo_all  <- KMO(item_cor)
+bart     <- cortest.bartlett(item_cor, n = n_complete)
+data.frame(
+  statistic = c("KMO (overall MSA)", "Lowest item MSA", "Bartlett chi-square",
+                "Bartlett df", "Bartlett p"),
+  value = c(round(kmo_all$MSA, 3),
+            paste0(round(min(kmo_all$MSAi), 3), " (", names(which.min(kmo_all$MSAi)), ")"),
+            round(bart$chisq, 1), bart$df, format.pval(bart$p.value, eps = .001))
+) |> knitr::kable(row.names = FALSE, caption = "Is the correlation matrix suitable for PCA?")
+```
+
+## D. How many components?
+
+```{r retention, echo=TRUE, fig.height=3.4, fig.width=6}
+set.seed(2026)
+par_an <- fa.parallel(scored_items, fa = "pc", n.iter = 100,
+                      main = "Parallel analysis: observed vs simulated eigenvalues")
+eig <- eigen(item_cor)$values
+data.frame(
+  criterion = c("Parallel analysis (Horn, 1965)", "Eigenvalue > 1 (Kaiser)",
+                "Variance explained by 2 components"),
+  suggests  = c(paste(par_an$ncomp, "components"), paste(sum(eig > 1), "components"),
+                paste0(round(sum(eig[1:2]) / ncol(scored_items) * 100, 1), "%"))
+) |> knitr::kable(row.names = FALSE)
+```
+
+Parallel analysis is the retention rule used here. Kaiser's eigenvalue>1 rule is known to over-extract and is shown for comparison only. `N_COMPONENTS` in the decisions chunk overrides both.
+
+## E. Principal component analysis
+
+```{r pca, echo=TRUE}
+# pca_fit, loadings_mat and the empirical assignment are computed in
+# R/subscales.R, which the appendices read too.
+source(here("R", "subscales.R"))
+
+loading_tbl <- data.frame(
+  variable = rownames(loadings_mat),
+  round(loadings_mat, 2),
+  empirical = ifelse(prim_load >= LOAD_MIN, paste0("C", assign_comp), "-"),
+  MSA      = round(kmo_all$MSAi, 2),
+  stringsAsFactors = FALSE, check.names = FALSE
+)
+loading_tbl <- loading_tbl[order(loading_tbl$empirical, -prim_load), ]
+knitr::kable(loading_tbl, row.names = FALSE,
+             caption = paste0("Pattern matrix (", ROTATION,
+                              " rotation). `empirical` = the purely data-driven ",
+                              "assignment; items with no loading >= ", LOAD_MIN,
+                              " are marked '-'. Any substantive overrides are ",
+                              "applied in the next section."))
+
+cat("Component intercorrelation r =", round(pca_fit$r.scores[1, 2], 2), "\n")
+```
+
+## F. What the sub-scales mean
+
+```{r subscales, echo=TRUE}
+# The assignment is computed in R/subscales.R, which both appendices also
+# read; this chunk prints what it produced.
+source(here("R", "subscales.R"))
+
+for (k in 1:N_COMPONENTS) {
+  cat("\n\n### Component ", k, ": ", sub_lab$label_nl[k],
+      " (", sub_lab$label_en[k], ")\n\n", sep = "")
+  cat(sub_lab$interpretation[k], "\n\n")
+  tb <- data.frame(
+    loading = round(loadings_mat[comp_items[[k]], k], 2),
+    item    = item_meta[comp_items[[k]], "item_text_nl"],
+    category = item_meta[comp_items[[k]], "category"],
+    coded   = ifelse(item_meta[comp_items[[k]], "reverse_coded"] == "yes", "(R)", ""),
+    forced  = ifelse(is_forced[comp_items[[k]]], "forced", ""),
+    stringsAsFactors = FALSE
+  )
+  print(knitr::kable(tb[order(-abs(tb$loading)), ], row.names = FALSE))
+}
+```
+
+## G. Inter-item and item-rest correlations, and reliability
+
+```{r reliability, echo=TRUE}
+# APQ steps 2-4. alpha() gives Cronbach's alpha, the corrected item-total
+# (item-rest) correlations, and alpha-if-item-dropped in one object;
+# omega() gives McDonald's omega, which the APQ preferred over alpha.
+scale_sets <- c(setNames(comp_items, paste0("Component ", 1:N_COMPONENTS)),
+                list("Total (sub-scale items only)" = unlist(comp_items),
+                     "Total + general items (recommended)" =
+                       c(unlist(comp_items), general_items),
+                     "All items incl. poor ones" = colnames(scored_items)))
+
+rel_summary <- do.call(rbind, lapply(names(scale_sets), function(nm) {
+  it <- scale_sets[[nm]]
+  a  <- suppressWarnings(psych::alpha(scored_items[, it], warnings = FALSE))
+  om <- suppressMessages(suppressWarnings(
+          psych::omega(scored_items[, it], nfactors = 1, plot = FALSE, flip = FALSE)))
+  rr <- cor(scored_items[, it], use = "pairwise.complete.obs")[upper.tri(diag(length(it)))]
+  data.frame(scale = nm, k = length(it),
+             alpha = round(a$total$raw_alpha, 3),
+             omega_total = round(om$omega.tot, 3),
+             mean_inter_item_r = round(mean(rr), 2),
+             min_r = round(min(rr), 2), max_r = round(max(rr), 2))
+}))
+knitr::kable(rel_summary, row.names = FALSE,
+             caption = "Sub-scale and total reliability, with inter-item correlation range")
+```
+
+```{r item-rest, echo=TRUE}
+# Item-rest correlations and alpha-if-dropped within each sub-scale.
+item_stats <- do.call(rbind, lapply(1:N_COMPONENTS, function(k) {
+  it <- comp_items[[k]]
+  a  <- suppressWarnings(psych::alpha(scored_items[, it], warnings = FALSE))
+  data.frame(component = paste0("C", k), variable = it,
+             item_rest = round(a$item.stats$r.drop, 2),
+             alpha_if_dropped = round(a$alpha.drop$raw_alpha, 3),
+             change = round(a$alpha.drop$raw_alpha - a$total$raw_alpha, 3))
+}))
+item_stats$flag <- ifelse(item_stats$change >= ALPHA_GAIN, "alpha rises >= .05", "")
+item_stats$flag[item_stats$item_rest < ITEMREST_MIN] <-
+  paste(item_stats$flag[item_stats$item_rest < ITEMREST_MIN], "item-rest low")
+knitr::kable(item_stats[order(item_stats$component, -item_stats$item_rest), ],
+             row.names = FALSE,
+             caption = "Item-rest correlations and reliability if the item is dropped")
+```
+
+No item's alpha increases by `r ALPHA_GAIN` or more when it is dropped, so the
+APQ's removal criterion flags **no item** inside the retained sub-scales.
+
+## H. Robustness checks
+
+```{r robustness, echo=TRUE}
+## H1. Is the two-component split stable given the modest sample?
+## NOTE: this checks the stability of the EMPIRICAL structure, so any manually
+## forced items are excluded - a substantive override is a research decision,
+## not a property of the data, and would otherwise count as "instability".
+set.seed(2026)
+assigned  <- unlist(comp_items)
+boot_vars <- assigned[!is_forced[assigned]]
+base_assign <- assign_comp[boot_vars]   # empirical assignment only
+boot_agree <- replicate(200, {
+  idx <- sample(nrow(scored_items), replace = TRUE)
+  bt  <- try(principal(scored_items[idx, boot_vars], N_COMPONENTS, rotate = ROTATION),
+             silent = TRUE)
+  if (inherits(bt, "try-error")) return(NA)
+  a <- apply(abs(unclass(bt$loadings)), 1, which.max)
+  max(mean(a == base_assign), mean(a != base_assign))   # component labels can swap
+})
+
+## H2. Could the split just reflect wording direction (acquiescence) rather than
+## content? Component 2 is mostly negatively worded, so we test this two ways:
+##   (a) re-run the PCA using ONLY the negatively worded items - if the same
+##       content split reappears where direction is held constant, direction
+##       cannot be the explanation;
+##   (b) partial a person-level acquiescence index (mean RAW response on the
+##       direction-balanced Component 1 items) out of every item and re-run.
+neg_items <- boot_vars[item_meta[boot_vars, "reverse_coded"] == "yes"]
+pca_neg   <- principal(scored_items[, neg_items], 2, rotate = ROTATION)
+neg_assign <- apply(abs(unclass(pca_neg$loadings)), 1, which.max)
+tab_neg   <- table(original = base_assign[neg_items], within_negative = neg_assign)
+reproduced <- max(sum(diag(tab_neg)), sum(tab_neg) - sum(diag(tab_neg)))
+
+acq <- rowMeans(raw_items[, comp_items[[1]]], na.rm = TRUE)  # balanced 5 Pro / 5 Anti
+resid_items <- scored_items
+for (v in assigned) {
+  ok <- !is.na(acq) & !is.na(scored_items[, v])
+  resid_items[ok, v] <- residuals(lm(scored_items[ok, v] ~ acq[ok]))
+}
+pca_resid <- principal(resid_items[, boot_vars], N_COMPONENTS, rotate = ROTATION)
+a_res <- apply(abs(unclass(pca_resid$loadings)), 1, which.max)
+resid_agree <- max(mean(a_res == base_assign), mean(a_res != base_assign))
+
+data.frame(
+  check = c("Bootstrap stability of component assignment (200 resamples)",
+            "Same split recovered using ONLY negatively worded items",
+            "Assignment unchanged after removing acquiescence",
+            "Respondents per item"),
+  result = c(paste0(round(mean(boot_agree, na.rm = TRUE) * 100, 1), "% of items keep their component"),
+             paste0(reproduced, " of ", length(neg_items), " items"),
+             paste0(round(resid_agree * 100, 0), "% of items keep their component"),
+             round(nrow(scored_items) / length(assigned), 1))
+) |> knitr::kable(row.names = FALSE,
+     caption = paste0("Robustness of the two-component solution (empirical items only; ",
+                      sum(is_forced), " manually forced item(s) excluded)"))
+```
+
+Both wording checks come out clean: holding wording direction constant still
+reproduces the same content split, and removing an acquiescence index leaves
+every item in its component. The two sub-scales therefore reflect **content, not
+response style**. Component 2 is nevertheless dominated by negatively worded
+items (6 of 7), so adding positively worded items about the *expected benefits*
+of legalisation would follow the APQ's balance rule and make the sub-scale more
+robust in the main study.
+
+## I. Verdict per item
+
+```{r verdict, echo=TRUE}
+# Pull together every criterion into one recommendation per item.
+# item_rest_all was computed in section F (correlation of each item with the
+# mean of all remaining items).
+verdict <- data.frame(
+  variable   = colnames(scored_items),
+  component  = ifelse(assigned_ok, paste0("C", assign_final), "general"),
+  forced     = ifelse(is_forced, "forced", ""),
+  loading    = round(prim_load, 2),
+  MSA        = round(kmo_all$MSAi, 2),
+  item_rest  = round(item_rest_all, 2),
+  mean_raw   = round(colMeans(raw_items, na.rm = TRUE), 2),
+  stringsAsFactors = FALSE
+)
+verdict$reason <- ""
+add <- function(cond, txt) verdict$reason[cond] <<- paste0(verdict$reason[cond], txt, "; ")
+add(verdict$MSA < MSA_MIN,                "MSA below .50")
+add(verdict$item_rest < ITEMREST_MIN,     "item-rest below .30")
+add(verdict$loading < LOAD_MIN,           "no clear component loading")
+add(verdict$mean_raw < EXTREME_LO | verdict$mean_raw > EXTREME_HI, "extreme mean")
+
+verdict$recommendation <- ifelse(
+  verdict$item_rest < ITEMREST_MIN, "DROP or rewrite",
+  ifelse(verdict$mean_raw < EXTREME_LO | verdict$mean_raw > EXTREME_HI, "REWORD (skewed)",
+  ifelse(!assigned_ok, "KEEP for total score only", "KEEP in sub-scale")))
+verdict$item <- item_meta[verdict$variable, "item_text_nl"]
+
+knitr::kable(verdict[order(verdict$recommendation, -verdict$item_rest),
+                     c("variable","item","component","forced","loading","MSA","item_rest",
+                       "mean_raw","recommendation","reason")],
+             row.names = FALSE, caption = "Recommendation per item")
+```
+
+```{r verdict-summary}
+knitr::kable(as.data.frame(table(Recommendation = verdict$recommendation)),
+             row.names = FALSE, caption = "Summary of recommendations")
+```
+
+## J. All results written back to the item pool
+
+```{r itempool-export, echo=TRUE}
+# Collect every per-item statistic produced above into one table and write it
+# onto the item pool as a colour-coded spreadsheet. The source workbook is only
+# READ; a separate results file is generated from scratch on each knit, so
+# re-running with new data refreshes every number and colour automatically.
+ip_vars <- colnames(raw_items)
+ip_iv_definition <- "combined"   # which involvement definition to report
+
+# ---- descriptives -------------------------------------------------------
+item_results <- data.frame(
+  variable      = ip_vars,
+  n             = colSums(!is.na(raw_items)),
+  mean_raw      = round(colMeans(raw_items, na.rm = TRUE), 2),
+  sd_raw        = round(apply(raw_items, 2, sd, na.rm = TRUE), 2),
+  stringsAsFactors = FALSE
+)
+item_results$extreme <- ifelse(item_results$mean_raw < EXTREME_LO |
+                               item_results$mean_raw > EXTREME_HI, "EXTREME", "")
+
+# ---- PCA: component + loading in one cell (plus a numeric copy so that the
+# loading can carry a colour gradient, which a text cell cannot) -----------
+# The loading reported is the one ON THE COMPONENT THE ITEM IS ASSIGNED TO,
+# not the largest loading in the row. These coincide for every item except a
+# manually forced one, where quoting the largest loading next to the forced
+# component label would misrepresent how well the item fits that sub-scale.
+ip_assigned_loading <- vapply(ip_vars, function(v) {
+  k <- assign_final[[v]]
+  if (is.na(k)) NA_real_ else loadings_mat[v, k]
+}, numeric(1))
+
+item_results$PCA <- ifelse(assigned_ok[ip_vars],
+                  sprintf("C%d (%.2f)", assign_final[ip_vars], ip_assigned_loading),
+                  "-")
+item_results$PCA_loading <- round(ip_assigned_loading, 2)
+
+# ---- scale diagnostics ---------------------------------------------------
+item_results$reversed      <- ifelse(item_meta[ip_vars, "reverse_coded"] == "yes", "yes", "")
+item_results$mean_recoded  <- round(colMeans(scored_items, na.rm = TRUE), 2)
+item_results$MSA           <- round(kmo_all$MSAi[ip_vars], 2)
+item_results$item_rest_r   <- round(item_rest_all[ip_vars], 2)
+item_results$alpha_if_dropped <- item_stats$alpha_if_dropped[match(ip_vars, item_stats$variable)]
+item_results$alpha_change     <- item_stats$change[match(ip_vars, item_stats$variable)]
+
+# ---- strongest within-block correlation ---------------------------------
+# Redundancy screen: for each item, the largest absolute correlation with
+# another item in the same block, and which item that is.
+item_results$strongest_r    <- NA_real_
+item_results$strongest_with <- NA_character_
+for (blk in unique(item_meta[ip_vars, "block"])) {
+  cols <- ip_vars[item_meta[ip_vars, "block"] == blk]
+  if (length(cols) < 2) next
+  ip_R <- cor(scored_items[, cols], use = "pairwise.complete.obs", method = "spearman")
+  diag(ip_R) <- NA
+  for (v in cols) {
+    j <- which.max(abs(ip_R[v, ]))
+    item_results$strongest_r[item_results$variable == v]    <- round(ip_R[v, j], 2)
+    item_results$strongest_with[item_results$variable == v] <- item_meta[colnames(ip_R)[j], "item_text_nl"]
+  }
+}
+
+# ---- involvement x bimodality -------------------------------------------
+# iv_data holds one entry per belief item, in survey order; behaviour items
+# were not part of that analysis and stay NA.
+ip_iv_vars <- grep("^beliefs_[0-9]+$", ip_vars, value = TRUE)
+ip_iv_vars <- ip_iv_vars[order(as.numeric(sub("^beliefs_", "", ip_iv_vars)))]
+ip_pol_lab <- iv_data$polNames
+
+item_results$pol_low <- item_results$pol_high <- item_results$pol_change <- NA
+item_results$modes_low <- item_results$modes_high <- NA
+item_results$stability_low <- item_results$stability_high <- NA
+item_results$stability_flag <- NA_character_
+
+for (i in seq_along(ip_iv_vars)) {
+  if (i > length(iv_data$beliefs)) break
+  ip_b <- iv_data$beliefs[[i]]
+  ip_cr <- ip_b$crit[[ip_iv_definition]]
+  ip_st <- ip_b$states[[ip_iv_definition]]
+  if (is.null(ip_cr) || is.null(ip_cr$polLow) || is.na(ip_cr$polLow)) next
+  k <- item_results$variable == ip_iv_vars[i]
+  item_results$pol_low[k]        <- ip_pol_lab[ip_cr$polLow + 1]
+  item_results$pol_high[k]       <- ip_pol_lab[ip_cr$polHigh + 1]
+  item_results$pol_change[k]     <- ip_cr$polHigh - ip_cr$polLow
+  item_results$modes_low[k]      <- ip_st[[ip_cr$loGrp]]$modes
+  item_results$modes_high[k]     <- ip_st[[ip_cr$hiGrp]]$modes
+  item_results$stability_low[k]  <- ip_cr$stabLow
+  item_results$stability_high[k] <- ip_cr$stabHigh
+  item_results$stability_flag[k] <- if (isTRUE(ip_cr$unstable == 1)) "unstable" else "stable"
+}
+
+# ---- overall recommendation ---------------------------------------------
+item_results$recommendation <- verdict$recommendation[match(ip_vars, verdict$variable)]
+item_results$reason         <- trimws(verdict$reason[match(ip_vars, verdict$variable)])
+
+rownames(item_results) <- NULL
+
+invisible(write_itempool_results(
+  results       = item_results,
+  item_meta     = item_meta,
+  itempool_path = here("drugsbeleid_itempool.xlsx"),
+  output_path   = here("drugsbeleid_itempool_results.xlsx"),
+  scale_min     = SCALE_MIN,
+  scale_max     = SCALE_MAX
+))
+```
+
+The generated file is **`drugsbeleid_itempool_results.xlsx`**. Every result
+column carries an Excel colour-scale rule, so the gradient recalculates when you
+sort or filter; a second sheet, *Colour legend*, states what green and red mean
+for each column (they differ: high SD is good, but a high correlation with
+another item is bad, and for an item mean it is the middle of the scale that is
+healthy). Pool items that were not fielded in this pilot are left blank.
+
+**Reading the verdict.** Items marked *KEEP in sub-scale* load cleanly on one
+component and correlate well with the rest. Items marked *KEEP for total score
+only* are not weak items — their item-rest correlations are acceptable — but
+they load about equally on both components, so they measure the general attitude
+rather than a specific sub-scale; including them raises total alpha. Items marked
+*DROP or rewrite* barely relate to the rest of the pool, and *REWORD (skewed)*
+means almost everyone answered at one end, so the item cannot discriminate.
+
+```{=html}
+<hr>
+<h2 id="references-analysis">References</h2>
+<div class="block-box" style="font-size:0.9em">
+<p>Burger, J., Isvoranu, A.-M., Lunansky, G., Haslbeck, J. M. B., Epskamp, S.,
+Hoekstra, R. H. A., Fried, E. I., Borsboom, D., &amp; Blanken, T. F. (2022).
+Reporting standards for psychological network analyses in cross-sectional data.
+<em>Psychological Methods, 28</em>(4), 806&ndash;824.
+https://doi.org/10.1037/met0000471</p>
+
+<p>Cronbach, L. J. (1951). Coefficient alpha and the internal structure of tests.
+<em>Psychometrika, 16</em>, 297&ndash;334.</p>
+
+<p>Epskamp, S., Borsboom, D., &amp; Fried, E. I. (2018). Estimating psychological
+networks and their accuracy: A tutorial paper. <em>Behavior Research Methods,
+50</em>, 195&ndash;212.</p>
+
+<p>Hoffstadt, M., Waldorp, L., Garcia-Bernardo, J., &amp; van der Maas, H. (2026).
+ReMoDe &ndash; Recursive modality detection in distributions of ordinal data.
+<em>British Journal of Mathematical and Statistical Psychology</em>.
+https://doi.org/10.1111/bmsp.70037 &middot; Software:
+https://github.com/hvdmaas/remode</p>
+
+<p>Horn, J. L. (1965). A rationale and test for the number of factors in factor
+analysis. <em>Psychometrika, 30</em>, 179&ndash;185.</p>
+
+<p>Kaiser, H. F. (1974). An index of factorial simplicity.
+<em>Psychometrika, 39</em>, 31&ndash;36.</p>
+
+<p>McDonald, R. P. (1999). <em>Test theory: A unified treatment.</em> Erlbaum.</p>
+
+<p>Revelle, W. (2024). <em>psych: Procedures for Psychological, Psychometric, and
+Personality Research.</em> R package. https://CRAN.R-project.org/package=psych</p>
+
+<p>&Zcaron;uljevi&cacute;, M. F., Buljan, I., Leskur, M., Kaliterna, M., Hren, D.,
+&amp; Duplan&ccaron;i&cacute;, D. (2022). Validation of a new instrument for
+assessing attitudes on psychedelics in the general population.
+<em>Scientific Reports, 12</em>, 18225.
+https://doi.org/10.1038/s41598-022-23056-5</p>
+</div>
+```

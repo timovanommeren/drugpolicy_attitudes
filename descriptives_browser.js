@@ -14,8 +14,9 @@
      grouped   one bar per group, side by side, as PERCENTAGE WITHIN GROUP -
                groups differ in size (links 59 vs rechts 17), so raw counts
                would compare group size rather than response pattern
-     stacked   one bar per category, split into age bands (counts), which shows
-               the response distribution and its age composition at once
+     stacked   one bar per category, split into the groups (counts), which shows
+               the response distribution and its composition at once - used for
+               the splits with many ordered levels (age bands, education)
 
    One exception: blocks flagged `multi` in the data - the emotion charts - are
    MULTI-SELECT, so a respondent can appear in several bars and the bars do not
@@ -34,7 +35,7 @@
   // compare group size rather than response pattern; the button is there for
   // when the underlying numbers matter more than comparability. The emotion
   // charts ignore it and stay in counts either way - see `block.multi` below.
-  var state = { split: 'all', order: {}, ci: true, counts: false };
+  var state = { split: 'all', order: {}, counts: false };
 
   var PALETTE = {
     politics: ['#3B6EA5', '#8E7CC3', '#B22222'],           // links / midden / rechts
@@ -75,7 +76,28 @@
   // Note this runs the opposite way to the substance palettes, which start
   // green at low use - the family colour on the button says which is which.
   PALETTE.affect = ['#C1462F', '#E8A33D', '#9CCB86', '#2E7D5B'];
+
+  // ---- second-pilot splits ---------------------------------------------------
+  // Both are yes/no questions rather than ordered scales, so they get two
+  // clearly contrasting hues rather than a ramp.
+  PALETTE.stad = ['#3B6EA5', '#8FA9C4'];       // grote stad / geen grote stad
+  PALETTE.mdma = ['#B22222', '#2E7D5B'];       // tegen / voor regulering
+  // Education is ORDERED and stacked, like the age bands, so it gets the same
+  // light-to-dark ramp: six steps for the survey's six answer options.
+  PALETTE.opleiding = ['#DCE6F1', '#B8CCE4', '#95AFD1', '#7292BE',
+                       '#4F76AB', '#27496B'];
+
   var PLAIN = '#3B6EA5';
+
+  // A split with no palette of its own used to take the whole tab down: the
+  // lookup returned undefined and reading `.length` off it threw, so from the
+  // first click on that button every chart, the legend and the other control
+  // buttons stopped responding. `stad` and `mdma` were added as splits without
+  // a palette and did exactly that. A split is data; a missing colour must
+  // never be fatal, so it falls back to the demographic blues.
+  var FALLBACK = ['#3B6EA5', '#D9822B', '#8E7CC3', '#2E7D5B', '#B22222',
+                  '#E8A33D', '#7292BE'];
+  function paletteFor(split) { return PALETTE[split] || FALLBACK; }
 
   // Axis ticks at round intervals (1 / 2 / 5 x 10^n), so the labels are numbers
   // a reader recognises and the top of the axis is a sensible ceiling rather
@@ -96,11 +118,10 @@
     // returns [{label, colour, values[], n}] for the current split
     if (state.split === 'all') {
       return [{ label: 'alle respondenten', colour: PLAIN,
-                values: item.counts.all, n: D.N, pct: false,
-                ci: item.ci && item.ci.all }];
+                values: item.counts.all, n: D.N, pct: false }];
     }
     var dem = D.demographics[state.split];
-    var pal = PALETTE[state.split];
+    var pal = paletteFor(state.split);
     return item.counts[state.split].map(function (v, i) {
       return { label: dem.groups[i], colour: pal[i % pal.length],
                // Counts rather than percentages in two situations:
@@ -114,8 +135,7 @@
                //                    where one respondent can fill several bars.
                values: v, n: dem.n[i],
                pct: dem.mode === 'grouped' && !dem.overlapping &&
-                    !block.multi && !state.counts,
-               ci: item.ci && item.ci[state.split][i] };
+                    !block.multi && !state.counts };
     });
   }
 
@@ -141,15 +161,6 @@
       yMax = Math.max.apply(null, vals.map(function (v) {
         return Math.max.apply(null, v);
       }));
-      // make room for the CI whiskers, but only while they are switched on -
-      // otherwise the axis would keep empty space above the bars
-      if (state.ci) ss.forEach(function (sr) {
-        if (!sr.ci) return;
-        var f = sr.pct ? 1 : sr.n / 100;
-        sr.ci.hi.forEach(function (h) {
-          if (h !== null && !isNaN(h)) yMax = Math.max(yMax, h * f);
-        });
-      });
     }
     var axis = niceAxis(yMax);
     yMax = axis.top;
@@ -243,26 +254,6 @@
             s += '<rect x="' + x1 + '" y="' + y(v2) + '" width="' + (bw2 * 0.92) +
                  '" height="' + (mT + ph - y(v2)) + '" fill="' + ss[si2].colour + '"/>';
           }
-          // ---- Wilson 95% CI whisker -----------------------------------------
-          // The interval is stored as a percentage; where the bars show counts
-          // it is rescaled by the group's n. Drawn for every bar, including
-          // empty ones, because a category with 0 responses still has an upper
-          // bound worth seeing at these sample sizes.
-          var ci = state.ci ? ss[si2].ci : null;
-          if (ci && ci.lo[c2] !== null && !isNaN(ci.lo[c2])) {
-            var f  = ss[si2].pct ? 1 : ss[si2].n / 100;
-            var lo = ci.lo[c2] * f, hi = ci.hi[c2] * f;
-            // kept deliberately faint: the intervals are context for the bars,
-            // not the main signal
-            var cx2 = x1 + bw2 * 0.46, cap = Math.min(bw2 * 0.26, 3.5);
-            var wsk = 'stroke="#9a9a9a" stroke-width="0.8" opacity="0.45"';
-            s += '<line x1="' + cx2.toFixed(1) + '" y1="' + y(lo).toFixed(1) +
-                 '" x2="' + cx2.toFixed(1) + '" y2="' + y(hi).toFixed(1) + '" ' + wsk + '/>' +
-                 '<line x1="' + (cx2 - cap).toFixed(1) + '" y1="' + y(hi).toFixed(1) +
-                 '" x2="' + (cx2 + cap).toFixed(1) + '" y2="' + y(hi).toFixed(1) + '" ' + wsk + '/>' +
-                 '<line x1="' + (cx2 - cap).toFixed(1) + '" y1="' + y(lo).toFixed(1) +
-                 '" x2="' + (cx2 + cap).toFixed(1) + '" y2="' + y(lo).toFixed(1) + '" ' + wsk + '/>';
-          }
         }
       }
     }
@@ -288,7 +279,7 @@
 
   function legendHtml() {
     if (state.split === 'all') return '';
-    var dem = D.demographics[state.split], pal = PALETTE[state.split];
+    var dem = D.demographics[state.split], pal = paletteFor(state.split);
     var parts = dem.groups.map(function (g, i) {
       return '<span style="color:' + pal[i % pal.length] +
              '">&#9632;</span> ' + esc(g) + ' (n = ' + dem.n[i] + ')';
@@ -303,10 +294,8 @@
              'two emotions appears in both'
            : (state.counts || null)
              ? '<i>counts</i>'
-             : '% <i>within</i> each group (the emotion charts themselves show counts)') +
-        (state.ci ? ', whiskers are Wilson 95% CIs' : '')
-      : ' &nbsp;&middot;&nbsp; stacked counts (no CIs: the segments of a stack are ' +
-        'not independent)';
+             : '% <i>within</i> each group (the emotion charts themselves show counts)')
+      : ' &nbsp;&middot;&nbsp; gestapelde aantallen';
     return parts.join(' &nbsp; ') + unit + note;
   }
 
@@ -327,13 +316,6 @@
       return blk.items[ib][next] - blk.items[ia][next];
     });
     kids.forEach(function (el) { mount.appendChild(el); });
-  };
-
-  window.descToggleCI = function (btn) {
-    state.ci = !state.ci;
-    btn.textContent = state.ci ? '95% CI: aan' : '95% CI: uit';
-    btn.classList.toggle('active', state.ci);
-    draw();
   };
 
   // Swap the ordinary grouped charts between "% within group" and raw counts.
