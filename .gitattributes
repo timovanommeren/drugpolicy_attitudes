@@ -1,0 +1,18 @@
+# Line endings, settled once. Without this, core.autocrlf=true makes git warn
+# "LF will be replaced by CRLF" on every diff and lets the same file differ
+# between machines. Text is normalised to LF in the repository and checked out
+# however the platform wants it.
+* text=auto eol=lf
+
+# Types git should never touch or try to diff as text.
+*.rds  binary
+*.RData binary
+*.xlsx binary
+*.docx binary
+*.pdf  binary
+*.png  binary
+*.jpg  binary
+
+# Qualtrics survey definitions are JSON on one very long line: diffing them line
+# by line says nothing useful, and merging them by line is worse.
+*.qsf  -diff -merge
