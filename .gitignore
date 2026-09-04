@@ -3,27 +3,40 @@
 .Rhistory
 Rplots.pdf                      # stray Rscript graphics device output
 
-# ---- Raw Qualtrics exports: NOT version controlled --------------------------
-# These carry participant data - IP addresses, geolocation and Prolific IDs -
-# so they stay out of the repository entirely. The analysis datasets built from
-# them are ignored too (below) and are rebuilt by the data layers on every run.
-Data/pilot_convience/
-Data/pilot_prolific/
-
-# ---- Built by the data layers on every run ----------------------------------
-Data/pilot_analysis.rds
-Data/pilot_analysis.csv
-Data/pilot2_analysis.rds
-Data/pilot2_analysis.csv
+# ---- Data/ IS NOT VERSION CONTROLLED, none of it ----------------------------
+# Everything in this folder is either raw participant data or built from it:
+# the Qualtrics exports (IP addresses, geolocation, Prolific IDs), Prolific's
+# own demographic download, the exclusion list, the analysis datasets each data
+# layer rebuilds on every run, and the respondent-level bundles
+# R/export_datasets.R writes for a supervisor.
+#
+# IGNORED AS A DIRECTORY rather than file by file, which is how it used to be.
+# The file-by-file list kept losing races with reality - `metadata_prolific/`
+# was one `git add .` from being published, and a hand-made
+# `data_drugsattitude.zip` of the respondent-level exports did reach the
+# untracked list. Every one of those was a new name nobody had thought to add a
+# rule for. A directory rule cannot be outrun that way, and this repository is
+# public.
+#
+# Nothing here is tracked, so nothing is lost by this: the datasets are rebuilt
+# by `Rscript R/joined_data.R` and `Rscript R/export_datasets.R`, and the raw
+# exports live in the project folder, not in git.
+Data/
 
 # ---- Knitted reports and their by-products ----------------------------------
 pilot_descriptive_plots.html
 pilot2_descriptive_plots.html
+pilots_descriptive_plots.html
 analysis_of_instrument.html
 pilot_descriptive_plots_files/
 pilot2_descriptive_plots_files/
+pilots_descriptive_plots_files/
 pilot_descriptive_plots_cache/
 pilot2_descriptive_plots_cache/
+pilots_descriptive_plots_cache/
+
+# the quota check's rendered output; the .Rmd that builds it is versioned
+demographics_quota_check.docx
 
 # standalone renders of individual sections
 sections/*.html
@@ -44,7 +57,8 @@ network_cache.rds
 remode_stability_cache.rds
 
 # ---- Editor and tooling -----------------------------------------------------
-~$*.xlsx
+# Word and Excel lock files, written beside a document while it is open.
+~$*
 .gstack/
 .claude/settings.local.json
 .claude/skills/*
