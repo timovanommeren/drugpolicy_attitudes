@@ -200,10 +200,10 @@ INCLUDE <- list(
   )
 )
 
-# Respondent characteristics (politics, gender, age_band, substance_group,
-# substance_history, affect_group) are deliberately not on the list: they are
-# covariates rather than attitude nodes, and each factor would add a
-# categorical node with several levels to an already underpowered model.
+# Respondent characteristics (politics, geslacht, leeftijd, opleiding,
+# substance_group) are deliberately not on the list: they are covariates rather
+# than attitude nodes, and each factor would add a categorical node with several
+# levels to an already underpowered model.
 
 # BLOCK_TYPE is a lookup, not a second list to maintain: commenting a whole
 # block out of INCLUDE above is enough, its BLOCK_TYPE entry can stay.

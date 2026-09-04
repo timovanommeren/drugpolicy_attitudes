@@ -143,15 +143,20 @@ cat(sprintf(paste("Alpha runs %s from the fastest group to the slowest",
 
 ```{r time-groups}
 # Median duration per group, always with the cell size beside it.
-groupings <- list(
-  list(pilot$age_band,          "leeftijd"),
+# Only the groupings this dataset carries. The three data layers do not offer
+# the same ones: `substance_ladder` and `opleiding` are pilot 2's, and the
+# pooled dataset has neither, while it alone has `pilot`. A NULL column would
+# reach duration_by_group() as a zero-length factor and fail there instead.
+groupings <- Filter(function(g) !is.null(g[[1]]), list(
+  list(pilot$pilot,             "pilot"),
+  list(pilot$leeftijd,          "leeftijd"),
   list(pilot$substance_ladder,  "middelengebruik"),
-  list(pilot$opleiding_niveau,  "opleidingsniveau"),
+  list(pilot$opleiding,         "opleidingsniveau"),
   list(pilot$politics,          "politieke voorkeur"),
-  list(pilot$gender,            "geslacht"),
-  list(factor(pilot$stad, 1:2, c("grote stad", "geen grote stad")), "woonplaats"),
+  list(pilot$geslacht,          "geslacht"),
+  list(pilot$stad,              "woonplaats"),
   list(as.factor(pilot$UserLanguage), "taal van de vragenlijst")
-)
+))
 knitr::kable(
   do.call(rbind, lapply(groupings, function(g)
     duration_by_group(duration, g[[1]], g[[2]]))),
@@ -166,7 +171,7 @@ It is not one, and neither is any other row whose `n` is small.
 
 ```{r time-age, fig.height=3.4}
 # Age is the clearest relationship here, so it gets the plot.
-ggplot(data.frame(age = pilot$age_band, duration),
+ggplot(data.frame(age = pilot$leeftijd, duration),
        aes(x = age, y = duration)) +
   geom_boxplot(fill = "#eef2f6", colour = "grey40", outlier.shape = NA) +
   geom_jitter(width = 0.18, height = 0, colour = "#3B6EA5", alpha = 0.6, size = 1.5) +

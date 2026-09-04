@@ -38,6 +38,8 @@ library(here)
 # between the two reports rather than duplicated.
 PILOT_DATA <- "pilot2_data.R"
 source(here("R", PILOT_DATA))
+
+
 ```
 
 
@@ -174,6 +176,9 @@ source(here("R", PILOT_DATA))
 ```
 
 ```{r child = 'sections/item_scale.Rmd'}
+```
+
+```{r child = 'sections/linear_models.Rmd'}
 ```
 
 ```{=html}

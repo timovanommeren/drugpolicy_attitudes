@@ -53,8 +53,11 @@ component to mean anything, and rotation is undefined for a single one.
 # PCA.R is sourced in the setup chunk; its RUN_STANDALONE guard means nothing
 # ran on import. pca_block() is the same function `Rscript PCA.R` calls, so the
 # console script and this tab cannot drift apart.
-pca_results <- lapply(BLOCK_NAMES, function(b) pca_block(BLOCKS[[b]], b, pilot))
-names(pca_results) <- BLOCK_NAMES
+# BLOCKS_FITTED rather than BLOCKS: a block with fewer than two items has no
+# component solution, and in the pooled dataset `Behaviour` has none at all.
+pca_results <- lapply(names(BLOCKS_FITTED),
+                      function(b) pca_block(BLOCKS_FITTED[[b]], b, pilot))
+names(pca_results) <- names(BLOCKS_FITTED)
 
 knitr::kable(
   do.call(rbind, lapply(pca_results, `[[`, "retention")),

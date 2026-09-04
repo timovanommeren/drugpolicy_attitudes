@@ -1,110 +1,226 @@
 # =============================================================================
 # linear_models.R
 # -----------------------------------------------------------------------------
-# Exploratory regressions of policy preference on the belief, behaviour, use and
-# emotion blocks. Scratch work: nothing here is knitted into a report.
+# Which variables predict policy preference, asked at five levels of aggregation
+# over the policy sliders, plus a demographic model to compare those five to.
 #
-# The blocks are selected BY NAME, from the vectors the data layer already
-# exports. They were positional slices to begin with (`pilot[,28:37]`), which
-# is a trap in a dataset whose columns keep moving: that slice had already
-# drifted onto ten columns, taking `betrokkenheid_1` along as a tenth "beleid".
+# Every model is a linear model whose predictors are chosen by AIC stepwise
+# selection in both directions: it starts from the full candidate set, and at
+# each step may drop a term or take back one it dropped earlier.
+#
+# WHAT THIS FILE REPLACED. It was scratch: positional column slices
+# (`pilot[,28:37]`, which had drifted onto ten columns and carried
+# `betrokkenheid_1` along as a tenth "beleid"), a dozen half-finished models all
+# predicting beleid_mdma, and two `step_model` objects whose selected formulas
+# had been pasted in by hand from a run that could no longer be reproduced.
+# Everything here is resolved BY NAME from the vectors the data layer exports,
+# and every model is refitted on each knit.
 # =============================================================================
 
 library(here)
+
 if (!exists("pilot")) source(here("R", "pilot2_data.R"))
 
-beliefs       <- pilot[select_items("beliefs",       names(pilot))]
-gedrag_beleid <- pilot[select_items("gedrag_beleid", names(pilot))]
-beleid        <- pilot[unname(POLICY_COLUMNS)]
-gebruik       <- pilot[unname(USE_COLUMNS)]
-
-# The two belief items phrased as moral claims, against the twelve phrased in
-# terms of consequences.
-MORAL_BELIEFS <- c("beliefs_soci_1", "beliefs_soci_3")
-beliefs_moral        <- beliefs[MORAL_BELIEFS]
-beliefs_instrumental <- beliefs[setdiff(names(beliefs), MORAL_BELIEFS)]
-
-# Every emotion x topic binary except "geen van deze", which is 1 exactly when
-# the other three are 0 - a deterministic function of its neighbours, so it adds
-# no information and makes the design matrix rank-deficient.
-emotion_all <- setdiff(names(emotions_binary), "ResponseId")
-emoties     <- pilot[grep("_geen_van_deze$", emotion_all, value = TRUE,
-                          invert = TRUE)]
+# Sourcing defines, running computes: `Rscript R/linear_models.R` prints the six
+# summaries, sourcing this file from a section or a test does not.
+#
+# AFTER the data layer, not before it. pilot2_data.R sets RUN_STANDALONE as
+# well, and from inside source() its answer is always FALSE - so a guard set up
+# here first would be quietly overwritten by the line that loads the data, and
+# this file would print nothing when run.
+RUN_STANDALONE <- sys.nframe() == 0 && !isTRUE(getOption("knitr.in.progress"))
 
 
-full <- cbind(beliefs, gedrag_beleid, gebruik, emoties)
+# ---- The policy outcomes -----------------------------------------------------
+# Five row means over the `beleid_*` sliders. A MEAN rather than a sum, which is
+# what the scratch code took: the sliders all run 0-100, so a mean stays on that
+# scale and the five outcomes are directly comparable to each other, while a sum
+# of two is on a different scale from a sum of six.
+#
+# The last two are UNIONS of the first three rather than lists retyped, so
+# `illegaal` cannot drift out of agreement with its parts.
+#
+# PIJNSTILLERS IS IN NONE OF THEM. Heavy painkillers are legal on prescription,
+# so putting them in `harddrugs` would make `illegaal` untrue to its name, and
+# the item cannot separate prescribed use from the rest anyway. This follows
+# LEGAL_SUBSTANCES / ILLICIT_SUBSTANCES in R/descriptives_interactive.R, which
+# leave them out of both sets for the same reason. `beleid_pijnstillers` is
+# therefore in no model; `gebruik_pijnstillers` is still a PREDICTOR.
+#
+# THIS DISAGREES WITH `HARD_SUBSTANCES` ON PURPOSE, and the disagreement is the
+# one thing to know before reading these models. The substance ladder in
+# R/descriptives_interactive.R counts psychedelica as a hard drug; here it is a
+# soft drug, grouped with cannabis. Both groupings are defensible and they
+# answer different questions - the ladder is about what a respondent has used,
+# these sets are about which policies get averaged together - but they are not
+# interchangeable, and a "softdrugs" number from here does not describe the
+# same substances as a "hard drugs" group in the descriptives tab.
+POLICY_OUTCOME_SETS <- local({
+  legaal    <- LEGAL_SUBSTANCES                        # alcohol, nicotine
+  softdrugs <- c("cannabis", "psychedelica")
+  harddrugs <- c("mdma", "cocaine", "speed", "heroine")
+  list(legaal    = legaal,
+       softdrugs = softdrugs,
+       harddrugs = harddrugs,
+       illegaal  = c(softdrugs, harddrugs),
+       alle      = c(softdrugs, harddrugs, legaal))
+})
+
+policy_outcome <- function(data, substances, policy_columns = POLICY_COLUMNS) {
+  columns <- policy_columns[substances]
+  stopifnot(!anyNA(columns), all(columns %in% names(data)))
+  # na.rm is deliberately absent: averaging over whichever sliders a respondent
+  # happened to answer would give a different quantity per respondent. A
+  # respondent who skipped one slider gets NA here and leaves the analysis frame.
+  rowMeans(data[unname(columns)])
+}
 
 
-
-model_beliefs <- lm(beleid$beleid_mdma ~  ., data = beliefs)
-summary(model_beliefs)
-
-model_moral_beliefs <- lm(beleid$beleid_mdma ~  ., data = beliefs_moral)
-summary(model_moral_beliefs)
-
-model_moral_instrumental <- lm(beleid$beleid_mdma ~  ., data = beliefs_instrumental)
-summary(model_moral_instrumental)
-
-model_beliefs <- lm(beleid$beleid_mdma ~  beliefs_heal_4 + beliefs_soci_3, data = beliefs)
-summary(model_beliefs)
-
-
-
-
-
-
-model_gedrag <- lm(beleid$beleid_mdma ~  ., data = gedrag_beleid)
-summary(model_gedrag)
-
-model_gebruik <- lm(beleid$beleid_mdma ~  ., data = gebruik)
-summary(model_gebruik)
-
-model_emoties <- lm(beleid$beleid_mdma ~  ., data = emoties)
-summary(model_emoties)
-
-model_full <- lm(beleid$beleid_mdma ~  ., data = full)
-summary(model_full)
-
-
-
-
-
-
-
-model_emoties_alcohol <- lm(beleid$beleid_alcohol ~  ., data = emoties)
-summary(model_emoties_alcohol)
-
-model_emoties_nicotine <- lm(beleid$beleid_nicotine ~  ., data = emoties)
-summary(model_emoties_nicotine)
-
-model_emoties_cocaine <- lm(beleid$beleid_cocaine ~  ., data = emoties)
-summary(model_emoties_cocaine)
-
-model_emoties_cannabis <- lm(beleid$beleid_cannabis ~  ., data = emoties)
-summary(model_emoties_cannabis)
+# ---- The candidate predictors ------------------------------------------------
+# Beliefs, behaviour, own use and emotions - the pool the scratch version of this
+# file already assembled, resolved by name so that adding an item to a block adds
+# it here too.
+#
+# Beliefs and behaviour enter as their `_scored` copies, as in the PCA section:
+# on the reverse-worded items a high raw answer means LESS support for
+# liberalisation, so without the flip a coefficient's sign would record how an
+# item happened to be phrased rather than what respondents think.
+#
+# The `_geen_van_deze` emotion boxes are excluded. Each is 1 exactly when the
+# other three boxes for that topic are 0, so it is a deterministic function of
+# its neighbours: it carries no information of its own and makes the design
+# matrix rank-deficient.
+policy_predictors <- function(data,
+                              use_columns = USE_COLUMNS,
+                              emotions    = emotions_binary) {
+  # scored_copies() rather than paste0(): a block with no items must contribute
+  # no predictors. The pooled dataset has no behaviour items, and paste0 would
+  # add a predictor called "_scored" that no dataset has.
+  scored <- function(prefix) scored_copies(select_items(prefix, names(data)))
+  emotion_columns <- grep("_geen_van_deze$",
+                          setdiff(names(emotions), "ResponseId"),
+                          value = TRUE, invert = TRUE)
+  out <- c(scored("beliefs"), scored("gedrag_beleid"),
+           unname(use_columns), emotion_columns)
+  # Only what every respondent answered. step() needs the model frame to stay
+  # fixed as terms enter and leave, and a predictor half the sample was never
+  # asked would take that half out of every model at once. ANALYSIS_COLUMNS is
+  # names(pilot) in both single-pilot layers, so nothing changes there.
+  if (exists("ANALYSIS_COLUMNS")) out <- intersect(out, ANALYSIS_COLUMNS)
+  stopifnot(all(out %in% names(data)), length(out) > 0)
+  out
+}
 
 
+# ---- The demographic model's predictors --------------------------------------
+# The five demographic questions, as factors carrying the survey's own answer
+# options. `consent` is not among them: every respondent answered 1, and a
+# constant cannot enter a model.
+DEMOGRAPHIC_ITEMS <- c("stad", "geslacht", "stemgedrag", "leeftijd", "opleiding")
+
+# WHY THIS DOES NOT REUSE `politics`, which is the same question already
+# collapsed: that collapse is lossy by design. It maps stemgedrag 1-5 onto
+# links/midden/rechts and leaves "Ik zou niet stemmen" and "Anders" as NA - some
+# thirty respondents - so a model built on it would be fitted on different
+# people from the other five, and the comparison this one exists to make would
+# not hold. Every answer option is a level here and nobody goes missing.
+#
+# Three of the five questions are already stored as their own answer options and
+# need no conversion; `stad` and `stemgedrag` are still answer codes and are
+# labelled here. The scale is passed in as a function rather than read from the
+# global `question_scale`, so a test can hand it the pinned .qsf directly.
+#
+# droplevels() because an answer option nobody chose - there is one, the oldest
+# age band - would otherwise become an all-zero column in the design matrix, and
+# an aliased term with an NA coefficient.
+# Only the questions THIS dataset asked. `opleiding` is pilot 2's alone, so the
+# pooled dataset has four of the five - and asking for a column that is not
+# there returns NULL, which lapply() turns into a zero-row frame and cbind()
+# rejects with "arguments imply differing number of rows: 242, 0".
+demographic_frame <- function(data, scale_of = question_scale) {
+  items <- intersect(DEMOGRAPHIC_ITEMS, names(data))
+  stopifnot(length(items) > 0)
+  out <- lapply(items, function(item) {
+    column <- data[[item]]
+    if (is.factor(column)) droplevels(column)
+    else label_from_scale(column, scale_of(item), drop = TRUE)
+  })
+  names(out) <- items
+  as.data.frame(out, stringsAsFactors = FALSE)
+}
 
 
-model_full <- lm(beleid$beleid_cannabis + beleid$beleid_mdma + beleid$beleid_psychedelica + beleid$beleid_cocaine + beleid$beleid_speed ~  ., data = full)
-summary(model_full)
+# ---- The analysis frame ------------------------------------------------------
+# ONE complete-case frame, shared by all six models. Not a convenience:
+# step() requires the model frame to stay fixed as terms enter and leave, and
+# under the default na.action a dropped predictor silently changes which rows
+# are in use, so the models compared at successive steps would be fitted on
+# different respondents. Sharing it across the six is the second reason - it is
+# what makes their R-squared and their term counts comparable at all.
+policy_model_data <- function(data,
+                              scale_of       = question_scale,
+                              policy_columns = POLICY_COLUMNS,
+                              use_columns    = USE_COLUMNS,
+                              emotions       = emotions_binary) {
+  outcomes <- as.data.frame(lapply(POLICY_OUTCOME_SETS, function(substances)
+    policy_outcome(data, substances, policy_columns)))
+  predictors   <- data[policy_predictors(data, use_columns, emotions)]
+  demographics <- demographic_frame(data, scale_of)
 
-step(model_full, direction = "both")    
+  # TWO FRAMES, NOT ONE. The five item models share a frame, which is what makes
+  # them comparable to each other and is required by step() besides. The
+  # demographic model gets its own.
+  #
+  # It has to, because `opleiding` was asked in the second pilot only. In one
+  # shared frame it would take every pilot-1 respondent out of ALL SIX models to
+  # serve the sixth - the five would drop from 227 respondents to about 120,
+  # losing half the sample to a variable they do not use. Each frame now keeps
+  # whoever answered what it needs, and the two n's are reported side by side
+  # rather than one being quietly imposed on the other.
+  items <- cbind(outcomes, predictors)
+  demos <- cbind(outcomes, demographics)
+  list(frame             = items[complete.cases(items), ],
+       demographic_frame = demos[complete.cases(demos), ],
+       outcomes          = names(outcomes),
+       predictors        = names(predictors),
+       demographics      = names(demographics))
+}
 
 
-step_model <- lm(formula = beleid$beleid_cannabis + beleid$beleid_mdma + beleid$beleid_psychedelica + 
-                   beleid$beleid_cocaine ~ beliefs_crim_3 + beliefs_heal_1 + 
-                   beliefs_heal_2 + beliefs_heal_4 + beliefs_harm_2 + gebruik_cannabis + 
-                   gebruik_mdma + gebruik_speed + gebruik_pijnstillers + alcohol_boos + 
-                   alcohol_bang_bezorgd + alcohol_blij + tabak_bang_bezorgd + 
-                   softdrugs_boos + harddrugs_blij + war_on_drugs_boos + war_on_drugs_blij + 
-                   legalisering_van_drugs_boos, data = full)
+# ---- The models --------------------------------------------------------------
+# One model per outcome over the item pool, then the same most-aggregate outcome
+# over the demographics alone. trace = 0 because step()'s default is to print
+# every candidate model it considered along the way.
+fit_policy_models <- function(model_data) {
+  fit <- function(outcome, predictors, frame) {
+    formula <- reformulate(predictors, response = outcome)
+    step(lm(formula, data = frame), direction = "both", trace = 0)
+  }
+  models <- lapply(model_data$outcomes, fit,
+                   predictors = model_data$predictors,
+                   frame      = model_data$frame)
+  names(models) <- model_data$outcomes
 
-step_model <- lm(formula = beleid$beleid_cannabis + beleid$beleid_mdma + beleid$beleid_psychedelica + 
-                   beleid$beleid_cocaine + beleid$beleid_speed ~ beliefs_crim_3 + 
-                   beliefs_heal_1 + beliefs_heal_2 + beliefs_heal_4 + beliefs_soci_4 + 
-                   gedrag_beleid_3 + gebruik_cannabis + gebruik_mdma + gebruik_speed + 
-                   alcohol_boos + softdrugs_boos + harddrugs_blij + war_on_drugs_boos + 
-                   war_on_drugs_blij + legalisering_van_drugs_boos, data = full)
+  # The baseline the five are read against: the broadest outcome, predicted by
+  # who the respondent is rather than by what they think. On its OWN frame - see
+  # policy_model_data() - so that a demographic question one pilot did not ask
+  # costs this model respondents rather than costing all six.
+  demographic_outcome <- model_data$outcomes[length(model_data$outcomes)]
+  models[[paste0(demographic_outcome, " (demografie)")]] <-
+    fit(demographic_outcome, model_data$demographics, model_data$demographic_frame)
+  models
+}
 
-summary(step_model)
+
+if (RUN_STANDALONE) {
+
+model_data <- policy_model_data(pilot)
+cat("analysis frame:", nrow(model_data$frame), "of", nrow(pilot),
+    "respondents,", length(model_data$predictors), "candidate predictors\n")
+
+for (name in names(policy_models <- fit_policy_models(model_data))) {
+  cat("\n\n================ ", name, " ================\n\n", sep = "")
+  print(summary(policy_models[[name]]))
+}
+
+}  # end RUN_STANDALONE

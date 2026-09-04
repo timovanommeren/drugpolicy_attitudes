@@ -152,17 +152,44 @@ if (!exists("wording")) {
 BLOCK_NAMES <- c("Beliefs", "Behaviour", "Substance use",
                  "Policy preference", "Involvement")
 
+# scored_copies() rather than paste0(): an empty block must stay empty. See its
+# definition in R/survey_plot_functions.R - the pooled dataset has no behaviour
+# items, and paste0 would turn that into a column called "_scored".
 BLOCKS <- setNames(
   list(
-    paste0(select_items("beliefs", names(pilot)), "_scored"),
-    paste0(select_items("gedrag_beleid", names(pilot)), "_scored"),
+    scored_copies(select_items("beliefs", names(pilot))),
+    scored_copies(select_items("gedrag_beleid", names(pilot))),
     paste0("gebruik_", names(SUBSTANCE_LABELS)),
     paste0("beleid_",  names(SUBSTANCE_LABELS)),
     select_items("betrokkenheid", names(pilot))
   ),
   BLOCK_NAMES
 )
+
+# ONLY THE COLUMNS EVERY RESPONDENT ANSWERED. psych::principal() and
+# fa.parallel() both refuse a correlation matrix containing NA - "missing values
+# (NAs) in the correlation matrix do not allow me to continue" - and in the
+# pooled dataset a pilot-1-only item crossed with a pilot-2-only item has ZERO
+# overlapping observations, so its cell is exactly that. The correlation screen
+# on the same blocks does include them, because it can draw an NA cell.
+#
+# ANALYSIS_COLUMNS is names(pilot) in both single-pilot layers, so nothing
+# changes for them.
+BLOCKS <- lapply(BLOCKS, intersect, ANALYSIS_COLUMNS)
 stopifnot(all(unlist(BLOCKS) %in% names(pilot)))
+
+# WHICH BLOCKS A COMPONENT SOLUTION CAN BE FITTED TO. The pooled dataset
+# (R/joined_data.R) carries only the questions both pilots asked, and the
+# behaviour block survived none of them - all four of pilot 1's items were
+# replaced by three new ones - so `Behaviour` is empty there. A one-item block
+# is excluded for the same reason: a component needs at least a pair.
+#
+# BLOCKS and BLOCK_NAMES themselves are left whole. sections/correlations.Rmd
+# builds its own list of blocks and names it with BLOCK_NAMES, so shortening
+# that vector here silently misnames the correlation matrices instead - which
+# is what it did, one section away.
+BLOCKS_FITTED <- Filter(function(cols) length(cols) >= 2L, BLOCKS)
+stopifnot(length(BLOCKS_FITTED) > 0)
 
 
 # -----------------------------------------------------------------------------
@@ -401,8 +428,11 @@ pca_block <- function(cols, block_name, pilot) {
 # =============================================================================
 if (RUN_STANDALONE) {
 
-pca_results <- lapply(BLOCK_NAMES, function(b) pca_block(BLOCKS[[b]], b, pilot))
-names(pca_results) <- BLOCK_NAMES
+# BLOCKS_FITTED rather than BLOCKS: a block with fewer than two items has no
+# component solution, and in the pooled dataset `Behaviour` has none at all.
+pca_results <- lapply(names(BLOCKS_FITTED),
+                      function(b) pca_block(BLOCKS_FITTED[[b]], b, pilot))
+names(pca_results) <- names(BLOCKS_FITTED)
 
 cat("\n================ PER-BLOCK PCA ================\n")
 cat("n =", nrow(pilot), "respondents;", METHOD, "correlations;",

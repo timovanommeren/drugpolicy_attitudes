@@ -27,9 +27,31 @@ dem <- build_demographics(pilot)
 
 # jsonlite would emit a JSON *object* (not *array*) for a named vector, so
 # strip the names the emotion vectors carry from the cleaning step.
-desc_emotion_topics <- unname(topics)
-desc_emotion_names  <- unname(emotions)
-desc_emotion_labels <- unname(emotion_scale$label)
+desc_emotion_topics <- unname(EMOTION_TOPICS)
+
+# ONLY THE OPTIONS EVERY TOPIC WAS ASKED WITH. This block draws one row per
+# topic against one shared list of categories, so a category has to exist for
+# all of them. In the pooled dataset it does not: pilot 1 offered `hoop` and
+# pilot 2 did not, and pilot 2 added two topics pilot 1 never asked, so
+# `emo_wod_hoop` is a combination NEITHER instrument put to anyone.
+#
+# Dropping it here costs nothing that is not shown elsewhere: `hoop` still
+# appears in the frequency table and in the raw-combination charts further up
+# the section, both of which are built per topic and can be ragged.
+desc_emotion_names <- Filter(
+  function(emotion) all(paste0(desc_emotion_topics, "_", emotion) %in%
+                        names(emotions_binary)),
+  c(EMOTION_TYPES, EMOTION_NONE))
+stopifnot(length(desc_emotion_names) > 0)
+
+# The category labels are derived from the column suffixes rather than taken
+# from `emotion_scale$label`. Those two were assumed to be parallel, and in the
+# pooled dataset they are not: its answer scale is the UNION of the two
+# instruments (so that a pilot-1 respondent's `hoop` still decodes) while its
+# binaries are only the options both pilots offered. Reading the labels off the
+# same vector that names the columns cannot go out of step with them.
+desc_emotion_labels <- unname(EMOTION_LABELS[desc_emotion_names])
+stopifnot(!anyNA(desc_emotion_labels))
 
 # Which respondents belong to group `g` of a split. Most splits assign
 # everyone to exactly one group and carry an `assign` vector; the raw emotion
@@ -88,6 +110,12 @@ desc_blocks <- list()
 for (spec in list(list("beliefs", "Opvattingen (beliefs)"),
                   list("gedrag_beleid", "Gedrag"))) {
   cols  <- select_items(spec[[1]], names(pilot))
+  # A block the dataset does not have produces no chart rather than an error.
+  # The pooled dataset has no `gedrag` block at all - pilot 1's four behaviour
+  # items were replaced by three new ones, so none of them is common to both
+  # pilots - and question_scale() on an empty column set fails deep inside,
+  # with "subscript out of bounds", which says nothing about the cause.
+  if (!length(cols)) next
   scale <- question_scale(cols)
   items <- lapply(cols, function(cl) {
     codes <- match(pilot[[cl]], as.numeric(scale$code))
@@ -180,7 +208,8 @@ items <- lapply(desc_emotion_topics, function(tp) {
     cnt[[d]] <- lapply(seq_along(dem[[d]]$groups), function(g)
       as.integer(colSums(emotions_binary[!is.na(a) & a == g, cls], na.rm = TRUE)))
   }
-  list(title = tp, counts = cnt)
+  # the survey's own name for the topic, not the column stem it is stored under
+  list(title = unname(EMOTION_TOPIC_LABELS[tp]), counts = cnt)
 })
 desc_blocks[[length(desc_blocks) + 1]] <- list(
   id = "emotions", title = "Emoties", categories = desc_emotion_labels,

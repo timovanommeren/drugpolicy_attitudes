@@ -1,0 +1,259 @@
+---
+title: "Prolific sample against the recruitment quotas"
+subtitle: "Collected submissions (approved and awaiting review) versus the quota targets for the full sample"
+output:
+  word_document:
+    fig_width: 6.5
+    fig_height: 4.2
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, dpi = 200)
+library(ggplot2)
+source(file.path("R", "prolific_demographics.R"))
+
+meta <- read_prolific_metadata()
+n_collected <- nrow(meta)
+
+# ---------------------------------------------------------------------------
+# One plot idiom for the three quota'd variables: the bar is what has been
+# collected, the filled diamond is where that cell should stand at the current
+# n if recruitment were exactly on quota, and the open circle is the final
+# target for all 150.  A bar short of its diamond is a cell running behind.
+# ---------------------------------------------------------------------------
+quota_plot <- function(counts, title, axis_title) {
+  markers <- rbind(
+    data.frame(level = counts$level, value = counts$expected_now,
+               marker = sprintf("On-quota at n = %d", n_collected)),
+    data.frame(level = counts$level, value = counts$target_final,
+               marker = sprintf("Final quota (n = %d)", QUOTA_TOTAL))
+  )
+  markers$marker <- factor(markers$marker, levels = unique(markers$marker))
+
+  ggplot(counts, aes(x = level, y = observed)) +
+    geom_col(aes(fill = "Collected so far"), width = 0.62) +
+    # Counts sit inside the bar so they never collide with the quota markers;
+    # bars too short to hold a label get it just outside instead.
+    geom_text(data = counts[counts$observed >= 4, ],
+              aes(label = observed), hjust = 1.4, size = 3.1, colour = "white") +
+    geom_text(data = counts[counts$observed < 4, ],
+              aes(label = observed), hjust = -0.6, size = 3.1) +
+    geom_point(data = markers, aes(y = value, shape = marker, colour = marker),
+               size = 2.6, stroke = 1) +
+    scale_fill_manual(values = c("Collected so far" = "#9EC4DE"), name = NULL) +
+    scale_shape_manual(values = c(18, 1), name = NULL) +
+    scale_colour_manual(values = c("#1F4E79", "#B23A48"), name = NULL) +
+    scale_y_continuous(expand = expansion(mult = c(0, 0.10))) +
+    coord_flip() +
+    labs(title = title,
+         subtitle = sprintf("Collected so far: n = %d of %d", n_collected, QUOTA_TOTAL),
+         x = axis_title, y = "Number of participants") +
+    theme_minimal(base_size = 10) +
+    theme(
+      legend.position = "bottom",
+      legend.box = "horizontal",
+      legend.margin = margin(t = -4),
+      panel.grid.major.y = element_blank(),
+      plot.title = element_text(face = "bold")
+    )
+}
+
+# The unquota'd variables get counts and shares only - there is no target line
+# to fall short of, so the plot answers "who is in the sample", not "who is
+# missing".
+share_plot <- function(counts, title, axis_title) {
+  ggplot(counts, aes(x = level, y = observed)) +
+    geom_col(fill = "#9EC4DE", width = 0.62) +
+    geom_text(aes(label = sprintf("%d  (%.0f%%)", observed, 100 * share)),
+              hjust = -0.12, size = 3.1) +
+    scale_y_continuous(expand = expansion(mult = c(0, 0.22))) +
+    coord_flip() +
+    labs(title = title, subtitle = "No quota set for this variable",
+         x = axis_title, y = "Number of participants") +
+    theme_minimal(base_size = 10) +
+    theme(
+      panel.grid.major.y = element_blank(),
+      plot.title = element_text(face = "bold")
+    )
+}
+```
+
+## Sex
+
+```{r sex}
+quota_plot(quota_counts(meta$sex, QUOTA_SEX, n_collected),
+           "Sex against quota", "Sex")
+```
+
+## Age
+
+```{r age-band}
+quota_plot(quota_counts(as.character(meta$age_band), QUOTA_AGE, n_collected),
+           "Age band against quota", "Age band (years)")
+```
+
+```{r age-distribution, fig.height = 3.4}
+ggplot(meta, aes(x = age)) +
+  geom_histogram(binwidth = 2, boundary = 18, fill = "#9EC4DE", colour = "white") +
+  geom_vline(aes(xintercept = 51, linetype = "Quota split at 51 years"),
+             colour = "#B23A48", linewidth = 0.6) +
+  scale_linetype_manual(values = "dashed", name = NULL) +
+  scale_x_continuous(breaks = seq(20, 70, 10)) +
+  labs(title = "Age distribution of the collected sample",
+       x = "Age (years)", y = "Number of participants") +
+  theme_minimal(base_size = 10) +
+  theme(legend.position = "bottom", plot.title = element_text(face = "bold"))
+```
+
+## Highest education level completed
+
+```{r education, fig.height = 5.2}
+quota_plot(quota_counts(meta$education, QUOTA_EDUCATION, n_collected),
+           "Highest education level completed against quota",
+           "Highest education level completed")
+```
+
+## Age and education combined
+
+The Prolific quota screens treat age and education as separate margins, so
+neither of them constrains the other. The three figures below read the two
+together. In the first, each bar runs to that education level's final quota:
+the filled part is what has been collected, split by age band, and the open
+part is what is still to be recruited. Because the 18-50 age cell is already
+at its full target, every open slot has to be filled by a respondent aged 51 or
+over. The second figure compares education compositions as percentages, and the
+third plots age itself rather than the two bands.
+
+The export itself is participant-level - every row carries that person's age,
+education, sex and the rest together - so the figures above are the true joint
+distribution of the sample. What is reported one variable at a time is the
+recruitment machinery: the quota targets, and the pool sizes beside them. The
+quota screen gives 121 people in the 51-100 band and 38 with secondary
+education, but not how many are both, so whether the profile in the open
+segments exists in the pool can only be checked against Prolific's own audience
+estimate.
+
+```{r joint-education-age, fig.height = 5.2}
+collected <- joint_counts(meta)
+collected$segment <- ifelse(collected$age_band == "18-50",
+                            "Collected, aged 18-50", "Collected, aged 51-100")
+
+open_slots <- remaining_demand(meta)
+open_slots$segment <- if (is.na(open_slots$age_band[1])) {
+  "Still to recruit"
+} else {
+  sprintf("Still to recruit (%s)", open_slots$age_band[1])
+}
+
+SEGMENT_FILLS <- c("#9EC4DE", "#1F4E79", "#FFFFFF")
+segments <- rbind(
+  collected[, c("education", "n", "segment")],
+  open_slots[, c("education", "n", "segment")]
+)
+segments$segment <- factor(segments$segment, levels = unique(segments$segment))
+names(SEGMENT_FILLS) <- levels(segments$segment)
+
+ggplot(segments, aes(x = education, y = n, fill = segment)) +
+  geom_col(width = 0.62, colour = "grey55", linewidth = 0.25,
+           position = position_stack(reverse = TRUE)) +
+  geom_text(data = segments[segments$n > 0, ],
+            aes(label = n, colour = segment),
+            position = position_stack(vjust = 0.5, reverse = TRUE), size = 3.1,
+            show.legend = FALSE) +
+  scale_fill_manual(values = SEGMENT_FILLS, name = NULL) +
+  scale_colour_manual(values = c("black", "white", "black")) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.04))) +
+  coord_flip() +
+  labs(
+    title = "Education by age band, and the slots still open",
+    subtitle = sprintf("Each bar runs to the final quota for that level; %d of %d collected",
+                       n_collected, QUOTA_TOTAL),
+    x = "Highest education level completed",
+    y = "Number of participants (bar length = final quota)"
+  ) +
+  theme_minimal(base_size = 10) +
+  theme(
+    legend.position = "bottom",
+    legend.margin = margin(t = -4),
+    legend.text = element_text(size = 8.5),
+    legend.key.size = unit(0.42, "cm"),
+    panel.grid.major.y = element_blank(),
+    plot.title = element_text(face = "bold")
+  )
+```
+
+```{r composition-comparison, fig.height = 4.6}
+composition <- rbind(
+  data.frame(group = "Collected\naged 18-50",
+             education = collected$education[collected$age_band == "18-50"],
+             n = collected$n[collected$age_band == "18-50"]),
+  data.frame(group = "Collected\naged 51-100",
+             education = collected$education[collected$age_band == "51-100"],
+             n = collected$n[collected$age_band == "51-100"]),
+  data.frame(group = sprintf("Still to recruit\n(n = %d, all aged 51-100)", sum(open_slots$n)),
+             education = open_slots$education,
+             n = open_slots$n)
+)
+composition$group <- factor(composition$group, levels = unique(composition$group))
+composition$share <- composition$n / ave(composition$n, composition$group, FUN = sum)
+
+ggplot(composition, aes(x = group, y = share, fill = education)) +
+  geom_col(width = 0.6, colour = "white", linewidth = 0.3) +
+  scale_fill_brewer(palette = "RdYlBu", direction = -1, name = NULL,
+                    guide = guide_legend(reverse = TRUE, ncol = 2)) +
+  scale_y_continuous(labels = scales::percent, expand = expansion(mult = c(0, 0.02))) +
+  labs(
+    title = "Education composition: collected by age band, and still to recruit",
+    x = NULL, y = "Share of the group"
+  ) +
+  theme_minimal(base_size = 10) +
+  theme(
+    legend.position = "bottom",
+    legend.text = element_text(size = 7.5),
+    legend.key.size = unit(0.4, "cm"),
+    panel.grid.major.x = element_blank(),
+    plot.title = element_text(face = "bold")
+  )
+```
+
+```{r age-by-education, fig.height = 4.6}
+ggplot(meta, aes(x = factor(education, levels = rev(names(QUOTA_EDUCATION))), y = age)) +
+  geom_boxplot(width = 0.5, fill = "#9EC4DE", colour = "grey35",
+               outlier.shape = NA, linewidth = 0.35) +
+  geom_jitter(width = 0.14, height = 0, size = 0.9, alpha = 0.55, colour = "#1F4E79") +
+  geom_hline(aes(yintercept = 51, linetype = "Age quota split at 51 years"),
+             colour = "#B23A48", linewidth = 0.6) +
+  scale_linetype_manual(values = "dashed", name = NULL) +
+  scale_x_discrete(drop = FALSE) +
+  coord_flip() +
+  labs(
+    title = "Age within each education level",
+    subtitle = "Box = median and interquartile range; each point is one participant",
+    x = "Highest education level completed", y = "Age (years)"
+  ) +
+  theme_minimal(base_size = 10) +
+  theme(
+    legend.position = "bottom",
+    legend.margin = margin(t = -4),
+    panel.grid.major.y = element_blank(),
+    plot.title = element_text(face = "bold")
+  )
+```
+
+## Ethnicity (simplified)
+
+```{r ethnicity, fig.height = 3.6}
+share_plot(plain_counts(meta$ethnicity), "Ethnicity (simplified)", "Ethnicity")
+```
+
+## Student status
+
+```{r student, fig.height = 3.0}
+share_plot(plain_counts(meta$student), "Student status", "Currently a student")
+```
+
+## Employment status
+
+```{r employment, fig.height = 4.0}
+share_plot(plain_counts(meta$employment), "Employment status", "Employment status")
+```

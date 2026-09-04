@@ -114,7 +114,13 @@ test_that("the emotion question is reshaped over six topics and four options", {
   expect_equal(pilot2$emotion_scale$code, c("1", "2", "4", "5"))
   expect_false("hoop" %in% pilot2$emotions)
   expect_equal(length(pilot2$topics), 6L)
-  expect_true(all(c("war_on_drugs", "legalisering_van_drugs") %in% pilot2$topics))
+
+  # The topics are stored under short stems, so the whole emotion block shares
+  # one `emo_` prefix. The two topics v2 split `drugsbeleid` into are the ones
+  # to check: they are the reason the stems are a lookup rather than a rule.
+  expect_true(all(c("emo_wod", "emo_leg") %in% pilot2$topics))
+  expect_true(all(grepl("^emo_", pilot2$topics)))
+  expect_false(any(grepl("^Q28_", names(pilot2$pilot))))
 
   binaries <- ncol(pilot2$emotions_binary) - 1L      # minus ResponseId
   expect_equal(binaries, 6L * 4L)
@@ -171,18 +177,49 @@ test_that("the education question is renamed and keeps its scale and wording", {
   expect_equal(pilot2$QSF_TAGS[["opleiding"]], "Q31")
 })
 
-test_that("the education split keeps the survey's own six options, in order", {
+test_that("education keeps the survey's own six options, in order", {
   # Not collapsed into wider levels: the charts show the answers respondents
   # actually gave. The labels come from the .qsf, so this asserts that the
-  # factor follows the survey rather than a list written out by hand.
-  scale <- qsf_scale("Q31", qsf_questions())
-  expect_equal(levels(pilot2$pilot$opleiding_niveau), scale$label)
-  expect_equal(nlevels(pilot2$pilot$opleiding_niveau), 6L)
-
-  # the factor is the raw code column read through that scale, respondent by
-  # respondent - nobody is moved, dropped or invented on the way
-  expect_equal(as.integer(pilot2$pilot$opleiding_niveau),
-               match(pilot2$pilot$opleiding, as.numeric(scale$code)))
-  expect_equal(sum(table(pilot2$pilot$opleiding_niveau)),
+  # column follows the survey rather than a list written out by hand.
+  #
+  # There is ONE column now. `opleiding` used to hold the code and
+  # `opleiding_niveau` a labelled copy of it; the question is stored as its
+  # answer options directly.
+  scale <- qsf_scale("Q31", qsf_questions(pilot2$QSF_PATH))
+  expect_equal(levels(pilot2$pilot$opleiding), scale$label)
+  expect_equal(nlevels(pilot2$pilot$opleiding), 6L)
+  expect_null(pilot2$pilot$opleiding_niveau)
+  expect_equal(sum(table(pilot2$pilot$opleiding)),
                sum(!is.na(pilot2$pilot$opleiding)))
+})
+
+test_that("the derived summaries that were dropped are really gone", {
+  for (column in c("substance_history", "affect_score", "affect_group",
+                   "gender", "age_band", "opleiding_niveau",
+                   "emo_angst_woede", "emo_dubbele_maat", "emo_betrokkenheid"))
+    expect_false(column %in% names(pilot2$pilot))
+})
+
+test_that("respondents can be excluded by Prolific ID, and typos cannot pass", {
+  # The list lives outside version control - a Prolific ID identifies a
+  # participant and this repository is public - so what is asserted here is the
+  # MECHANISM, not the contents, which differ per machine.
+  path <- here::here("Data", pilot2$EXCLUDED_IDS_FILE)
+  skip_if_not(file.exists(path), "no exclusion list on this machine")
+
+  ids <- trimws(sub("#.*$", "", readLines(path, warn = FALSE)))
+  ids <- ids[nzchar(ids)]
+
+  # the count the data layer reports is the number of listed IDs that matched
+  expect_true(is.numeric(pilot2$n_excluded))
+  expect_lte(pilot2$n_excluded, length(ids))
+
+  # no identifier survives into the dataset, so an excluded respondent cannot be
+  # found there by ID - only by their absence from the count
+  expect_false(any(pilot2$ID_COLUMNS %in% names(pilot2$pilot)))
+
+  # every listed ID matched something. The data layer stops when one does not,
+  # which is the whole point: a mistyped ID excludes nobody and looks identical
+  # to a working one.
+  expect_equal(pilot2$n_excluded, length(ids))
 })

@@ -41,7 +41,7 @@ RUN_STANDALONE <- sys.nframe() == 0 && !isTRUE(getOption("knitr.in.progress"))
 COMPLETE_CASES_ONLY <- TRUE   # listwise deletion over REQUIRED_COLS
 SCALE_MIN <- 1                # lowest response code on the Likert items
 SCALE_MAX <- 7                # highest
-PILOT2_EXPORT <- "Attitudeonderzoek 2026_September 1, 2026_04.15.csv"
+PILOT2_EXPORT <- "Attitudeonderzoek 2026_September 4, 2026_02.44.csv"
 # The INSTRUMENT that produced that export, snapshotted under qsf/. Pinned
 # beside the data rather than read from Attitudeonderzoek_2026.qsf in the repo
 # root, because that root file is whatever Qualtrics has today: it is
@@ -58,6 +58,12 @@ PILOT2_EXPORT <- "Attitudeonderzoek 2026_September 1, 2026_04.15.csv"
 # The file name is the instrument's own SurveyEntry$LastModified, so which
 # version this is can be checked rather than trusted.
 PILOT2_QSF <- "pilot2_2026-08-25.qsf"
+
+# Respondents to leave out, listed by Prolific ID, one per line. Paste new IDs
+# into that file rather than here: it is ignored by git, and a Prolific ID
+# identifies a participant in a repository that is public. An ID that matches
+# no response stops the build - see the exclusion step below for why.
+EXCLUDED_IDS_FILE <- "excluded_prolific_ids.txt"
 ## -----------------------------------------------------------------------------
 
 
@@ -83,6 +89,10 @@ raw <- as.data.frame(
                   show_col_types = FALSE))
 
 data_values <- raw[-(1:2), ]
+
+
+#data_values <- data_values[as.numeric(data_values[["Duration (in seconds)"]]) <= 270, , drop = FALSE]
+
 
 # Resolved once here and exported: the shared analysis files (descriptives_cube,
 # involvement) read the policy-slider anchors from QSF_PATH rather than naming a
@@ -216,6 +226,47 @@ message(sprintf("Sample: %d Prolific responses of %d in the export.",
                 sum(is_prolific), nrow(data_values)))
 data_values <- data_values[is_prolific, , drop = FALSE]
 
+
+# ---- Respondents excluded by hand --------------------------------------------
+# The IDs listed in EXCLUDED_IDS_FILE, one per line. Paste new ones there; the
+# file explains its own format and holds the reason beside each ID.
+#
+# IT HAS TO HAPPEN HERE, in the four lines between selecting the Prolific sample
+# and dropping the identifiers. After this point no participant identifier
+# exists anywhere in the pipeline, so there is nothing left to match an ID
+# against - `pilot` is keyed by ResponseId alone, by design.
+#
+# THE LIST IS NOT IN VERSION CONTROL and neither is this exclusion, in the sense
+# that the repository cannot tell you who was removed - only how many. That is
+# deliberate: a Prolific ID identifies a participant and this repository is
+# public. The count is reported here and in the report's cleaning section, so
+# the exclusion is visible even though the names are not.
+EXCLUDED_IDS_PATH <- here("Data", EXCLUDED_IDS_FILE)
+excluded_ids <- if (file.exists(EXCLUDED_IDS_PATH)) {
+  lines <- trimws(sub("#.*$", "", readLines(EXCLUDED_IDS_PATH, warn = FALSE)))
+  lines[nzchar(lines)]
+} else character(0)
+
+# A LISTED ID THAT MATCHES NOTHING IS AN ERROR, not a no-op. A mistyped ID looks
+# exactly like a working one - the build succeeds, the counts look plausible,
+# and the respondent is still in the analysis. Stopping is the only way that
+# difference is ever noticed.
+unmatched <- setdiff(excluded_ids, data_values$PROLIFIC_PID)
+if (length(unmatched))
+  stop(length(unmatched), " ID(s) in ", EXCLUDED_IDS_FILE,
+       " match no response in this export: ",
+       paste(substr(unmatched, 1, 8), collapse = ", "),
+       " (shown truncated). Check for typos, or for an ID from another wave.",
+       call. = FALSE)
+
+n_excluded <- sum(data_values$PROLIFIC_PID %in% excluded_ids)
+if (n_excluded > 0) {
+  message(sprintf("Excluded by ID: removed %d response%s listed in %s.",
+                  n_excluded, if (n_excluded == 1) "" else "s", EXCLUDED_IDS_FILE))
+  data_values <- data_values[!(data_values$PROLIFIC_PID %in% excluded_ids), ,
+                             drop = FALSE]
+}
+
 ID_COLUMNS  <- c("PROLIFIC_PID", "STUDY_ID", "SESSION_ID", "prolific_ID")
 data_values <- data_values |> dplyr::select(!dplyr::any_of(ID_COLUMNS))
 wording     <- wording[setdiff(names(wording), ID_COLUMNS)]
@@ -324,8 +375,22 @@ emotion_cols  <- grep("^Q28_[0-9]+$", names(values_clean), value = TRUE)
 emotion_scale <- qsf_scale("Q28", questions)
 
 syntactic <- function(x) gsub("^_|_$", "", gsub("[^a-z0-9]+", "_", tolower(x)))
-topics    <- unname(syntactic(qsf_items("Q28", questions)[emotion_cols]))
-emotions  <- syntactic(emotion_scale$label)
+# The survey's own topic text, then the short column stem it is stored under.
+# EMOTION_TOPIC_CODES spans both instruments, so an unmatched topic means the
+# survey grew one this file has never seen - which must fail here rather than
+# produce a column named NA_boos.
+topic_text <- unname(syntactic(qsf_items("Q28", questions)[emotion_cols]))
+topics     <- unname(EMOTION_TOPIC_CODES[topic_text])
+stopifnot(!anyNA(topics))
+emotions   <- syntactic(emotion_scale$label)
+
+# The raw multi-select columns are renamed off their Qualtrics tag at the same
+# time, so `Q28_5` is `emo_wod` everywhere downstream and the whole emotion
+# block - raw columns and binaries alike - shares one `emo_` prefix.
+names(values_clean)[match(emotion_cols, names(values_clean))] <- topics
+wording[topics] <- wording[emotion_cols]
+wording      <- wording[setdiff(names(wording), emotion_cols)]
+emotion_cols <- topics
 
 emotions_binary <- data.frame(ResponseId = values_clean$ResponseId)
 for (i in seq_along(emotion_cols)) {
@@ -344,14 +409,12 @@ stopifnot(identical(
 # The emotion constants in emotion_appendix.R describe pilot 1. Overriding them
 # here - after that file is sourced - is what lets the shared appendix code run
 # unchanged against a different instrument.
-#
-# NOTE this is not a rename. With "hoop" gone, positive affect rests on "blij"
-# alone, so affect scores are NOT comparable between the two pilots.
 EMOTION_TOPICS    <- topics
 EMOTION_TYPES     <- setdiff(emotions, EMOTION_NONE)
 POSITIVE_EMOTIONS <- intersect(c("hoop", "blij"), EMOTION_TYPES)
 NEGATIVE_EMOTIONS <- intersect(c("boos", "bang_bezorgd"), EMOTION_TYPES)
-DRUG_TOPICS       <- intersect(c("softdrugs", "harddrugs"), EMOTION_TOPICS)
+DRUG_TOPICS       <- intersect(EMOTION_TOPIC_CODES[c("softdrugs", "harddrugs")],
+                               EMOTION_TOPICS)
 stopifnot(length(POSITIVE_EMOTIONS) > 0, length(NEGATIVE_EMOTIONS) > 0,
           length(DRUG_TOPICS) == 2)
 
@@ -496,13 +559,15 @@ pilot <- dplyr::bind_cols(
 # ---- Derived groupings -------------------------------------------------------
 age_scale <- qsf_scale("leeftijd", questions)
 
+# Derived from the NUMERIC codes, so it is computed before the demographic
+# columns are relabelled below. `politics` survives the relabelling because it
+# is not a relabelling: it collapses seven parties into three positions and
+# leaves non-voters and "Anders" as NA, which is a different variable rather
+# than a second spelling of `stemgedrag`.
 pol <- rep(NA_integer_, nrow(pilot))
 pol[pilot$stemgedrag == 1]            <- 1L
 pol[pilot$stemgedrag == 2]            <- 2L
 pol[pilot$stemgedrag %in% c(3, 4, 5)] <- 3L
-gen <- rep(NA_integer_, nrow(pilot))
-gen[pilot$geslacht == 1] <- 1L
-gen[pilot$geslacht == 2] <- 2L
 
 pilot$substance_group   <- factor(substance_use_group(values_clean),
                                   levels = 1:4, labels = SUBSTANCE_GROUP_LABELS)
@@ -512,38 +577,30 @@ pilot$substance_group   <- factor(substance_use_group(values_clean),
 # R/descriptives_interactive.R for why that is the dimension these data have.
 pilot$substance_ladder  <- factor(substance_ladder_group(values_clean),
                                   levels = 1:4, labels = SUBSTANCE_LADDER_LABELS)
-pilot$substance_history <- factor(substance_history_group(values_clean),
-                                  levels = 1:4, labels = SUBSTANCE_HISTORY_LABELS)
-pilot$affect_score      <- affect_balance(emotions_binary)
-pilot$affect_group      <- factor(affect_group(emotions_binary, "fourB"),
-                                  levels = 1:4, labels = AFFECT_GROUP_LABELS$fourB)
 pilot$politics          <- factor(pol, levels = 1:3,
                                   labels = c("links", "midden", "rechts"))
-pilot$gender            <- factor(gen, levels = 1:2, labels = c("Man", "Vrouw"))
-pilot$age_band          <- factor(match(pilot$leeftijd, as.numeric(age_scale$code)),
-                                  levels = seq_along(age_scale$label),
-                                  labels = age_scale$label)
-# The survey's own six answer options, in survey order, exactly as with the age
-# bands above: the labels come from the .qsf rather than being written out here,
-# so a changed option in Qualtrics cannot leave a stale label behind. Not
-# collapsed into wider levels - the charts show the answers people gave.
-edu_scale <- question_scale("opleiding")
-pilot$opleiding_niveau  <- factor(match(pilot$opleiding, as.numeric(edu_scale$code)),
-                                  levels = seq_along(edu_scale$label),
-                                  labels = edu_scale$label)
 
-# Only the groupings whose inputs still exist. B5 ("emotie over beleid") was
-# built on the drugsbeleid topic crossed with "hoop"; v2 has neither, so it is
-# absent here rather than silently empty.
-EMOTION_GROUPING_LABELS <- c(
-  emo_angst_woede   = "angst versus woede",
-  emo_dubbele_maat  = "dubbele maat",
-  emo_betrokkenheid = "emotionele betrokkenheid"
-)
-emotion_grouping_cols <- emotion_groupings(emotions_binary)
-for (nm in names(EMOTION_GROUPING_LABELS)) {
-  pilot[[nm]] <- emotion_grouping_cols[[EMOTION_GROUPING_LABELS[[nm]]]]
-}
+# ---- The demographic questions carry their own answer options ----------------
+# One column per question, holding the answer rather than its code: `opleiding`
+# reads "hbo/wo-bachelor", not 4. There used to be two columns for each of these
+# - the numeric one and a labelled copy under a second name (`gender`,
+# `age_band`, `opleiding_niveau`) - which meant a standing question of which one
+# any given line meant, and three chances for them to disagree.
+#
+# The labels come from the .qsf rather than being written out here, so an option
+# reworded in Qualtrics cannot leave a stale label behind, and every option is
+# kept whether or not anyone chose it: these are the answers the survey offered.
+#
+# `gender` was also LOSSY, which is the other reason it is gone - it mapped only
+# codes 1 and 2 and left whoever answered "Anders" as NA. `geslacht` keeps them.
+# All five demographic questions, so the dataset is uniform: every one of them
+# reads as the answer somebody gave. `politics` is derived above, from
+# `stemgedrag`'s NUMBERS, which is why the order of these two blocks matters.
+pilot$leeftijd   <- label_from_scale(pilot$leeftijd,   age_scale)
+pilot$opleiding  <- label_from_scale(pilot$opleiding,  question_scale("opleiding"))
+pilot$geslacht   <- label_from_scale(pilot$geslacht,   question_scale("geslacht"))
+pilot$stad       <- label_from_scale(pilot$stad,       question_scale("stad"))
+pilot$stemgedrag <- label_from_scale(pilot$stemgedrag, question_scale("stemgedrag"))
 
 
 # ---- Guards ------------------------------------------------------------------
@@ -563,6 +620,12 @@ n_complete   <- sum(complete.cases(raw_items))
 
 
 # ---- Export ------------------------------------------------------------------
+# Every respondent answered every question in this dataset, so a complete-case
+# analysis may use all of it. The pooled layer (R/joined_data.R) is where this
+# is a real restriction; defining it here too means a section never has to ask
+# which pilot it is looking at.
+ANALYSIS_COLUMNS <- names(pilot)
+
 PILOT_RDS <- "pilot2_analysis.rds"  # the file the checks below verify
 saveRDS(pilot, here("Data", PILOT_RDS))
 readr::write_csv(pilot, here("Data", "pilot2_analysis.csv"))

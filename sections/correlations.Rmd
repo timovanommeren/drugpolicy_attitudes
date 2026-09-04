@@ -90,18 +90,63 @@ source(here("PCA.R"))
 # reads the raw items (it is looking for duplicated questions, and reversing an
 # item does not change which pair is redundant), while the PCA reads the
 # reverse-scored copies so that the sign of a loading means something.
+# Resolved before the block list so the columns and their labels are subset
+# together; emotion_item_labels() returns one label per column of
+# emotion_item_columns(), in the same order, so they are paired by name first.
+emotion_all     <- emotion_item_columns()
+emotion_label   <- setNames(emotion_item_labels(emotion_cols, wording), emotion_all)
+emotion_columns <- intersect(emotion_all, names(pilot))
+
 blocks <- setNames(
   list(
     select_items("beliefs",       names(pilot)),
     select_items("gedrag_beleid", names(pilot)),
     subst_cols,
     unname(POLICY_COLUMNS),
-    select_items("betrokkenheid", names(pilot))
+    select_items("betrokkenheid", names(pilot)),
+    # The emotion question, as topic x emotion binaries ordered topic-major.
+    # emotion_appendix.R builds it from EMOTION_TOPICS and EMOTION_TYPES, which
+    # each data layer sets to its own instrument's, so this is 5 x 4 items in
+    # the first pilot and 6 x 3 in the second without a branch here.
+    #
+    # In the POOLED dataset the product is ragged: pilot 1 offered `hoop` and
+    # pilot 2 did not, pilot 2 added two topics pilot 1 never asked, so
+    # `emo_wod_hoop` is a combination neither instrument put to anyone. Only the
+    # columns that exist are kept, and their labels are subset to match.
+    emotion_columns
   ),
-  BLOCK_NAMES
+  c(BLOCK_NAMES, "Emoties")
 )
 threshold <- 0.5          # flag pairs at or above this |r|
 method    <- "spearman"   # ordinal-appropriate; use "pearson" if you prefer
+
+# ---- Three things the emotion block needs and the other five do not ---------
+# It is the only block of BINARY items, and that changes what the screen means.
+#
+# 1. LABELS. `wording` is keyed by the EXPORT columns, which for this question
+#    are the topic columns Q28_*; the binaries are derived and have no entry, so
+#    every row label would come out NA. They are composed instead.
+# 2. THRESHOLD. cor() on 0/1 is the phi coefficient, which is capped by the two
+#    base rates - see the note printed with the matrix. At these base rates a
+#    large share of the pairs cannot reach 0.5 at all, so screening this block at
+#    0.5 would report "no redundancy" when it had only reported "unreachable".
+# 3. SEPARATORS. The block is crossed, so the lines between topics are what make
+#    a within-topic cluster distinguishable from a within-emotion one.
+#
+# All three are per-block lookups with a default, so the five existing blocks
+# are untouched.
+block_labels <- list(
+  Emoties = unname(emotion_label[emotion_columns]))
+block_threshold <- c(Emoties = 0.3)
+# Separators wherever the topic changes, counted from the columns actually
+# present rather than assuming every topic contributes the same number - which
+# it does not in the pooled dataset.
+block_breaks <- list(
+  Emoties = local({
+    topic <- sub("_(?:boos|bang_bezorgd|hoop|blij|geen_van_deze)$", "",
+                 emotion_columns)
+    head(cumsum(rle(topic)$lengths), -1)
+  }))
 
 for (block_name in names(blocks)) {
   cols <- blocks[[block_name]]
@@ -110,7 +155,11 @@ for (block_name in names(blocks)) {
   item_matrix <- as.matrix(pilot[cols])
   # items are numbered by their position in the block, which is survey order
   numbers   <- as.character(seq_along(cols))
-  full_text <- sub("^.*? - ", "", gsub("[\r\n]+", " ", wording[cols]))
+  full_text <- if (is.null(block_labels[[block_name]]))
+    sub("^.*? - ", "", gsub("[\r\n]+", " ", wording[cols])) else
+    block_labels[[block_name]]
+  block_r   <- if (is.na(block_threshold[block_name]))
+    threshold else unname(block_threshold[block_name])
   # The ROW axis carries the item wording itself, so a cell can be read without
   # looking anything up. The columns keep the bare numbers, since the wording
   # cannot be shown twice at a readable size.
@@ -127,32 +176,65 @@ for (block_name in names(blocks)) {
   long <- expand.grid(row = numbers, col = numbers, stringsAsFactors = FALSE)
   long$r <- as.vector(R)
   long <- long[match(long$row, numbers) >= match(long$col, numbers), ]
-  long$flag <- abs(long$r) >= threshold & long$row != long$col
+  # Undefined correlations arise when an item is constant or has no overlapping
+  # observations. Show them in the matrix, but never treat them as flagged pairs.
+  long$flag <- !is.na(long$r) & abs(long$r) >= block_r & long$row != long$col
   long$row_lab <- factor(row_labels[match(long$row, numbers)], levels = row_labels)
   long$col <- factor(long$col, levels = numbers)
 
-  n_flag <- sum(long$flag)
+  n_flag <- sum(long$flag, na.rm = TRUE)
   cat("\n\n###", block_name, paste0("(", length(cols), " items, ", n_flag,
-      " pair", if (n_flag != 1) "s", " with |r| >= ", threshold, ")"), "\n\n")
+      " pair", if (n_flag != 1) "s", " with |r| >= ", block_r, ")"), "\n\n")
 
-  print(
-    ggplot(long, aes(x = col, y = row_lab, fill = r)) +
+  # What a reader has to know before reading THIS matrix, computed from the data
+  # rather than asserted: how many of its pairs the usual 0.5 screen could not
+  # have flagged whatever the respondents answered.
+  if (block_name == "Emoties") {
+    rates <- colMeans(item_matrix, na.rm = TRUE)
+    ceiling <- outer(rates, rates, phi_max)
+    unreachable <- sum(ceiling[upper.tri(ceiling)] < threshold)
+    cat("These items are binary, so this is the **phi** coefficient",
+        "(on 0/1 columns Spearman, Pearson and phi are the same number).",
+        "Phi is bounded by how often the two items are ticked: here the rates",
+        "run from", sub("^0", "", sprintf("%.2f", min(rates))), "to",
+        sub("^0", "", sprintf("%.2f", max(rates))), "and", unreachable, "of the",
+        sum(upper.tri(ceiling)), "pairs could not reach |r| =", threshold,
+        "whatever the answers had been. This block is therefore screened at",
+        paste0(block_r, ","), "and a low cell may mean the two items are",
+        "ticked too differently often for phi to be large rather than that they",
+        "are unrelated.\n\n")
+  }
+
+  plot <- ggplot(long, aes(x = col, y = row_lab, fill = r)) +
       geom_tile(colour = "white") +
-      geom_tile(data = long[long$flag, ], colour = "black", fill = NA) +
-      geom_text(aes(label = ifelse(as.character(col) == row, "",
-                                   sub("^0", "", sprintf("%.2f", r)))),
-                size = if (length(cols) > 12) 2.1 else 2.8, colour = "grey15") +
+      geom_tile(data = long[which(long$flag), ], colour = "black", fill = NA) +
+      geom_text(aes(label = ifelse(
+        as.character(col) == row, "",
+        ifelse(is.na(r), "NA", sub("^0", "", sprintf("%.2f", r)))
+      )), size = if (length(cols) > 12) 2.1 else 2.8, colour = "grey15") +
       scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B",
-                           midpoint = 0, limits = c(-1, 1), name = "r") +
+                           midpoint = 0, limits = c(-1, 1), na.value = "grey75",
+                           name = "r") +
       scale_y_discrete(limits = rev(row_labels),
                        labels = scales::label_wrap(TEXT_CAP)) +
-      labs(x = NULL, y = NULL) +
+      labs(x = NULL, y = NULL,
+           caption = "Grey cells labelled NA are undefined correlations.") +
       theme_minimal(base_size = 9) +
       theme(axis.text.x = element_text(size = 8, colour = "grey15"),
             axis.text.y = element_text(size = 7.5, colour = "grey15", hjust = 1,
                                        lineheight = 0.9),
             panel.grid = element_blank())
-  )
+
+  # Group separators, for a block whose items are crossed rather than a flat
+  # list. The y axis is drawn reversed, so a break after item k sits at k + 0.5
+  # counting across but at n - k + 0.5 counting up.
+  breaks <- block_breaks[[block_name]]
+  if (!is.null(breaks))
+    plot <- plot +
+      geom_vline(xintercept = breaks + 0.5, colour = "grey40", linewidth = 0.35) +
+      geom_hline(yintercept = length(cols) - breaks + 0.5, colour = "grey40",
+                 linewidth = 0.35)
+  print(plot)
 }
 ```
 
@@ -165,6 +247,11 @@ once. Items are prefixed with their block (**B** beliefs, **G** gedrag,
 **S** middelengebruik, **P** beleidsvoorkeur, **I** betrokkenheid) and the
 numbers match the per-block matrices above, where the full wording is shown.
 
+The emotion items are deliberately **not** in this matrix. They are binary, so
+their cells would be phi coefficients sitting beside Spearman ones under a single
+flag threshold that does not mean the same thing in each — and, as the note above
+that block explains, a threshold most of those pairs cannot reach.
+
 ```{r analysis-correlations-all, echo=TRUE, message=FALSE, warning=FALSE, fig.height=9.5, fig.width=9.5}
 # ---- One matrix over every item in the survey -------------------------------
 # Same method and threshold as the per-block matrices. Only the strongest pairs
@@ -175,9 +262,18 @@ numbers match the per-block matrices above, where the full wording is shown.
 block_letter <- c("Beliefs" = "B", "Behaviour" = "G", "Substance use" = "S",
                   "Policy preference" = "P", "Involvement" = "I")
 
+# An EMPTY block is dropped from this matrix. The pooled dataset has no gedrag
+# items - pilot 1's four were replaced by three new ones, so none is common to
+# both pilots - and `paste0("G", integer(0))` is "G", not character(0), because
+# paste0 treats a zero-length argument as "". That stray label made the label
+# vector one longer than the matrix, and the failure surfaced as a dimnames
+# length error with nothing pointing at the empty block.
+block_letter <- block_letter[lengths(blocks[names(block_letter)]) > 0]
+
 all_cols   <- unlist(unname(blocks[names(block_letter)]))
 all_labels <- unlist(lapply(names(block_letter), function(b)
   paste0(block_letter[[b]], seq_along(blocks[[b]]))))
+stopifnot(length(all_cols) == length(all_labels))
 
 all_matrix <- as.matrix(pilot[all_cols])
 colnames(all_matrix) <- all_labels
@@ -186,7 +282,8 @@ R_all <- cor(all_matrix, use = "pairwise.complete.obs", method = method)
 long_all <- expand.grid(row = all_labels, col = all_labels, stringsAsFactors = FALSE)
 long_all$r <- as.vector(R_all)
 long_all <- long_all[match(long_all$row, all_labels) >= match(long_all$col, all_labels), ]
-long_all$flag <- abs(long_all$r) >= threshold & long_all$row != long_all$col
+long_all$flag <- !is.na(long_all$r) &
+  abs(long_all$r) >= threshold & long_all$row != long_all$col
 long_all$row <- factor(long_all$row, levels = all_labels)
 long_all$col <- factor(long_all$col, levels = all_labels)
 
@@ -195,16 +292,22 @@ block_ends <- head(cumsum(lengths(blocks[names(block_letter)])), -1)
 
 ggplot(long_all, aes(x = col, y = row, fill = r)) +
   geom_tile(colour = "white", size = 0.15) +
-  geom_tile(data = long_all[long_all$flag, ], colour = "black", fill = NA, size = 0.4) +
-  geom_text(data = long_all[long_all$flag, ],
-            aes(label = sub("^0", "", sprintf("%.2f", r))), size = 1.9, colour = "grey10") +
+  geom_tile(data = long_all[which(long_all$flag), ],
+            colour = "black", fill = NA, size = 0.4) +
+  geom_text(data = long_all[which(long_all$flag), ],
+            aes(label = sub("^0", "", sprintf("%.2f", r))),
+            size = 1.9, colour = "grey10") +
+  geom_text(data = long_all[which(is.na(long_all$r)), ],
+            label = "NA", size = 1.4, colour = "grey15") +
   geom_vline(xintercept = block_ends + 0.5, colour = "grey40", size = 0.35) +
   geom_hline(yintercept = block_ends + 0.5, colour = "grey40", size = 0.35) +
   scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B",
-                       midpoint = 0, limits = c(-1, 1), name = "r") +
+                       midpoint = 0, limits = c(-1, 1), na.value = "grey75",
+                       name = "r") +
   scale_y_discrete(limits = rev(all_labels)) +
   coord_fixed() +
-  labs(x = NULL, y = NULL) +
+  labs(x = NULL, y = NULL,
+       caption = "Grey cells labelled NA are undefined correlations.") +
   theme_minimal(base_size = 8) +
   theme(axis.text.x = element_text(size = 6, angle = 90, hjust = 1, vjust = 0.5,
                                    colour = "grey15"),
@@ -215,7 +318,7 @@ ggplot(long_all, aes(x = col, y = row, fill = r)) +
 ```{r analysis-correlations-all-flagged, echo=TRUE}
 # The cross-block pairs that clear the threshold, listed with their wording so
 # the matrix above does not have to be squinted at.
-cross <- long_all[long_all$flag, ]
+cross <- long_all[which(long_all$flag), ]
 # as.character() is essential here: `row` and `col` are factors by this point,
 # and sub() on a factor works on its integer codes, not its labels - which
 # silently emptied this table when it was written without the conversion.

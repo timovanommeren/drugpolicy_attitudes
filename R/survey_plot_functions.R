@@ -186,6 +186,57 @@ build_scale <- function(values_df, labels_df, columns, multi = FALSE) {
 }
 
 
+# scored_copies()
+# -----------------------------------------------------------------------------
+# The `_scored` names for a set of items - the reverse-scored copies the data
+# layer builds beside every Likert item.
+#
+# WHY THIS IS NOT JUST paste0(). `paste0(character(0), "_scored")` is "_scored",
+# a one-element vector naming a column that does not exist, because paste0
+# treats a zero-length argument as "". An empty item block is not hypothetical:
+# the pooled dataset has no behaviour items at all, since pilot 1's four were
+# replaced by three new ones. The same mistake was made in three places and each
+# time surfaced far from its cause - as "all(unlist(BLOCKS) %in% names(pilot))
+# is not TRUE", as a dimnames length error, and as a missing model column.
+# -----------------------------------------------------------------------------
+scored_copies <- function(items)
+  if (!length(items)) character(0) else paste0(items, "_scored")
+
+
+# -----------------------------------------------------------------------------
+# label_from_scale()
+# -----------------------------------------------------------------------------
+# One column of numeric answer codes, as an ordered factor carrying the answer
+# options themselves. This is what the demographic questions are stored as: the
+# survey asked "welke opleiding heb je afgerond", so the value of `opleiding`
+# should read "hbo/wo-bachelor" and not 4.
+#
+# The report used to keep BOTH - the numeric column and a labelled copy under a
+# second name (`age_band`, `opleiding_niveau`, `gender`) - which meant two
+# columns for one question and a standing question of which one a given line
+# meant. There is now one column per question, and it is this one.
+#
+# MATCHED ON THE CODE, not indexed by it. Qualtrics answer codes are not
+# guaranteed to run 1..k: an option deleted from the middle of a question leaves
+# its code behind, so `labels[code]` would silently shift every answer after the
+# gap by one. A code with no matching option becomes NA rather than a wrong
+# label.
+#
+# Arguments:
+#   codes : numeric (or character) answer codes, one per respondent
+#   scale : a code -> label data frame from build_scale() or qsf_scale()
+#   drop  : leave out options nobody chose. FALSE keeps the full answer scale,
+#           which is what a codebook and a bar chart want; TRUE is for a model
+#           matrix, where an empty level is an all-zero column.
+# -----------------------------------------------------------------------------
+label_from_scale <- function(codes, scale, drop = FALSE) {
+  out <- factor(match(as.character(codes), as.character(scale$code)),
+                levels = seq_along(scale$label), labels = scale$label,
+                ordered = TRUE)
+  if (drop) droplevels(out) else out
+}
+
+
 # -----------------------------------------------------------------------------
 # tabulate_question()
 # -----------------------------------------------------------------------------
@@ -341,42 +392,38 @@ count_values <- function(x, ordered_levels = NULL) {
 #   a ggplot object
 # -----------------------------------------------------------------------------
 plot_duration_bars <- function(durations_seconds,
-                               title = "Completion time per respondent",
-                               cap_minutes = NULL) {
+                               title = "Completion time per respondent") {
   minutes <- suppressWarnings(as.numeric(durations_seconds)) / 60
   minutes <- sort(minutes[!is.na(minutes)])
   n   <- length(minutes)
-
-  # data-driven cap so the readable bulk is not flattened by extreme outliers
-  if (is.null(cap_minutes)) {
-    cap_minutes <- max(20, ceiling(as.numeric(quantile(minutes, 0.85)) / 5) * 5)
-  }
-
+  
   df <- data.frame(
     respondent = seq_len(n),
-    shown      = pmin(minutes, cap_minutes),   # bar HEIGHT only (display clip)
-    over_cap   = minutes > cap_minutes
+    minutes    = minutes
   )
-  n_over <- sum(df$over_cap)
+  
+  # Median of all valid responses
+  med <- median(minutes)
 
-  # Median of the WITHIN-CAP responses only: the capped (slowest) respondents
-  # are EXCLUDED, so the median reflects the typical completion time among the
-  # bulk drawn to scale, not the long tab-left-open tail.
-  med <- median(minutes[minutes <= cap_minutes])
+  # THE AXIS STOPS AT 30 MINUTES; NOBODY IS DROPPED. One pilot-1 respondent left
+  # the survey open for 89 hours, and on a linear axis that single bar flattens
+  # the other 241 into invisible lines. coord_cartesian() clips the VIEW rather
+  # than the data, so the median, the n and every bar are still computed from
+  # all of it - the bars that run past the top are counted in the subtitle
+  # instead of silently deciding the scale for everyone else.
+  y_cap <- 30
+  over  <- sum(minutes > y_cap)
 
-  subtitle <- paste0("n = ", n, " respondents; median ", round(med, 1),
-                     " min (excluding capped)")
-  if (n_over > 0) {
-    subtitle <- paste0(subtitle, "; ", n_over, " took > ", cap_minutes,
-                       " min (clipped, shown in orange)")
-  }
+  subtitle <- paste0("n = ", n, " respondents; median ", round(med, 1), " min")
+  if (over > 0)
+    subtitle <- paste0(subtitle, "; ", over, " past the ", y_cap,
+                       "-minute axis (longest ", round(max(minutes)), " min)")
 
-  ggplot(df, aes(x = respondent, y = shown, fill = over_cap)) +
-    geom_col(width = 0.85) +
+  ggplot(df, aes(x = respondent, y = minutes)) +
+    # Use the default blue color from your original code directly
+    geom_col(width = 0.85, fill = "#3B6EA5") +
     geom_hline(yintercept = med, linetype = "dashed", colour = "grey40") +
-    scale_fill_manual(values = c(`FALSE` = "#3B6EA5", `TRUE` = "#D9822B"),
-                      guide = "none") +
-    coord_cartesian(ylim = c(0, cap_minutes)) +
+    coord_cartesian(ylim = c(0, y_cap)) +
     labs(
       title = title,
       subtitle = subtitle,

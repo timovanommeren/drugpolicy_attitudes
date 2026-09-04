@@ -66,18 +66,8 @@ test_that("middelengebruik puts each respondent where its definition says", {
   expect_equal(substance_use_group(cases), c(1L, 2L, 1L, 1L, 3L, 4L, 1L))
 })
 
-test_that("gebruiksgeschiedenis separates never from no-longer", {
-  expect_equal(substance_history_group(cases), c(1L, 1L, 1L, 2L, 3L, 4L, 1L))
-
-  # respondents 1 and 4 are together under middelengebruik and apart here:
-  # that difference is the whole reason the second grouping exists
-  expect_equal(substance_use_group(cases)[c(1, 4)], c(1L, 1L))
-  expect_equal(substance_history_group(cases)[c(1, 4)], c(1L, 2L))
-})
-
 test_that("painkillers move nobody in any grouping", {
   expect_equal(substance_use_group(cases)[7], 1L)
-  expect_equal(substance_history_group(cases)[7], 1L)
   expect_equal(substance_ladder_group(cases)[7], 1L)
 })
 

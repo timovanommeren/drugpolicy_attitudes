@@ -4,25 +4,59 @@
 # Shared constants and cross-cutting helpers for the emotion question (section
 # B of the Appendix, plus the emotion splits on the descriptive charts).
 #
-# Most of section B's tables are now written inline in the appendix-emo-*
-# chunks of pilot_descriptive_plots.Rmd (each was called from exactly one
-# chunk). What's kept here are the pieces reused across multiple call sites,
-# or reused by descriptives_interactive.R and the inlined descriptives-data
-# chunk (which is sourced/knitted before the appendix-emo-* chunks, so it can
-# only call functions defined here, not the other way round) --
-# affect_group()/emotion_topic_membership() are called from there, for the
-# "emotie" splits on the descriptive charts.
+# Most of section B's tables are written inline in the appendix-emo-* chunks of
+# pilot_descriptive_plots.Rmd (each was called from exactly one chunk). What's
+# kept here are the pieces reused across several call sites, or reused by
+# descriptives_interactive.R and the inlined descriptives-data chunk (which is
+# sourced/knitted before the appendix-emo-* chunks, so it can only call
+# functions defined here, not the other way round).
 #
-# The emotion question asks, for each of five topics, which of four emotions
-# the respondent feels (multi-select, with an explicit "geen van deze"). The
-# report turns that into 20 emotion x topic binaries plus 5 "geen van deze"
-# binaries in the cleaning step; everything here works from those.
+# The emotion question asks, for each of several topics, which emotions the
+# respondent feels (multi-select, with an explicit "geen van deze"). The report
+# turns that into one topic x emotion binary per combination plus one "geen van
+# deze" binary per topic; everything here works from those. The two instruments
+# differ: pilot 1 asked 5 topics x 4 emotions, pilot 2 asked 6 x 3 ("hoop" was
+# dropped and `drugsbeleid` was split in two), so nothing here hard-codes a
+# count.
 #
 # DEPENDENCIES: survey_plot_functions.R must be sourced first.
 # =============================================================================
 
 
-EMOTION_TOPICS <- c("alcohol", "tabak", "softdrugs", "harddrugs", "drugsbeleid")
+# -----------------------------------------------------------------------------
+# Topic names: the SHORT CODE is the column stem, the label is for display
+# -----------------------------------------------------------------------------
+# The emotion question's topics become column names, and the survey's own names
+# for them are too long and too varied to use directly - two of pilot 2's are
+# whole phrases ("war on drugs", "legalisering van drugs"). Every emotion column
+# therefore carries a short stem: `emo_alc`, `emo_soft`, and so on, both for the
+# raw multi-select column and for the binaries derived from it
+# (`emo_alc_boos`). One prefix makes the whole block selectable at a glance in a
+# dataset that a supervisor has to read.
+#
+# Keyed by the SYNTACTIC form of the survey's own topic text, so each data layer
+# looks its topics up here rather than hard-coding the codes. The table spans
+# both instruments: pilot 1 asked about `drugsbeleid`, which pilot 2 split into
+# `war on drugs` and `legalisering van drugs`.
+EMOTION_TOPIC_CODES <- c(
+  alcohol                = "emo_alc",
+  tabak                  = "emo_tab",
+  softdrugs              = "emo_soft",
+  harddrugs              = "emo_hard",
+  drugsbeleid            = "emo_beleid",   # pilot 1 only
+  war_on_drugs           = "emo_wod",      # pilot 2 only
+  legalisering_van_drugs = "emo_leg"       # pilot 2 only
+)
+
+# The other direction: stem -> readable text, for chart and table labels.
+EMOTION_TOPIC_LABELS <- stats::setNames(
+  gsub("_", " ", names(EMOTION_TOPIC_CODES)), unname(EMOTION_TOPIC_CODES))
+
+# EMOTION_TOPICS holds the column STEMS, not the display names, so that
+# paste0(topic, "_", emotion) is a real column name everywhere it appears.
+# Each data layer overrides this with the topics its own instrument asked.
+EMOTION_TOPICS <- unname(EMOTION_TOPIC_CODES[
+  c("alcohol", "tabak", "softdrugs", "harddrugs", "drugsbeleid")])
 EMOTION_TYPES  <- c("boos", "bang_bezorgd", "hoop", "blij")
 EMOTION_NONE   <- "geen_van_deze"
 
@@ -33,10 +67,10 @@ EMOTION_NONE   <- "geen_van_deze"
 POSITIVE_EMOTIONS <- c("hoop", "blij")
 NEGATIVE_EMOTIONS <- c("boos", "bang_bezorgd")
 
-# The topics the affect index is built on - the two illegal-drug topics. B2
-# shows why: emotions about alcohol, tabak and drugsbeleid carry no signal about
-# drug-policy attitudes, and including them only adds noise.
-DRUG_TOPICS <- c("softdrugs", "harddrugs")
+# The two illegal-drug topics. B2 showed why they are the ones worth singling
+# out: emotions about alcohol, tabak and drugsbeleid carry no signal about
+# drug-policy attitudes.
+DRUG_TOPICS <- unname(EMOTION_TOPIC_CODES[c("softdrugs", "harddrugs")])
 
 EMOTION_LABELS <- c(boos = "boos", bang_bezorgd = "bang / bezorgd",
                     hoop = "hoop", blij = "blij",
@@ -66,174 +100,80 @@ emotion_count <- function(emotions_binary, topics, emotions)
 
 
 # -----------------------------------------------------------------------------
-# affect_balance()
+# The emotion items as an item BLOCK, for the correlation screen
 # -----------------------------------------------------------------------------
-# The affect index defined in B2:
+# Every topic x emotion binary, ordered topic-major so the emotions belonging to
+# one topic sit next to each other. That ordering is the whole point in a matrix:
+# the block is crossed, and adjacency is what lets a within-topic cluster be told
+# apart from a within-emotion one by eye.
 #
-#   score = (positive emotions) - (negative emotions), counted over `topics`
+# "geen van deze" is NOT an item here. It is 1 exactly when its topic's other
+# boxes are all 0, so its correlations with them are arithmetic rather than
+# findings - the same exclusion R/linear_models.R makes, and for the same reason.
 #
-# Each topic contributes between -2 and +2 (two positive and two negative
-# emotions are available), so over the two drug topics the score runs from -4 to
-# +4. It is a simple count difference rather than a weighted score: the twenty
-# binaries have no latent structure that would justify weights (KMO = .48, alpha
-# = .44, strongest inter-item correlation .38), so any weighting would be fitted
-# to noise.
-# -----------------------------------------------------------------------------
-affect_balance <- function(emotions_binary, topics = DRUG_TOPICS)
-  emotion_count(emotions_binary, topics, POSITIVE_EMOTIONS) -
-  emotion_count(emotions_binary, topics, NEGATIVE_EMOTIONS)
+# Built from EMOTION_TOPICS and EMOTION_TYPES rather than by pattern-matching
+# column names: both data layers set those two constants to their own
+# instrument's, so this is correct for either pilot without a branch. Pilot 1
+# has 5 topics x 4 emotions, pilot 2 has 6 x 3.
+emotion_item_columns <- function(topics   = EMOTION_TOPICS,
+                                 emotions = EMOTION_TYPES)
+  as.vector(t(outer(topics, emotions, paste, sep = "_")))
 
-
-# -----------------------------------------------------------------------------
-# affect_group()
-# -----------------------------------------------------------------------------
-# The four candidate groupings as functions of the score, so each is defined in
-# one place. `cut` selects which one. Used by the descriptives-data chunk's
-# inlined build (the "emotie" splits on the descriptive charts) and by the
-# appendix-emo-setup chunk (the drugsaffect grouping in B7).
+# Readable labels for those columns: "alcohol - boos".
 #
-#   "two"    1 niet-positief   score <= 0
-#            2 positief        score > 0
-#   "three"  1 negatief        score < 0
-#            2 neutraal        score = 0
-#            3 positief        score > 0
-#   "fourA"  as "three", but the positives are split at score = 1 vs >= 2
-#   "fourB"  1 negatief        score < 0
-#            2 onverschillig   score = 0 and no emotion ticked on either topic
-#            3 gemengd         score = 0 but positive AND negative both ticked
-#            4 positief        score > 0
-# -----------------------------------------------------------------------------
-affect_group <- function(emotions_binary, cut = c("fourB", "three", "fourA", "two")) {
-  cut <- match.arg(cut)
-  score <- affect_balance(emotions_binary)
-  n_pos <- emotion_count(emotions_binary, DRUG_TOPICS, POSITIVE_EMOTIONS)
-  switch(cut,
-    two   = ifelse(score <= 0, 1L, 2L),
-    three = ifelse(score < 0, 1L, ifelse(score == 0, 2L, 3L)),
-    fourA = ifelse(score < 0, 1L, ifelse(score == 0, 2L,
-            ifelse(score == 1, 3L, 4L))),
-    fourB = ifelse(score < 0, 1L,
-            ifelse(score == 0 & n_pos == 0, 2L,
-            ifelse(score == 0, 3L, 4L))))
+# WHY THE TOPIC HALF IS NOT TAKEN FROM `wording`. The binaries are derived
+# columns and `wording` has no entry for them - it is keyed by the EXPORT
+# columns, which for this question are the six topic columns Q28_1..Q28_6. The
+# topic text is read from those and the emotion half from EMOTION_LABELS, which
+# already carries the readable forms ("bang / bezorgd" for bang_bezorgd).
+#
+# The two pilots' exports disagree about what `wording` holds here: pilot 1
+# keeps the full question stem followed by " - <topic>", pilot 2 the bare topic.
+# Stripping up to the first " - " is the same idiom the correlation screen
+# already uses on item wording, and it leaves a bare topic untouched.
+emotion_item_labels <- function(emotion_cols, wording,
+                                topics   = EMOTION_TOPICS,
+                                emotions = EMOTION_TYPES,
+                                sep      = " - ") {
+  # EMOTION_TOPICS is built from these columns in survey order by both data
+  # layers, so position i of one is position i of the other. Asserted rather
+  # than assumed: if it ever stops holding, every label is silently wrong.
+  stopifnot(length(emotion_cols) == length(topics))
+  topic_text <- sub("^.*? - ", "", gsub("[\r\n]+", " ", unname(wording[emotion_cols])))
+  as.vector(t(outer(topic_text, unname(EMOTION_LABELS[emotions]),
+                    paste, sep = sep)))
 }
 
-AFFECT_GROUP_LABELS <- list(
-  two   = c("niet-positief", "positief"),
-  three = c("negatief", "neutraal", "positief"),
-  fourA = c("negatief", "neutraal", "licht positief", "positief"),
-  fourB = c("negatief", "onverschillig", "gemengd", "positief"))
-
-
 # -----------------------------------------------------------------------------
-# emotion_topic_membership()
+# phi_max(): how large a correlation between two binary items could possibly be
 # -----------------------------------------------------------------------------
-# The RAW answers to one topic: a respondents x 5 logical matrix, one column per
-# answer option, TRUE where that option was ticked. Used by the
-# descriptives-data chunk's inlined build for the "emotie" descriptive-chart
-# splits.
+# cor() on 0/1 columns is the phi coefficient, and phi is bounded by the two base
+# rates: two items reach 1.0 only if they are ticked equally often. With base
+# rates p <= q,
 #
-# Unlike the exclusive six-state split (see the appendix-emo-states chunk) the
-# columns OVERLAP - a respondent who ticked both "boos" and "bang" is TRUE in
-# both, and someone who ticked a positive and a negative emotion appears under
-# each rather than being moved to a separate ambivalent group. This is what the
-# descriptive charts split on: it shows the answers as given, with no tie-break
-# rule to reconstruct, and ambivalence is visible as a respondent appearing in
-# two bars rather than as a category of its own.
+#     max phi = sqrt( p(1-q) / (q(1-p)) )
 #
-# The consequence is that the groups no longer sum to the sample, which is why
-# any split built from this matrix is shown in COUNTS rather than percentages.
-# -----------------------------------------------------------------------------
-emotion_topic_membership <- function(emotions_binary, topic) {
-  options <- c(EMOTION_TYPES, EMOTION_NONE)
-  m <- vapply(options, function(e)
-    emotion_col(emotions_binary, topic, e) == 1, logical(nrow(emotions_binary)))
-  colnames(m) <- unname(EMOTION_LABELS[options])
-  m
+# This matters for reading the emotion matrix rather than for computing it. The
+# emotion base rates span .04 to .46, so a large share of the pairs cannot come
+# anywhere near the |r| >= 0.5 the other blocks are screened at - a low cell
+# there can mean "unrelated" or it can mean "these are ticked too differently
+# often for phi to be large", and the two are not the same finding.
+phi_max <- function(p, q) {
+  lo <- pmin(p, q); hi <- pmax(p, q)
+  sqrt((lo * (1 - hi)) / (hi * (1 - lo)))
 }
 
-
-# =============================================================================
-# The four additional groupings (B3 - B6)
-# =============================================================================
-# Each is a rule over the binaries, stated once here so the appendix text and
-# every table draw on the same definition (5 call sites across the appendix
-# chunks, plus B7's overlap table). All four are returned as factors with
-# their levels in a deliberate order, so that group means read left to right.
 # -----------------------------------------------------------------------------
-emotion_groupings <- function(emotions_binary) {
-  has <- function(topics, emotions)
-    emotion_count(emotions_binary, topics, emotions) > 0
-
-  list(
-    # B3 - which negative emotion, over ALL five topics. Restricting this to the
-    # drug topics leaves only 4 anger-only respondents; over all five topics the
-    # contrast is estimable, and B3 shows anger is mostly not about drugs anyway.
-    `angst versus woede` = factor(
-      ifelse(!has(EMOTION_TOPICS, "boos") & !has(EMOTION_TOPICS, "bang_bezorgd"), "geen van beide",
-      ifelse(!has(EMOTION_TOPICS, "boos"), "alleen bang",
-      ifelse(!has(EMOTION_TOPICS, "bang_bezorgd"), "alleen boos", "bang en boos"))),
-      levels = c("geen van beide", "alleen bang", "alleen boos", "bang en boos")),
-
-    # B4 - positive about a legal substance while negative about hard drugs,
-    # against the two consistent positions.
-    `dubbele maat` = factor(
-      ifelse(has("alcohol", POSITIVE_EMOTIONS) & has("harddrugs", NEGATIVE_EMOTIONS), "dubbele maat",
-      ifelse(has("alcohol", POSITIVE_EMOTIONS) & has("harddrugs", POSITIVE_EMOTIONS), "consistent positief",
-      ifelse(has("alcohol", NEGATIVE_EMOTIONS) & has("harddrugs", NEGATIVE_EMOTIONS), "consistent negatief",
-             "overig"))),
-      levels = c("consistent negatief", "dubbele maat", "overig", "consistent positief")),
-
-    # B5 - emotion aimed at the policy rather than at a substance.
-    `emotie over beleid` = factor(
-      ifelse(emotion_col(emotions_binary, "drugsbeleid", "boos") == 1 &
-             emotion_col(emotions_binary, "drugsbeleid", "hoop") == 1, "boos en hoopvol",
-      ifelse(emotion_col(emotions_binary, "drugsbeleid", "boos") == 1, "alleen boos",
-      ifelse(emotion_col(emotions_binary, "drugsbeleid", "hoop") == 1, "alleen hoopvol",
-             "geen van beide"))),
-      levels = c("geen van beide", "alleen hoopvol", "alleen boos", "boos en hoopvol")),
-
-    # B6 - on how many of the five topics "geen van deze" was chosen. A
-    # response-STYLE candidate rather than a substantive grouping, which is why
-    # B6 tests it as one. The group names carry the count so the middle group is
-    # not left to be guessed at.
-    `emotionele betrokkenheid` = {
-      n_none <- rowSums(sapply(EMOTION_TOPICS, function(t)
-        emotion_col(emotions_binary, t, EMOTION_NONE)))
-      factor(ifelse(n_none >= 3, "3-5 keer geen emotie",
-             ifelse(n_none == 0, "0 keer geen emotie", "1-2 keer geen emotie")),
-             levels = c("3-5 keer geen emotie", "1-2 keer geen emotie",
-                        "0 keer geen emotie"))}
-  )
-}
-
-
+# What used to live below this line
 # -----------------------------------------------------------------------------
-# emotion_group_items_table()
-# -----------------------------------------------------------------------------
-# For one grouping, the items it separates most strongly, with the group means.
-# This is what shows that each grouping lights up a different PART of the survey
-# rather than being a weaker version of the same thing. 3 call sites (B3, B4,
-# B5), so kept as a shared helper rather than duplicated three times.
+# The affect index (affect_balance / affect_group / AFFECT_GROUP_LABELS) and the
+# four derived emotion groupings (emotion_groupings, emotion_topic_membership,
+# emotion_group_items_table) were removed along with the appendix sections that
+# were their only readers - B2 for the affect score, B3-B5 for the groupings and
+# B7 for the overlap table between them.
 #
-# `items` is a respondents x items numeric matrix (attitude items scored so that
-# higher = more pro-liberalisation, plus the policy sliders); `labels` maps
-# column names to readable text.
-# -----------------------------------------------------------------------------
-emotion_group_items_table <- function(group, items, labels, top_n = 4) {
-  epsilon_squared <- function(y) {
-    ok <- !is.na(y) & !is.na(group); y <- y[ok]; g <- droplevels(factor(group[ok]))
-    k <- nlevels(g)
-    if (k < 2) return(NA_real_)
-    H <- suppressWarnings(stats::kruskal.test(y, g)$statistic)
-    max(0, (H - k + 1) / (length(y) - k))
-  }
-  e <- apply(items, 2, epsilon_squared)
-  pick <- order(-e)[seq_len(top_n)]
-  out <- data.frame(
-    Item = vapply(colnames(items)[pick], function(v)
-      if (!is.na(labels[v])) substr(labels[v], 1, 70) else v, character(1)),
-    `eps2` = round(e[pick], 3), check.names = FALSE, row.names = NULL)
-  means <- t(vapply(pick, function(k)
-    round(tapply(items[, k], group, mean, na.rm = TRUE), 1), numeric(nlevels(group))))
-  cbind(out, as.data.frame(means, check.names = FALSE))
-}
+# They were summaries built on top of the binaries rather than measurements: the
+# affect score in particular counted positive minus negative emotions over the
+# two drug topics, which the second instrument made incomparable to the first by
+# dropping the "hoop" option. The binaries themselves are untouched and are what
+# any of this can be rebuilt from.

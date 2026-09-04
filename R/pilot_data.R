@@ -217,8 +217,22 @@ emotion_cols  <- grep("^Q28_[0-9]+$", names(values_clean), value = TRUE)
 emotion_scale <- build_scale(data_values, data_labels, emotion_cols, multi = TRUE)
 emotion_scale <- emotion_scale[!grepl("^\\(code", emotion_scale$label), ]
 
-topics   <- sub(".* - ", "", wording[emotion_cols])               # alcohol, tabak, ...
+# The survey's own topic text, then the short column stem it is stored under.
+# EMOTION_TOPIC_CODES spans both instruments, so an unmatched topic means the
+# survey grew one that table has never seen - which must fail here rather than
+# produce a column named NA_boos.
+topic_text <- gsub("[^a-z0-9]+", "_", tolower(sub(".* - ", "", wording[emotion_cols])))
+topics     <- unname(EMOTION_TOPIC_CODES[topic_text])
+stopifnot(!anyNA(topics))
 emotions <- gsub("[^a-z0-9]+", "_", tolower(emotion_scale$label)) # bang_bezorgd, ...
+
+# The raw multi-select columns are renamed off their Qualtrics tag at the same
+# time, so `Q28_1` is `emo_alc` everywhere downstream and the whole emotion
+# block - raw columns and binaries alike - shares one `emo_` prefix.
+names(values_clean)[match(emotion_cols, names(values_clean))] <- topics
+wording[topics] <- wording[emotion_cols]
+wording      <- wording[setdiff(names(wording), emotion_cols)]
+emotion_cols <- topics
 
 emotions_binary <- data.frame(ResponseId = values_clean$ResponseId)
 for (i in seq_along(emotion_cols)) {
@@ -331,40 +345,38 @@ pilot <- dplyr::bind_cols(
 # code needing the underlying 1..k index uses as.integer().
 age_scale <- build_scale(data_values, data_labels, "leeftijd")
 
+# Derived from the NUMERIC codes, so it is computed before the demographic
+# columns are relabelled below. `politics` survives that relabelling because it
+# is not a relabelling: it collapses seven parties into three positions and
+# leaves non-voters and "Anders" as NA, which is a different variable rather
+# than a second spelling of `stemgedrag`.
 pol <- rep(NA_integer_, nrow(pilot))            # non-voters / "Anders" stay NA
 pol[pilot$stemgedrag == 1]            <- 1L     # PRO / GroenLinks-PvdA of linkser
 pol[pilot$stemgedrag == 2]            <- 2L     # D66
 pol[pilot$stemgedrag %in% c(3, 4, 5)] <- 3L     # CDA/CU/SGP + VVD + JA21/PVV/FvD
-gen <- rep(NA_integer_, nrow(pilot))            # "Anders" (n = 1) too small to plot
-gen[pilot$geslacht == 1] <- 1L
-gen[pilot$geslacht == 2] <- 2L
 
 pilot$substance_group   <- factor(substance_use_group(values_clean),
                                   levels = 1:4, labels = SUBSTANCE_GROUP_LABELS)
-pilot$substance_history <- factor(substance_history_group(values_clean),
-                                  levels = 1:4, labels = SUBSTANCE_HISTORY_LABELS)
-pilot$affect_score      <- affect_balance(emotions_binary)
-pilot$affect_group      <- factor(affect_group(emotions_binary, "fourB"),
-                                  levels = 1:4, labels = AFFECT_GROUP_LABELS$fourB)
 pilot$politics          <- factor(pol, levels = 1:3,
                                   labels = c("links", "midden", "rechts"))
-pilot$gender            <- factor(gen, levels = 1:2, labels = c("Man", "Vrouw"))
-pilot$age_band          <- factor(match(pilot$leeftijd, as.numeric(age_scale$code)),
-                                  levels = seq_along(age_scale$label),
-                                  labels = age_scale$label)
 
-# The four additional emotion groupings (Appendix B3-B6). Their display names
-# contain spaces, so the columns get syntactic names and the labels live here.
-EMOTION_GROUPING_LABELS <- c(
-  emo_angst_woede   = "angst versus woede",
-  emo_dubbele_maat  = "dubbele maat",
-  emo_beleid        = "emotie over beleid",
-  emo_betrokkenheid = "emotionele betrokkenheid"
-)
-emotion_grouping_cols <- emotion_groupings(emotions_binary)
-for (nm in names(EMOTION_GROUPING_LABELS)) {
-  pilot[[nm]] <- emotion_grouping_cols[[EMOTION_GROUPING_LABELS[[nm]]]]
-}
+# ---- The demographic questions carry their own answer options ----------------
+# One column per question, holding the answer rather than its code. There used
+# to be two columns for each of these - the numeric one and a labelled copy
+# under a second name (`gender`, `age_band`) - which meant a standing question
+# of which one any given line meant, and two chances for them to disagree.
+#
+# `gender` was also LOSSY, which is the other reason it is gone: it mapped only
+# codes 1 and 2 and left whoever answered "Anders" as NA. `geslacht` keeps them.
+#
+# All four demographic questions this instrument asked, so the dataset is
+# uniform: every one of them reads as the answer somebody gave. `politics` is
+# derived above, from `stemgedrag`'s NUMBERS, which is why the order matters.
+demographic_scale <- function(v) build_scale(data_values, data_labels, v)
+pilot$leeftijd   <- label_from_scale(pilot$leeftijd, age_scale)
+pilot$geslacht   <- label_from_scale(pilot$geslacht,   demographic_scale("geslacht"))
+pilot$stad       <- label_from_scale(pilot$stad,       demographic_scale("stad"))
+pilot$stemgedrag <- label_from_scale(pilot$stemgedrag, demographic_scale("stemgedrag"))
 
 
 # ---- Guards against two silent failure modes ---------------------------------
@@ -395,6 +407,12 @@ n_complete   <- sum(complete.cases(raw_items))
 # Written whenever the dataset is built, so a separate analysis can load it in
 # one line instead of re-running anything. The .rds preserves types and factor
 # levels exactly; the .csv is for inspection.
+# Every respondent answered every question in this dataset, so a complete-case
+# analysis may use all of it. The pooled layer (R/joined_data.R) is where this
+# is a real restriction; defining it here too means a section never has to ask
+# which pilot it is looking at.
+ANALYSIS_COLUMNS <- names(pilot)
+
 PILOT_RDS <- "pilot_analysis.rds"   # the file the checks below verify
 saveRDS(pilot, here("Data", PILOT_RDS))
 readr::write_csv(pilot, here("Data", "pilot_analysis.csv"))

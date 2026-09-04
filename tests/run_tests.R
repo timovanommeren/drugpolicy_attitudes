@@ -35,6 +35,13 @@ source(here("R", "trend_analysis.R"))
 # guard is FALSE here, because sys.nframe() is not 0 inside source().
 source(here("PCA.R"))
 source(here("R", "time_analysis.R"))
+# Same guard: sourcing this one only defines. Its functions take the columns and
+# the answer scales as arguments, so test-linear_models.R can hand them pilot
+# 2's - which is the only pilot the section it feeds is built for.
+source(here("R", "linear_models.R"))
+# The crosswalk and the joined dataset. Only definitions - the export script is
+# what actually builds and writes the files.
+source(here("R", "codebook.R"))
 
 # The .qsf readers. Pilot 2's data layer sources them, but the snapshot above
 # only captures the OBJECTS - the functions in it still close over the global

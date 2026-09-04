@@ -79,11 +79,20 @@ are kept, so all analyses run on people who completed the survey.
 # Counted from the VALUES file, the up-to-date source of truth. `status_scale`
 # turns the numeric Status codes into readable names and comes from the data
 # layer, which is the only thing that knows where this survey's labels live.
-
-data_values |>
-  dplyr::mutate(`Response type` = status_scale$label[match(Status, status_scale$code)]) |>
-  dplyr::count(`Response type`, name = "Rows") |>
-  dplyr::arrange(dplyr::desc(Rows))
+#
+# A POOLED dataset has no raw export behind it - it is two already-cleaned
+# samples stacked - so `data_values` is absent there and the table is skipped
+# rather than faked. Each pilot's own report still shows its own filtering.
+if (!exists("data_values")) {
+  cat("Not shown here: this report pools two samples that were each filtered",
+      "in their own report, so there is no single raw export to count.
+")
+} else {
+  data_values |>
+    dplyr::mutate(`Response type` = status_scale$label[match(Status, status_scale$code)]) |>
+    dplyr::count(`Response type`, name = "Rows") |>
+    dplyr::arrange(dplyr::desc(Rows))
+}
 ```
 
 ```{r cleaning-cost, echo=TRUE}
@@ -187,6 +196,20 @@ the export, and worth keeping in mind when reading everything below:
   respondent).
 ::::
 
+```{r excluded-by-id, echo=FALSE, results='asis'}
+# Respondents removed by hand, by Prolific ID. Reported as a COUNT and nothing
+# more: the list of IDs is deliberately outside version control, because a
+# Prolific ID identifies a participant and this repository is public. The
+# exclusion is still visible - which is the point of printing it here rather
+# than leaving it to whoever reads the data layer.
+if (exists("n_excluded") && n_excluded > 0)
+  cat("**", n_excluded, " respondent", if (n_excluded != 1) "s", " ",
+      if (n_excluded == 1) "was" else "were",
+      " excluded by hand** before any of the counts below, by Prolific ID. ",
+      "The IDs are kept out of the repository; the reason for each is recorded ",
+      "beside it in `Data/", EXCLUDED_IDS_FILE, "`.\n\n", sep = "")
+```
+
 Of the `r n_genuine` genuine responses, **`r n_pilot` completed every question**
 and form the analysis sample used throughout this report; `r n_genuine - n_pilot`
 were removed by listwise deletion. Because the sample is now complete, every
@@ -234,8 +257,18 @@ cannot get a label from the export, so only chosen options appear here.)
 # added `opleiding`, highest completed education. A list repeated here would
 # have to be kept in step by hand.
 for (col in demo_cols) {
-  scale   <- question_scale(col)   # per-question scale
-  ct      <- tabulate_question(pilot, col, scale)
+  column <- pilot[[col]]
+  # A DEMOGRAPHIC COLUMN NOW HOLDS ITS ANSWER, NOT ITS CODE. `leeftijd` reads
+  # "25-34 jaar" rather than 2, so decoding it against question_scale()'s codes
+  # matches nothing and every respondent lands in NA - which is exactly what
+  # these charts did after the relabelling, in all three reports, showing eight
+  # empty bars and n_valid respondents missing.
+  #
+  # The levels ARE the answer options, in survey order, so they are counted
+  # directly. Passing them as `ordered_levels` keeps options nobody chose
+  # visible, which is the whole point of showing the scale rather than the data.
+  ct <- if (is.factor(column)) count_values(column, levels(column))
+        else tabulate_question(pilot, col, question_scale(col))
   print(plot_bar_horizontal(ct, wording[[col]],
                             n_valid = attr(ct, "n_valid")))
 }
@@ -398,6 +431,11 @@ demo_splits <- build_demographics(pilot)
 labels <- demo_splits          # built in desc-splits above
 
 families <- list(
+  # Offered only by the pooled dataset, which is the only one that holds more
+  # than one wave. It comes first because it is the split to look at before any
+  # of the others: pooling two samples is only defensible if they answer alike.
+  list(css = "fam-all",   heading = "steekproef",
+       keys = intersect("pilot", names(labels))),
   list(css = "fam-subst", heading = "middelen",
        keys = intersect(c("substance", "history"), names(labels))),
   list(css = "fam-demo",  heading = "overig",
@@ -408,9 +446,11 @@ families <- list(
 )
 
 button_label <- function(key) {
-  # the emotion splits label themselves "Emotie: harddrugs"; the family heading
-  # already says that, so only the topic is needed on the button
-  if (grepl("^emo_", key)) gsub("_", " ", sub("^emo_", "", key))
+  # The emotion splits label themselves "Emotie: harddrugs"; the family heading
+  # already says that, so only the topic is needed on the button. The key is the
+  # COLUMN STEM (`emo_alc`), so it goes through EMOTION_TOPIC_LABELS - stripping
+  # the prefix off the stem gives "alc", which is not a word.
+  if (key %in% names(EMOTION_TOPIC_LABELS)) unname(EMOTION_TOPIC_LABELS[key])
   else tolower(labels[[key]]$label)
 }
 
@@ -484,9 +524,17 @@ knitr::kable(block_descriptives(pilot, select_items("beliefs", names(pilot)),
 ```{r freq-gedrag}
 # Frequency table for this block: a row per item, a column per response
 # option. Read exact counts here; use the charts below for shape.
-knitr::kable(block_frequencies(values_clean, select_items("gedrag_beleid", names(values_clean)), question_scale(select_items("gedrag_beleid", names(values_clean))),
-                              wording = wording),
-             caption = "Antwoordverdeling per gedragsitem")
+# The pooled dataset has no gedrag block at all: pilot 1's four behaviour items
+# were replaced by three new ones, so none of them is common to both pilots.
+gedrag_items <- select_items("gedrag_beleid", names(pilot))
+if (!length(gedrag_items)) {
+  cat("No gedrag items: none of them is asked in both pilots.
+")
+} else {
+  knitr::kable(block_frequencies(pilot, gedrag_items,
+                                 question_scale(gedrag_items), wording = wording),
+               caption = "Antwoordverdeling per gedragsitem")
+}
 ```
 
 
@@ -516,7 +564,7 @@ knitr::kable(block_frequencies(pilot, subst_cols, substance_scale,
 ```{r freq-emoties}
 # Frequency table for this block: a row per item, a column per response
 # option. Read exact counts here; use the charts below for shape.
-knitr::kable(block_frequencies(values_clean, emotion_cols, emotion_scale, multi = TRUE,
+knitr::kable(block_frequencies(pilot, emotion_cols, emotion_scale, multi = TRUE,
                               wording = wording),
              caption = "Aantal keer aangekruist per onderwerp (meerdere antwoorden mogelijk)")
 ```
@@ -555,7 +603,10 @@ for (i in seq_along(emotion_cols)) {
       # a combination of three emotions makes a long label; wrap rather than
       # let it run past the panel
       scale_y_discrete(labels = scales::label_wrap(38)) +
-      labs(title = paste0("Emotiecombinaties — ", topics[i]),
+      # EMOTION_TOPIC_LABELS turns the column stem back into the survey's own
+      # topic name; `emo_alc` is a column name, not something to show a reader.
+      labs(title = paste0("Emotiecombinaties — ",
+                          EMOTION_TOPIC_LABELS[[emotion_cols[i]]]),
            subtitle = paste0(nrow(tab), " verschillende combinaties, n = ",
                              sum(tab$Freq), " respondenten"),
            x = "aantal respondenten", y = NULL) +
@@ -571,7 +622,7 @@ for (i in seq_along(emotion_cols)) {
 ```{r freq-betrokkenheid}
 # Frequency table for this block: a row per item, a column per response
 # option. Read exact counts here; use the charts below for shape.
-knitr::kable(block_frequencies(values_clean, invol_cols, question_scale(invol_cols),
+knitr::kable(block_frequencies(pilot, invol_cols, question_scale(invol_cols),
                               wording = wording),
              caption = "Verdeling over de schuifbalk, in stappen van 10")
 ```
