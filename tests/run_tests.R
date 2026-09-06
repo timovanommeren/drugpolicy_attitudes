@@ -42,6 +42,10 @@ source(here("R", "linear_models.R"))
 # The crosswalk and the joined dataset. Only definitions - the export script is
 # what actually builds and writes the files.
 source(here("R", "codebook.R"))
+# The LISS crosswalk. Definitions only; it reads its two CSVs on demand and
+# never touches the LISS microdata, which lives outside the repository and which
+# the tests skip over when it is absent.
+source(here("R", "liss_crosswalk.R"))
 
 # The .qsf readers. Pilot 2's data layer sources them, but the snapshot above
 # only captures the OBJECTS - the functions in it still close over the global

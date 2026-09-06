@@ -1,0 +1,237 @@
+```{r setup-liss-stability, include=FALSE}
+library(here)
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+                      fig.width = 9, dpi = 110)
+source(here("R", "liss_stability.R"))
+source(here("R", "liss_plots.R"))
+
+st_frame <- stability_frame()
+st_table <- stability_table(st_frame)
+st_comp  <- stability_composite(st_frame)
+st_who   <- who_changed(st_frame, st_comp)
+st_long  <- long_horizon()
+st_attr  <- attrition_check()
+```
+
+```{=html}
+<h1 id="stabiliteit">Hoe stabiel is een drugsbeleidsitem eigenlijk?</h1>
+```
+
+```{r stab-intro, results='asis'}
+n_link <- attr(st_frame, "n_linked")
+n_stil <- sum(abs(st_table$delta) < 0.07)
+n_zwak <- sum(st_table$r < 0.5)
+
+cat('<div class="block-box">\n')
+cat('<strong>Waarom dit een eigen analyse is.</strong> Dit is de enige plek in',
+    'het hele project waar een attitude-item <em>twee keer bij dezelfde persoon</em>',
+    'gemeten is, en dus de enige plek waar een betrouwbaarheidscijfer te',
+    'produceren valt. LISS stelde zeven van zijn drugsbeleidsvragen uit 2008 in',
+    'februari 2012 opnieuw;', format(n_link, big.mark = " "), 'panelleden',
+    'beantwoordden beide golven.\n<br><br>\n')
+cat('<strong>Het beantwoordt ook het bezwaar tegen de hele vergelijking</strong>',
+    '&mdash; dat 2008 te lang geleden is om ons instrument van 2026 mee te',
+    'vergelijken. Vier jaar echte tijd verschoof', n_stil, 'van de zeven items',
+    'minder dan 0,07 op een schaal van 0 tot 1. Dat is een meting, geen',
+    'geruststelling.\n<br><br>\n')
+cat('<strong>En het levert een verrassing op.</strong> Diezelfde items meten',
+    '<em>los</em> zwak:', n_zwak, 'van de zeven halen geen hertestcorrelatie',
+    'van 0,5 over vier jaar. Zes ervan samengenomen halen',
+    sprintf("%.2f", st_comp$r), '&mdash; hoger dan het beste losse item.',
+    'Dat is het directe argument voor meerdere items per construct, gemeten op',
+    'Nederlandse drugsbeleidsattitudes zelf in plaats van geleend uit een',
+    'handboek.\n<br><br>\n')
+cat('<strong>De schaalwissel is geen hinderpaal maar een tweede bevinding.</strong>',
+    'Drie items behielden hun vijfpuntsschaal in 2012, vier werden opnieuw',
+    'gesteld op vijf punten terwijl ze in 2008 zeven punten hadden. Die vier',
+    'zijn een binnen-LISS-voorbeeld van precies het probleem dat dit project',
+    'heeft als het onze schuiven naast de LISS-schalen legt: dezelfde mensen,',
+    'dezelfde woorden, een ander antwoordformat. Alles wat op dat onderscheid',
+    'gesplitst kan worden, is erop gesplitst.\n')
+cat('</div>\n')
+```
+
+```{=html}
+<h2 id="stab-hoofdfiguur">Drift tegen stabiliteit</h2>
+```
+
+```{r stab-drift, fig.height=5.2}
+plot_drift_stability(st_table)
+```
+
+```{r stab-table, results='asis'}
+show <- st_table[c("item", "label_nl", "schaalwissel", "n", "m_2008", "m_2012",
+                   "delta", "sd_2008", "r", "r_poly", "overeen")]
+show[5:11] <- lapply(show[5:11], round, 3)
+names(show) <- c("item", "stelling", "schaal gewijzigd", "n", "2008", "2012",
+                 "verschil", "sd 2008", "r", "polychorisch r", "exact gelijk")
+knitr::kable(show, row.names = FALSE, format = "html",
+             table.attr = 'class="table table-sm"')
+```
+
+```{=html}
+<h2 id="stab-drift-slope">Waar elk item heen bewoog</h2>
+```
+
+```{r stab-slope, fig.height=5, fig.width=7}
+plot_drift_slope(st_table)
+```
+
+```{=html}
+<h2 id="stab-transities">Hoe mensen bewegen, niet alleen hoeveel</h2>
+```
+
+```{r stab-transitions, fig.height=3.8, fig.width=9.5}
+same_scale <- st_table$item[st_table$schaalwissel == "no"]
+tt <- stats::setNames(lapply(same_scale, transition_table, frame = st_frame),
+                      same_scale)
+labs <- stats::setNames(
+  as.list(paste0(sub("^ap08a", "", same_scale), "  ",
+                 substr(st_table$label_nl[match(same_scale, st_table$item)], 1, 34))),
+  same_scale)
+plot_transitions(tt, labs)
+```
+
+```{r stab-transitions-note, results='asis'}
+diag_share <- vapply(tt, function(t) attr(t, "op_diagonaal"), numeric(1))
+cat('<div class="block-box"><strong>Bijna niemand springt.</strong> Tussen de',
+    sprintf("%.0f%% en %.0f%%", 100 * min(diag_share), 100 * max(diag_share)),
+    'van de respondenten geeft in 2012 exact hetzelfde antwoord als in 2008, en',
+    'wie verandert schuift vrijwel altijd één categorie op. Een lage',
+    'hertestcorrelatie betekent hier dus niet dat mensen van mening omslaan,',
+    'maar dat een item met weinig spreiding zijn eigen ruis niet kan',
+    'overstemmen.</div>\n')
+```
+
+```{=html}
+<h2 id="stab-plafond">Onstabiel, of platgedrukt?</h2>
+```
+
+```{r stab-ceiling, fig.height=6.4, fig.width=8.2}
+plot_ceiling(st_table)
+```
+
+```{r stab-ceiling-note, results='asis'}
+lift <- st_table$r_poly - st_table$r
+worst <- st_table[which.max(lift), ]
+cat('<div class="block-box"><strong>Dit onderscheid bepaalt wat ons instrument',
+    'moet doen.</strong> Als een item onstabiel is, moet het eruit. Als het',
+    'platgedrukt is tegen het plafond van zijn antwoordschaal, moet de schaal',
+    'ruimer &mdash; het item zelf mankeert niets. De polychorische correlatie',
+    'haalt de scheefheid van de antwoordverdeling eruit, en tilt juist de',
+    'zwakste items het hardst op:', sub("^ap08a", "", worst$item),
+    sprintf("gaat van %.2f naar %.2f terwijl het gemiddelde op %.2f ligt.",
+            worst$r, worst$r_poly, worst$m_2008),
+    'Onze schuiven van 0 tot 100 hebben dat plafondprobleem per constructie',
+    'veel minder, wat een argument vóór dat formaat is dat we tot nu toe niet',
+    'hadden.</div>\n')
+```
+
+```{=html}
+<h2 id="stab-somscore">Zes items samen tegen elk item apart</h2>
+```
+
+```{r stab-composite, fig.height=4.6, fig.width=8.4}
+plot_composite_bars(st_table, st_comp)
+```
+
+```{r stab-composite-note, results='asis'}
+cat('<div class="block-box"><strong>Dit is de figuur voor het voorstel.</strong>',
+    'Zes losse items met een gemiddelde hertestcorrelatie van',
+    sprintf("%.2f", st_comp$r_items_mean), 'leveren samen',
+    sprintf("%.2f", st_comp$r), 'op, boven het beste losse item',
+    sprintf("(%.2f).", st_comp$r_items_best), 'De somscore drift over vier jaar',
+    sprintf("%+.3f", st_comp$delta), 'op 0-1 &mdash; nog minder dan de',
+    'afzonderlijke items. Alpha is', sprintf("%.2f", st_comp$alpha_2008),
+    'in 2008 en', sprintf("%.2f", st_comp$alpha_2012), 'in 2012.\n<br><br>\n',
+    '<code>ap08a051</code> (voorlichtingscampagnes) valt buiten de somscore:',
+    'de zwakste lading van de zeven op de eerste hoofdcomponent, en inhoudelijk',
+    'geen maat voor strengheid van beleid &mdash; voor- en tegenstanders van',
+    'legalisering steunen voorlichting allebei.</div>\n')
+```
+
+```{=html}
+<h2 id="stab-wie">Wie verandert er?</h2>
+```
+
+```{r stab-who, fig.height=3.4, fig.width=8}
+plot_coefficients(
+  st_who,
+  title = "Verandering laat zich nauwelijks voorspellen uit wie iemand is",
+  subtitle = sprintf(paste("Uitkomst: |verandering| op de somscore.",
+                           "n = %d, R² = %.3f"),
+                     attr(st_who, "n"), attr(st_who, "r2")),
+  caption = paste("Positief = meer verandering tussen 2008 en 2012.",
+                  "Betrokkenheid is ap08a105 + ap08a108, de definitie die de",
+                  "eerdere\nanalyse van deze dataset ook gebruikte.",
+                  "Referentiecategorie voor opleiding is 'laag'."))
+```
+
+```{r stab-who-note, results='asis'}
+bet <- st_who[st_who$term == "betrokkenheid", ]
+cat('<div class="block-box"><strong>Nauwelijks, en dat is zelf een uitkomst.</strong>',
+    'De literatuur waarop dit project bouwt voorspelt dat betrokkenheid',
+    'attitudes verankert, dus dat wie betrokken is minder verandert. Het teken',
+    'klopt', sprintf("(%.4f per schaalpunt),", bet$schatting),
+    'maar het interval raakt nul en het hele model verklaart',
+    sprintf("%.1f%%", 100 * attr(st_who, "r2")), 'van de variantie in',
+    'verandering. Opleiding doet meer dan betrokkenheid. De praktische les voor',
+    'ons instrument is dat verandering over vier jaar grotendeels meetruis is,',
+    'niet iets wat zich uit demografie laat voorspellen.</div>\n')
+```
+
+```{=html}
+<h2 id="stab-lange-horizon">Wat een antwoord uit 2008 nog voorspelt</h2>
+```
+
+```{r stab-long, fig.height=3.8, fig.width=9}
+plot_coefficients(
+  st_long,
+  title = "Een drugsbeleidsantwoord uit 2008 voorspelt de politieke zelfplaatsing van 2026",
+  subtitle = sprintf(paste("Correlatie met 95%%-interval, op de %s panelleden",
+                           "die in beide golven zaten"),
+                     format(max(st_long$n), big.mark = " ")),
+  caption = paste("Grijs = te weinig gevallen om te toetsen. Zie de toelichting",
+                  "hieronder."),
+  xlab = "correlatie", label_col = "rij", greyed = "bruikbaar")
+```
+
+```{r stab-long-note, results='asis'}
+fail <- st_long[!st_long$bruikbaar, ][1, ]
+best <- st_long[which.max(abs(st_long$r) * st_long$bruikbaar), ]
+cat('<div class="block-box"><strong>Achttien jaar, en het houdt stand.</strong>',
+    sprintf("<code>%s</code> uit 2008 correleert %+.2f met links-rechtszelfplaatsing in 2026",
+            best$voorspeller, best$r),
+    sprintf("(n = %s).", format(best$n, big.mark = " ")),
+    'Er is geen andere plek in dit project waar een item een extern criterium',
+    'krijgt dat bijna twee decennia later gemeten is.\n<br><br>\n')
+cat('<strong>Eén toets faalt, en staat er grijs bij in plaats van eruit.</strong>',
+    'Softdrugsgebruik in de afgelopen maand ligt in 2025 op de bodem: van de',
+    format(fail$n, big.mark = " "), 'gekoppelde respondenten rapporteren er',
+    fail$n_positief, 'enig gebruik. De correlatie van',
+    sprintf("%.2f", fail$r), 'betekent daarmee niets. Een toets die niet',
+    'uitgevoerd kon worden is informatiever dan een gat dat de lezer zelf moet',
+    'opmerken.</div>\n')
+```
+
+```{=html}
+<h2 id="stab-uitval">Wie er nog in het panel zat</h2>
+```
+
+```{r stab-attrition, results='asis'}
+show <- st_attr
+show[3:6] <- lapply(show[3:6], round, 3)
+names(show) <- c("groep", "n", "leeftijd in 2008", "aandeel hbo/wo",
+                 "aandeel vrouw", "pro-legalisering 2008 (0-1)")
+print(knitr::kable(show, row.names = FALSE, format = "html",
+                   table.attr = 'class="table table-sm"'))
+
+spread <- diff(range(st_attr$pro_legalisering))
+cat('\n<div class="block-box"><strong>De overlevers zijn geen rare groep.</strong>',
+    'Wie in 2025 nog meedeed was in 2008 iets ouder en iets hoger opgeleid dan',
+    'het hele panel &mdash; maar hun gemiddelde op het legaliseringsitem',
+    'verschilt', sprintf("%.3f", spread), 'op een schaal van 0 tot 1, dus op',
+    'de attitude die hier onderzocht wordt is er geen selectie. Dat is de',
+    'voorwaarde waaronder de vorige twee figuren gelezen mogen worden, en het',
+    'is beter uitgevallen dan verwacht mocht worden na zeventien jaar.</div>\n')
+```

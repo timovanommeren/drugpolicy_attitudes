@@ -1,0 +1,191 @@
+```{r setup-liss-comparison, include=FALSE}
+library(here)
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+                      fig.width = 10, dpi = 110)
+source(here("R", "liss_comparison.R"))
+source(here("R", "liss_plots.R"))
+
+cmp_ours  <- ours_data()
+cmp_pairs <- comparison_pairs(cmp_ours)
+cmp_sr    <- structural_replication(cmp_ours, pairs = cmp_pairs)
+cmp_kg    <- known_groups(cmp_ours)
+```
+
+```{=html}
+<h1 id="vergelijking">Onze pilots naast een kanssteekproef</h1>
+```
+
+```{r cmp-intro, results='asis'}
+gap_raw <- mean(abs(cmp_pairs$verschil_ruw))
+gap_mat <- mean(abs(cmp_pairs$verschil_gematcht))
+r_struct <- stats::cor(cmp_sr$r_ons, cmp_sr$r_liss, use = "complete.obs")
+
+cat('<div class="block-box">\n')
+cat('<strong>Wat hier staat.</strong>', nrow(cmp_pairs), 'itemparen van tier 1',
+    'en 2 waarvan de twee kanten hetzelfde construct meten, met onze',
+    nrow(cmp_ours), 'respondenten naast de', format(LISS_N[["ap08a"]], big.mark = " "),
+    'van LISS.\n<br><br>\n')
+cat('<strong>Wat hier niet kan.</strong> Niemand vulde beide vragenlijsten in,',
+    'dus de gebruikelijke convergentietoets &mdash; een item correleren met',
+    'zijn tweelingitem binnen één respondent &mdash; bestaat niet. Wat wel kan',
+    'is drieërlei: verdelingen naast elkaar leggen, kijken of dezelfde',
+    '<em>samenhang</em> tussen items terugkomt, en kijken of dezelfde soort',
+    'mensen er in beide datasets toegeeflijker uit komt. Alleen de eerste van',
+    'de drie lijdt onder het feit dat onze steekproeven jong en hoogopgeleid',
+    'zijn, en daar is de knop hieronder voor.\n<br><br>\n')
+cat('<strong>Wat het laat zien.</strong> Twee dingen, en het tweede is het',
+    'belangrijkste van dit rapport voor de instrumentontwikkeling.\n<br><br>\n')
+cat('<em>Eén.</em> De niveaus lopen fors uiteen &mdash; gemiddeld',
+    sprintf("%.2f", gap_raw), 'op een schaal van 0 tot 1 &mdash; en dat',
+    'verandert nauwelijks als je LISS naar onze leeftijdsopbouw weegt (',
+    sprintf("%.2f", gap_mat), '). Het verschil zit dus niet in de',
+    'leeftijdsopbouw van onze steekproeven.\n<br><br>\n')
+cat('<em>Twee.</em> De <em>richting</em> van vrijwel elk item komt in beide',
+    'datasets overeen &mdash;', sum(cmp_pairs$sleutel_klopt), 'van de',
+    nrow(cmp_pairs), 'paren sleutelen dezelfde kant op, en geen enkele',
+    'afwijking is onverklaard &mdash; maar de <em>sterkte</em> van de samenhang',
+    'tussen items niet (r =', sprintf("%.2f", r_struct), '). Bij ons hangt',
+    'vrijwel alles met alles samen; in LISS valt het domein uiteen in twee',
+    'dimensies die nauwelijks correleren. De items die het verschil maken zijn',
+    'precies de zorg- en schadebeperkingsitems. Zie de figuur hieronder en de',
+    'tab <em>Analyses</em>, die vanuit een andere kant hetzelfde zegt.\n<br><br>\n')
+cat('<strong>Geen equating, geen IRT-koppeling.</strong> Andere steekproeven,',
+    'andere jaren, geen ankerpersonen. Alles hier vergelijkt twee apart',
+    'geschatte grootheden, en het rapport zegt er telkens bij welke twee.\n')
+cat('</div>\n')
+```
+
+```{=html}
+<h2 id="vgl-niveaus">Niveaus: hetzelfde construct, twee steekproeven</h2>
+
+<div class="iv-controls" style="position:static">
+  <span class="fam-label fam-demo-txt">LISS-reeks</span>
+  <button class="iv-def-btn active" id="dumbbell-btn-ruw"
+          onclick="showDumbbell('ruw')">ruw &mdash; hele panel</button>
+  <button class="iv-def-btn" id="dumbbell-btn-gematcht"
+          onclick="showDumbbell('gematcht')">gewogen naar onze leeftijdsopbouw</button>
+  <div class="iv-legend">De blauwe stip verschuift; de roze staat vast. Wat de
+  stip beweegt is het deel van het verschil dat aan de leeftijdsopbouw van onze
+  steekproeven ligt &mdash; en dat blijkt weinig.</div>
+</div>
+```
+
+::: {#dumbbell-ruw}
+```{r cmp-dumbbell-raw, fig.height=8.4}
+plot_dumbbell(cmp_pairs, matched = FALSE)
+```
+:::
+
+::: {#dumbbell-gematcht style="display:none"}
+```{r cmp-dumbbell-matched, fig.height=8.4}
+plot_dumbbell(cmp_pairs, matched = TRUE)
+```
+:::
+
+```{r cmp-pairs-table, results='asis'}
+cat('<details><summary>De paren met hun cijfers</summary>\n\n')
+show <- cmp_pairs[c("our_variable", "liss_variable", "tier", "relation",
+                    "liss_schaal", "n_ons", "n_liss", "ons", "liss_ruw",
+                    "liss_gematcht", "verschil_gematcht", "omgekeerd_liss")]
+show[6:11] <- lapply(show[6:11], function(v)
+  if (is.numeric(v) && max(abs(v), na.rm = TRUE) <= 1) round(v, 3) else v)
+names(show) <- c("ons item", "LISS-item", "tier", "relatie", "LISS-schaal",
+                 "n ons", "n LISS", "ons", "LISS ruw", "LISS gewogen",
+                 "verschil", "LISS omgekeerd")
+print(knitr::kable(show, row.names = FALSE, format = "html",
+                   table.attr = 'class="table table-sm"'))
+cat('\n\n</details>\n')
+```
+
+```{=html}
+<h2 id="vgl-structuur">Samenhang tussen items: de sterkste toets, en de zwakste plek</h2>
+```
+
+```{r cmp-structural, fig.height=6.8, fig.width=8}
+plot_structural_replication(cmp_sr)
+```
+
+```{r cmp-structural-note, results='asis'}
+off <- cmp_sr[which.max(abs(cmp_sr$r_ons - cmp_sr$r_liss)), ]
+rest <- !cmp_sr$zorgpaar
+r_rest <- stats::cor(cmp_sr$r_ons[rest], cmp_sr$r_liss[rest], use = "complete.obs")
+
+cat('<div class="block-box"><strong>Waarom dit zwaarder weegt dan de niveaus.</strong>',
+    'Of onze respondenten gemiddeld toegeeflijker antwoorden hangt af van wie we',
+    'geworven hebben. Of twee vragen zich <em>tot elkaar</em> verhouden zoals in',
+    'een kanssteekproef hangt af van het instrument. Het tweede is hier de',
+    'zwakke plek.\n<br><br>\n')
+cat('<strong>Wat er misgaat, en waar.</strong> De grootste afwijking is',
+    sprintf("<code>%s</code> &times; <code>%s</code>", off$ons_a, off$ons_b),
+    sprintf("(r = %+.2f bij ons tegen %+.2f in LISS).", off$r_ons, off$r_liss),
+    'Vrijwel elke grote afwijking betreft een schadebeperkings- of zorgitem:',
+    'bij ons correleert <code>beliefs_heal_4</code> (heroïneverstrekking) sterk',
+    'met de beleidsschuiven, terwijl zijn LISS-tegenhanger',
+    '<code>ap08a099</code> (methadonverstrekking) daar rond nul mee correleert.',
+    'Laat je de zorgitems weg, dan loopt de rest wél mee (r =',
+    sprintf("%.2f", r_rest), ').\n<br><br>\n')
+rl <- cmp_pairs[!cmp_pairs$sleutel_klopt, ][1, ]
+if (nrow(cmp_pairs[!cmp_pairs$sleutel_klopt, ]))
+  cat('<strong>Hetzelfde patroon duikt op in de sleutelcontrole.</strong>',
+      sprintf("<code>%s</code> correleert %+.2f met onze eigen",
+              rl$our_variable, rl$r_anker_ons),
+      sprintf("toegeeflijkheidsmaat, maar zijn tegenhanger <code>%s</code>",
+              rl$liss_variable),
+      sprintf("slechts %+.2f met die van LISS.", rl$r_anker_liss),
+      'Het is dezelfde stelling &mdash; drugsgebruik als moreel probleem',
+      '&mdash; en bij ons draagt hij de dimensie, terwijl hij er in een',
+      'kanssteekproef los van staat.\n<br><br>\n')
+
+cat('<strong>Twee lezingen, en beide moeten genoemd.</strong> Het kan zijn dat',
+    'ons instrument twee dimensies samenperst die een kanssteekproef scheidt',
+    '&mdash; dan hoort het beliefblok gesplitst te worden in tolerantie en',
+    'zorg. Het kan ook zijn dat onze steekproeven te homogeen zijn: in een',
+    'groep die overwegend liberaal is trekt één algemene houding alle items',
+    'omhoog, en 241 respondenten laten dat niet uitsluiten. Wat er niet in zit',
+    'is een derde mogelijkheid waarin dit geen probleem is, en dat is precies',
+    'het soort ding waarvoor je secundaire data gebruikt.</div>\n')
+```
+
+```{=html}
+<h2 id="vgl-groepen">Bekende groepen: sorteren dezelfde mensen hetzelfde?</h2>
+```
+
+```{r cmp-known-groups, fig.height=4.4}
+plot_known_groups(cmp_kg)
+```
+
+```{r cmp-known-note, results='asis'}
+young <- cmp_kg[cmp_kg$groep == "leeftijd" & cmp_kg$niveau == "18-24", ]
+cat('<div class="block-box"><strong>Leeftijd is de uitzondering, en dat is het',
+    'signaal om serieus te nemen.</strong> Opleiding, politieke positie en stad',
+    'sorteren mensen in beide datasets dezelfde kant op. Leeftijd niet: onze',
+    '18-24-jarigen zijn de minst toegeeflijke groep die we hebben, terwijl die',
+    'van LISS juist de meest toegeeflijke zijn. Dat kan ruis zijn &mdash; het',
+    'gaat om', young$n_ons, 'respondenten &mdash; maar het is precies het soort',
+    'groep waarop een gelegenheidssteekproef scheef kan trekken, en het is',
+    'daarmee een reden om leeftijd in de hoofdstudie te quoteren in plaats van',
+    'te hopen.</div>\n')
+```
+
+```{r cmp-known-table, results='asis'}
+cat('<details><summary>De groepsgemiddelden</summary>\n\n')
+show <- cmp_kg[c("groep", "niveau", "n_ons", "n_liss", "ons", "liss")]
+show$ons <- round(show$ons, 3); show$liss <- round(show$liss, 3)
+names(show) <- c("groep", "niveau", "n ons", "n LISS", "ons", "LISS")
+print(knitr::kable(show, row.names = FALSE, format = "html",
+                   table.attr = 'class="table table-sm"'))
+cat('\n\n</details>\n')
+```
+
+```{=html}
+<script>
+function showDumbbell(which){
+  ['ruw','gematcht'].forEach(function(w){
+    var el = document.getElementById('dumbbell-' + w);
+    if(el) el.style.display = (w === which) ? '' : 'none';
+    var b = document.getElementById('dumbbell-btn-' + w);
+    if(b) b.classList.toggle('active', w === which);
+  });
+}
+</script>
+```

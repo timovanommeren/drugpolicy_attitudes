@@ -2,8 +2,8 @@
 
 Instrument development for a Dutch survey on attitudes towards drug policy
 (Utrecht University). The repository holds the Qualtrics survey definition, the
-analysis code, and three modular R Markdown reports — one per pilot, and one
-over both pooled.
+analysis code, and four modular R Markdown reports — one per pilot, one over
+both pooled, and one comparing the instrument against the LISS panel.
 
 The question these pilots are answering is **how the instrument behaves**, not
 what the Netherlands thinks about drugs: whether the items scale, where the
@@ -17,6 +17,7 @@ questions can be dropped before the main study.
 | **pilot 1** | convenience | 121 | `pilot_descriptive_plots.Rmd` |
 | **pilot 2** | Prolific | 120 | `pilot2_descriptive_plots.Rmd` |
 | **pooled** | both | 241 | `pilots_descriptive_plots.Rmd` |
+| **LISS** | probability panel | 5 616 | `liss_report.Rmd` |
 
 The instrument changed between the pilots — the belief items were regrouped into
 four matrix blocks, an emotion option was dropped, two topics were added, and an
@@ -52,6 +53,30 @@ analysis uses was decided one at a time:
 | descriptives, correlations, involvement | **everything** — each is computed per item, and an undefined cell is drawn as such |
 | PCA, factor structure, item analysis, regressions | the shared columns — `psych::principal()` refuses a correlation matrix containing `NA` |
 
+## Benchmarking against LISS
+
+`liss_report.Rmd` sets the instrument beside the **LISS panel**, a Dutch
+probability panel. It uses four waves — `ap08a` (Alcohol en Drugs, 2008, the
+only LISS study with a full drug-policy block), `gd12a` (stigma, 2012), and the
+Health and Politics core modules from 2025/26 — plus the background variables
+for each fieldwork month, which join every respondent.
+
+Two things come out of it. The **crosswalk** in `liss_crosswalk.csv` says which
+of our items LISS already asks: 5 near-verbatim, 22 same-construct, 41 with no
+counterpart at all. And because `gd12a` repeats seven `ap08a` items verbatim
+four years later, **1 693 panel members answered the same drug-policy questions
+twice** — the only retest data in this project, and the only place any of these
+items gets a reliability figure.
+
+Like `ITEM_CROSSWALK`, the two tables in `liss_crosswalk.csv` and
+`liss_repeats.csv` are judgements rather than derivations, so they are versioned
+and tested rather than computed.
+
+**The LISS microdata is not in this repository and cannot be.** It is licensed,
+this repository is public, and the files live in `secondary_data/LISS/` beside
+the repository rather than inside it. The codebooks are freely downloadable; the
+data needs a LISS Data Archive login.
+
 ## Layout
 
 ```
@@ -62,10 +87,17 @@ R/                  computation: builds data structures, returns objects
   codebook.R          the item crosswalk and the codebook built from it
   export_datasets.R   the shareable datasets + codebook.xlsx
   qualtrics_qsf.R     answer labels read from the .qsf survey definition
+  liss_crosswalk.R    our items <-> LISS items, and the coverage tables
+  liss_data.R         the four LISS waves; a parallel layer, not a fourth pilot
+  liss_stability.R    the 2008 -> 2012 retest, and what 2008 still predicts
+  liss_comparison.R   our pilots against the panel
+  liss_analyses.R     the pilot analyses, re-run on LISS
+  liss_plots.R        every figure in the LISS report
   *.R                 one file per analysis (time, trends, factors, ...)
 sections/           presentation: one .Rmd per report section, shared by all
 tests/              testthat; `Rscript tests/run_tests.R`
-*.Rmd               the three parent reports that knit the sections
+*.Rmd               the four parent reports that knit the sections
+liss_crosswalk.csv  the hand-made item mapping, beside item_metadata.csv
 descriptives_browser.js   draws the interactive charts client-side
 ```
 
@@ -92,11 +124,21 @@ The three datasets and their codebook, for sharing:
 Rscript R/export_datasets.R    # -> Data/export/
 ```
 
+The LISS coverage tables and the two figures the grant proposal wants, as
+standalone SVG — a Word document cannot pull a figure out of a knitted report:
+
+```
+Rscript R/liss_coverage_export.R   # -> Data/export/liss_coverage.xlsx, figures/
+```
+
 Tests:
 
 ```
-Rscript tests/run_tests.R      # 878 tests
+Rscript tests/run_tests.R      # 1041 tests
 ```
+
+The LISS tests skip themselves when `secondary_data/LISS/` is absent, so the
+suite passes on a checkout that has only the code.
 
 They assert against known answers and partition identities rather than against
 whatever the current export happens to contain, so they stay meaningful as

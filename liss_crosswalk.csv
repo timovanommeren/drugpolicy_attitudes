@@ -1,0 +1,78 @@
+our_variable,our_block,liss_study,liss_variable,tier,relation,liss_text_nl,note
+beleid_cannabis,beleid,ap08a,ap08a049,1,same,"Het moet toegestaan zijn om cannabis in coffeeshops te verkopen","Onze schuif loopt van verbod naar vrije verkoop; dit item vraagt naar een punt op die schaal (verkoop toegestaan). Herhaald in 2012 als gd12a001."
+beleid_cannabis,beleid,gd12a,gd12a001,1,same,"Het moet toegestaan zijn om cannabis in coffeeshops te verkopen","Woordelijk gelijk aan ap08a049, zelfde 5-puntsschaal, vier jaar later."
+beleid_cannabis,beleid,ap08a,ap08a062,2,reversed,"Cannabisgebruik moet verboden zijn","Verbod op gebruik, niet op verkoop; onze schuif gaat over de verkoopregeling."
+beleid_alcohol,beleid,ap08a,ap08a061,2,reversed,"Alcoholgebruik moet verboden zijn",
+beleid_alcohol,beleid,ap08a,ap08a041,3,component_of,"Supermarkten moeten helemaal geen alcoholische dranken verkopen","Raakt aan het onderscheid tussen de ankers 'verkoop met winst' en strengere regimes."
+beleid_alcohol,beleid,ap08a,ap08a038,3,component_of,"Alcoholreclame moet helemaal verboden zijn","Valt precies samen met het onderscheid tussen onze ankers 67 (zonder reclame) en 83 (met reclame)."
+beleid_psychedelica,beleid,ap08a,ap08a063,2,reversed,"Gebruik van andere soorten drugs moet verboden zijn","LISS vat psychedelica, MDMA, cocaine, speed en heroine samen als 'andere soorten drugs': een item voor vijf van onze schuiven."
+beleid_mdma,beleid,ap08a,ap08a063,2,reversed,"Gebruik van andere soorten drugs moet verboden zijn","Zie beleid_psychedelica."
+beleid_cocaine,beleid,ap08a,ap08a063,2,reversed,"Gebruik van andere soorten drugs moet verboden zijn","Zie beleid_psychedelica."
+beleid_speed,beleid,ap08a,ap08a063,2,reversed,"Gebruik van andere soorten drugs moet verboden zijn","Zie beleid_psychedelica."
+beleid_heroine,beleid,ap08a,ap08a063,2,reversed,"Gebruik van andere soorten drugs moet verboden zijn","Zie beleid_psychedelica."
+beleid_illegaal_mean,beleid,ap08a,ap08a091,2,same,"Drugsgebruik zou legaal moeten zijn","Afgeleide score: gemiddelde van de zes schuiven voor illegale middelen. Herhaald in 2012 als gd12a006."
+beleid_illegaal_mean,beleid,gd12a,gd12a006,2,same,"Drugsgebruik zou legaal moeten zijn","Woordelijk gelijk aan ap08a091, maar op vijf punten in plaats van zeven."
+beliefs_crim_2,beliefs,ap08a,ap08a086,2,same,"Het opsluiten van drugsgebruikers is het meest effectieve beleid om drugs te bestrijden","Beide gaan over de effectiviteit van handhaving."
+beliefs_crim_2,beliefs,ap08a,ap08a087,2,same,"Het opsluiten van drugsdealers is het meest effectieve beleid om drugs te bestrijden",
+beliefs_crim_2,beliefs,ap08a,ap08a083,3,component_of,"De controle op drugsgebruik zou veel strenger moeten zijn dan nu","Voorkeur voor meer handhaving, niet een overtuiging over het effect ervan."
+beliefs_crim_3,beliefs,ap08a,ap08a092,1,same,"Verhogen van de strafmaat heeft weinig of geen effect op het aantal drugsgebruikers","Vrijwel woordelijk hetzelfde item; onze versie is de B1-hertaling."
+beliefs_crim_3,beliefs,ap08a,ap08a082,2,reversed,"De straffen voor drugsovertredingen zouden enorm moeten worden verhoogd","Strafvoorkeur, niet een overtuiging over afschrikking. Als analogie voorgesteld; ap08a092 is de letterlijke tegenhanger."
+beliefs_crim_3,beliefs,gd12a,gd12a004,2,reversed,"De straffen voor drugsovertredingen zouden enorm moeten worden verhoogd","Woordelijk gelijk aan ap08a082, op vijf punten."
+beliefs_heal_2,beliefs,ap08a,ap08a098,3,component_of,"Aan mensen met drugsproblemen zou op grotere schaal dan nu gebeurt behandeling moeten worden aangeboden","Aanbod van hulp, niet de bereidheid van gebruikers om hulp te zoeken."
+beliefs_heal_3,beliefs,ap08a,ap08a055,3,component_of,"De overheid moet actief controleren of er in coffeeshops cannabis wordt verkocht aan jongeren onder de 18 jaar","Beide gaan over toegang van jongeren, maar LISS vraagt naar een maatregel."
+beliefs_heal_3,beliefs,ap08a,ap08a056,3,component_of,"De overheid moet actief controleren of er andere soorten drugs aan jongeren worden verkocht",
+beliefs_heal_4,beliefs,ap08a,ap08a099,2,same,"Medische behandeling van mensen met drugsproblemen (zoals methadonverstrekking) zou vaker moeten worden toegepast","Medische verstrekking aan verslaafden; onze versie noemt heroine, LISS methadon."
+beliefs_heal_4,beliefs,ap08a,ap08a103,2,same,"Drugsgebruikers zouden schone naalden moeten krijgen","Ander instrument, zelfde schadebeperkingsdenken."
+beliefs_harm_1,beliefs,ap08a,ap08a090,3,different_object,"Het onderscheid in de wet tussen soft- en harddrugs zou moeten blijven","Onze stap-van-cannabis-naar-harddrugs is een individuele opstapclaim; LISS vraagt naar het wettelijk onderscheid."
+beliefs_harm_1,beliefs,gd12a,gd12a005,3,different_object,"Het onderscheid in de wet tussen soft- en harddrugs zou moeten blijven","Woordelijk gelijk aan ap08a090, op vijf punten."
+beliefs_soci_1,beliefs,ap08a,ap08a093,1,same,"Burgers zouden vrij moeten zijn in hun keuze om wel of geen drugs te gebruiken","Vrijwel woordelijk hetzelfde item; onze versie zegt 'ongezonde middelen' in plaats van 'drugs'."
+beliefs_soci_3,beliefs,ap08a,ap08a094,2,same,"Het drugsprobleem zou in de eerste plaats als een moreel probleem moeten worden beschouwd","Beide plaatsen drugsgebruik in een moreel kader."
+beliefs_soci_3,beliefs,gd12a,gd12a024,3,different_object,"Verslaving is een gevolg van een zwakke persoonlijkheid","Morele duiding, maar gericht op de verslaafde persoon in plaats van op de samenleving."
+beliefs_11,beliefs,ap08a,ap08a063,3,component_of,"Gebruik van andere soorten drugs moet verboden zijn","Een drugsvrije samenleving als doel is meer dan een verbod, maar dit is het dichtstbijzijnde LISS-item."
+beliefs_13,beliefs,gd12a,gd12a019,3,different_object,"Iemand met een verslaving heeft zelf de controle over zijn of haar verslaving","Beide gaan over hoe vrij een keuze om te gebruiken werkelijk is."
+subscale_crim,beliefs,ap08a,ap08a095,3,different_object,"Het drugsprobleem zou in de eerste plaats als een crimineel probleem moeten worden beschouwd","Onze subschaal is inhoudelijk; LISS vraagt direct naar het kader. Conceptueel dezelfde vier kaders."
+subscale_heal,beliefs,ap08a,ap08a096,3,different_object,"Het drugsprobleem zou in de eerste plaats als een gezondheidsprobleem moeten worden beschouwd","Zie subscale_crim."
+subscale_soci,beliefs,ap08a,ap08a097,3,different_object,"Het drugsprobleem zou in de eerste plaats als een sociaal probleem moeten worden beschouwd","Zie subscale_crim."
+gedrag_beleid_p1_1,gedrag,gd12a,gd12a013,2,different_object,"Mensen met een drugsverslaving [wel of niet als buurman of buurvrouw]","Vermijding van gebruikers. LISS vraagt naar verslaafden, wij naar gebruikers."
+gedrag_beleid_p1_1,gedrag,gd12a,gd12a048,2,different_object,"Zou u willen dat deze persoon naast u zou komen wonen?","Sociale-afstandsbatterij; gd12a048 tot en met gd12a056."
+gedrag_beleid_p1_1,gedrag,gd12a,gd12a049,3,different_object,"Zou u willen dat deze persoon met u bevriend zou worden?",
+gedrag_beleid_p1_1,gedrag,gd12a,gd12a051,3,different_object,"Zou u willen dat deze persoon met u zou komen werken als collega?",
+gedrag_beleid_p1_3,gedrag,ap08a,ap08a156,3,different_object,"Hij/zij vindt dat mensen moeten doen wat hun gezegd wordt en zich altijd aan wetten en regels moeten houden","Schwartz-conformiteit, in de derde persoon gesteld; onze versie vraagt naar de respondent zelf."
+gedrag_beleid_4,gedrag,ap08a,ap08a161,3,different_object,"Hij/zij houdt van avontuur en is niet bang om risico's te nemen; hij/zij wil een spannend leven","Schwartz-stimulatie, in de derde persoon gesteld."
+betrokkenheid_1,betrokkenheid,ap08a,ap08a115,2,component_of,"Hebt u vrienden of familie die cannabis hebben gebruikt?","Onze vraag is subjectief ('heb ik mee te maken'), die van LISS gedragsmatig."
+betrokkenheid_1,betrokkenheid,ap08a,ap08a116,2,component_of,"Hebt u vrienden of familie die cocaine hebben gebruikt?",
+betrokkenheid_1,betrokkenheid,ap08a,ap08a117,2,component_of,"Hebt u vrienden of familie die heroine hebben gebruikt?",
+betrokkenheid_1,betrokkenheid,ap08a,ap08a125,2,component_of,"Zijn of waren er mensen in uw directe omgeving van wie u vindt dat het alcoholgebruik problematisch is?",
+betrokkenheid_1,betrokkenheid,ap08a,ap08a126,2,component_of,"Zijn of waren er mensen in uw directe omgeving van wie u vindt dat het cannabisgebruik problematisch is?",
+betrokkenheid_1,betrokkenheid,ap08a,ap08a127,2,component_of,"Zijn of waren er mensen in uw directe omgeving van wie u vindt dat het gebruik van andere soorten drugs problematisch is?",
+betrokkenheid_1,betrokkenheid,gd12a,gd12a071,2,component_of,"Ik heb een of meer vrienden met een alcohol- of drugsverslaving",
+betrokkenheid_1,betrokkenheid,gd12a,gd12a073,2,component_of,"Ik heb een of meer familieleden met een alcohol- of drugsverslaving",
+betrokkenheid_1,betrokkenheid,gd12a,gd12a074,2,component_of,"In mijn huishouden is iemand met een alcohol- of drugsverslaving",
+betrokkenheid_2,betrokkenheid,ap08a,ap08a108,3,different_object,"In hoeverre volgt u het nieuws in de media (televisie, krant) over het drugsbeleid?","Nieuws volgen als benadering van kennis; onze vraag is een zelfinschatting ten opzichte van anderen."
+betrokkenheid_2,betrokkenheid,ap08a,ap08a107,3,different_object,"In welke mate zijn uw opvattingen over het drugsbeleid gevormd door uw eigen persoonlijke mening?",
+gebruik_nicotine,middelengebruik,ap08a,ap08a128,2,component_of,"Hebt u ooit tabak gerookt?","Levenslange ooit-vraag; zie use_ever in R/liss_data.R."
+gebruik_nicotine,middelengebruik,ch25r,ch25r125,2,component_of,"Hebt u ooit gerookt (ook al is het lang geleden)?",
+gebruik_alcohol,middelengebruik,ap08a,ap08a129,2,component_of,"Hebt u ooit alcohol gedronken?",
+gebruik_alcohol,middelengebruik,ch25r,ch25r133,2,component_of,"Hoe vaak hebt u de laatste 12 maanden een drankje met alcohol gedronken?","Acht categorieen over twaalf maanden; het enige LISS-gebruiksitem met hetzelfde tijdvenster als het onze."
+gebruik_cannabis,middelengebruik,ap08a,ap08a130,2,component_of,"Hebt u ooit cannabis gebruikt?",
+gebruik_cannabis,middelengebruik,ch25r,ch25r160,2,component_of,"Hebt u de afgelopen maand softdrugs (zoals hasj, wiet) gebruikt?","Afgelopen maand, niet afgelopen jaar."
+gebruik_mdma,middelengebruik,ap08a,ap08a131,2,component_of,"Hebt u ooit ecstasy (XTC) gebruikt?",
+gebruik_mdma,middelengebruik,ch25r,ch25r161,2,component_of,"Hebt u de afgelopen maand XTC (zoals MDMA) gebruikt?",
+gebruik_psychedelica,middelengebruik,ch25r,ch25r162,2,component_of,"Hebt u de afgelopen maand hallucinogenen (zoals LSD, paddo's) gebruikt?","ap08a vraagt hier niet naar."
+gebruik_cocaine,middelengebruik,ap08a,ap08a132,2,component_of,"Hebt u ooit cocaine gebruikt?",
+gebruik_cocaine,middelengebruik,ch25r,ch25r163,3,component_of,"Hebt u de afgelopen maand harddrugs (zoals stimulantia, cocaine, heroine) gebruikt?","ch25r voegt cocaine, speed en heroine samen tot een categorie."
+gebruik_heroine,middelengebruik,ap08a,ap08a133,2,component_of,"Hebt u ooit heroine gebruikt?",
+gebruik_heroine,middelengebruik,ch25r,ch25r163,3,component_of,"Hebt u de afgelopen maand harddrugs (zoals stimulantia, cocaine, heroine) gebruikt?","Zie gebruik_cocaine."
+gebruik_speed,middelengebruik,ch25r,ch25r163,3,component_of,"Hebt u de afgelopen maand harddrugs (zoals stimulantia, cocaine, heroine) gebruikt?","Alleen als onderdeel van de samengevoegde harddrugscategorie; ap08a vraagt niet naar speed."
+emo_hard_bang_bezorgd,emotie,gd12a,gd12a039,3,different_object,"Ik ben bang voor deze mensen","Onze emotievraag gaat over het middel, die van LISS over mensen met een verslaving."
+emo_hard_boos,emotie,gd12a,gd12a041,3,different_object,"Ik ben boos op deze mensen","Zie emo_hard_bang_bezorgd."
+emo_soft_bang_bezorgd,emotie,gd12a,gd12a039,3,different_object,"Ik ben bang voor deze mensen","Zie emo_hard_bang_bezorgd."
+emo_soft_boos,emotie,gd12a,gd12a041,3,different_object,"Ik ben boos op deze mensen","Zie emo_hard_bang_bezorgd."
+leeftijd,demografie,ap08a,ap08a001,1,component_of,"ingelezen variabele: leeftijd","LISS meet leeftijd continu, wij in zeven banden."
+leeftijd,demografie,avars,lftdcat,1,same,"Leeftijd in categorieen","Zeven LISS-categorieen tegenover onze zeven banden; de grenzen verschillen."
+geslacht,demografie,avars,geslacht,1,same,"Geslacht",
+opleiding,demografie,avars,oplcat,2,same,"Opleidingsniveau in categorieen","Zes LISS-niveaus tegenover onze zes; samengevat tot laag / midden / hbo / wo."
+stad,demografie,avars,sted,2,component_of,"Stedelijkheid van de woonplaats","Vijf niveaus adresdichtheid; onze vraag is ja/nee. sted 1-2 tegenover 3-5."
+stemgedrag,demografie,ap08a,ap08a165,3,same,"Als er vandaag verkiezingen zouden zijn, op welke partij zou u dan stemmen?","Partijenlijst van 2008: geen BBB, JA21 of FvD, wel Trots op Nederland."
+stemgedrag,demografie,cv26r,cv26r308,3,same,"Als er vandaag Tweede Kamerverkiezingen zouden zijn, op welke partij zou u dan stemmen?","Alleen voor de helft van de respondenten gevraagd; cv26r242 bepaalt welke versie iemand zag."
+politics,demografie,cv26r,cv26r101,2,different_object,"In de politiek wordt vaak onderscheid gemaakt tussen links en rechts. Waar zou u zichzelf plaatsen op een schaal van 0 (links) tot 10 (rechts)?","Onze politics is afgeleid uit stemgedrag; LISS meet zelfplaatsing rechtstreeks. -9 betekent hier 'weet niet'."

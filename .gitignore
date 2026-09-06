@@ -27,13 +27,16 @@ Data/
 pilot_descriptive_plots.html
 pilot2_descriptive_plots.html
 pilots_descriptive_plots.html
+liss_report.html
 analysis_of_instrument.html
 pilot_descriptive_plots_files/
 pilot2_descriptive_plots_files/
 pilots_descriptive_plots_files/
+liss_report_files/
 pilot_descriptive_plots_cache/
 pilot2_descriptive_plots_cache/
 pilots_descriptive_plots_cache/
+liss_report_cache/
 
 # the quota check's rendered output; the .Rmd that builds it is versioned
 demographics_quota_check.docx

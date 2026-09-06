@@ -1,0 +1,210 @@
+```{r setup-liss-analyses, include=FALSE}
+library(here)
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+                      fig.width = 9, dpi = 110)
+source(here("R", "liss_analyses.R"))
+source(here("R", "liss_comparison.R"))
+source(here("R", "liss_plots.R"))
+
+an_matrix <- liss_policy_matrix()
+an_quality <- liss_scale_quality(an_matrix)
+an_dim <- dimensionality()
+an_iv <- liss_involvement(m = an_matrix)
+an_md <- liss_model_data()
+an_fits <- fit_liss_policy_models(an_md)
+an_subscales <- utils::read.csv(here("subscale_labels.csv"),
+                                stringsAsFactors = FALSE)
+```
+
+```{=html}
+<h1 id="analyses">Dezelfde analyses, op een kanssteekproef</h1>
+```
+
+```{r an-intro, results='asis'}
+var <- attr(an_dim, "variantie")
+cat('<div class="block-box">\n')
+cat('<strong>Wat hier staat.</strong> De analyses die onze eigen rapporten op',
+    '241 respondenten draaien, opnieuw gedraaid op',
+    format(LISS_N[["ap08a"]], big.mark = " "), 'respondenten uit een',
+    'kanssteekproef: correlatiestructuur, dimensionaliteit, schaalkwaliteit,',
+    'betrokkenheid tegen polarisatie, en stapsgewijze modellen van',
+    'beleidsvoorkeur.\n<br><br>\n')
+cat('<strong>Waarom.</strong> Waar de structuur die ons instrument oplevert',
+    'ook hier verschijnt, is die een eigenschap van het onderwerp en niet van',
+    'onze steekproeven. Waar niet, is het verschil de bevinding. De methoden',
+    'zijn opzettelijk identiek aan hun tegenhangers in de pilotrapporten &mdash;',
+    'twee componenten, alpha met item-rest, een bimodaliteitscoëfficiënt naar',
+    'betrokkenheid, hybride stapsgewijze selectie &mdash; zodat de uitkomsten',
+    'naast elkaar gelegd kunnen worden zonder discussie over de methode.\n<br><br>\n')
+cat('<strong>De hoofduitkomst.</strong> LISS splitst het domein ook in twee,',
+    'maar niet op dezelfde naad als wij. Onze eerste component (morele',
+    'tolerantie) komt vrijwel één op één terug; onze tweede (verwachte gevolgen',
+    'van legalisering) niet, want LISS heeft er geen enkel item voor. Wat LISS',
+    'in plaats daarvan als tweede dimensie heeft is <em>investeren in zorg</em>,',
+    'en die staat vrijwel loodrecht op de eerste.\n')
+cat('</div>\n')
+```
+
+```{=html}
+<h2 id="an-correlaties">Correlatiestructuur</h2>
+```
+
+```{r an-correlations, fig.height=7.2, fig.width=8.4}
+plot_liss_correlations(an_matrix)
+```
+
+```{=html}
+<h2 id="an-dimensies">Twee componenten, en of het onze twee zijn</h2>
+```
+
+```{r an-dimensionality, fig.height=6, fig.width=8}
+plot_dimensionality(an_dim, liss_wording)
+```
+
+```{r an-dim-compare, results='asis'}
+cat('<div class="block-box"><strong>Onze twee componenten, ter vergelijking.</strong>',
+    'Uit <code>subscale_labels.csv</code>, de interpretatie die de pilotrapporten',
+    'aan hun eigen tweecomponentenoplossing geven:\n<ul>\n')
+for (i in seq_len(nrow(an_subscales)))
+  cat("<li><strong>", an_subscales$label_nl[i], "</strong> &mdash; ",
+      substr(an_subscales$interpretation[i], 1, 240), "…</li>\n", sep = "")
+cat('</ul>\n')
+cat('<strong>Waar ze samenvallen en waar niet.</strong> RC1 hierboven loopt van',
+    'handhaving en straf naar vrije keuze en legalisering: dat is onze',
+    '<em>morele tolerantie</em>, met dezelfde items aan dezelfde kanten. RC2 is',
+    'in LISS het willen investeren in zorg &mdash; geld voor behandeling,',
+    'huisvesting, methadon, schone naalden. Onze RC2 gaat over wat er zou',
+    '<em>gebeuren</em> als je legaliseert. Dat verschil is geen toeval: van de',
+    'tien belief-items van ons zonder LISS-tegenhanger gaan er zeven precies',
+    'daarover. De dekkingstabel en deze figuur zeggen hetzelfde vanuit twee',
+    'kanten.</div>\n')
+```
+
+```{r an-dim-table, results='asis'}
+cat('<details><summary>Ladingen per item</summary>\n\n')
+show <- an_dim
+show$tekst <- substr(liss_wording[show$item], 1, 70)
+show <- show[c("item", "tekst", "RC1", "RC2", "verklaard")]
+show[3:5] <- lapply(show[3:5], round, 2)
+names(show) <- c("item", "stelling", "RC1", "RC2", "verklaarde variantie")
+print(knitr::kable(show, row.names = FALSE, format = "html",
+                   table.attr = 'class="table table-sm"'))
+cat('\n\n</details>\n')
+```
+
+```{=html}
+<h2 id="an-schaal">Schaalkwaliteit</h2>
+```
+
+```{r an-scale, fig.height=6.4, fig.width=8}
+plot_scale_quality(an_quality)
+```
+
+```{r an-scale-table, results='asis'}
+cat('<details><summary>Item-rest, gemiddelde en alpha-zonder</summary>\n\n')
+show <- an_quality
+show$tekst <- substr(liss_wording[show$item], 1, 60)
+show <- show[c("item", "tekst", "omgekeerd", "r_rest", "gemiddelde", "sd",
+               "alpha_zonder")]
+show[4:7] <- lapply(show[4:7], round, 3)
+names(show) <- c("item", "stelling", "omgekeerd", "item-rest", "gemiddelde",
+                 "sd", "alpha zonder dit item")
+print(knitr::kable(show, row.names = FALSE, format = "html",
+                   table.attr = 'class="table table-sm"'))
+cat('\n\n</details>\n')
+```
+
+```{=html}
+<h2 id="an-betrokkenheid">Betrokkenheid tegen polarisatie</h2>
+```
+
+```{r an-involvement, fig.height=5, fig.width=8}
+plot_involvement_bimodality(an_iv)
+```
+
+```{r an-involvement-note, results='asis'}
+r_ext <- attr(an_iv, "r_extremiteit")
+cat('<div class="block-box"><strong>De richting klopt overal, de omvang is',
+    'bescheiden.</strong> Op alle zes items ligt de bimodaliteitscoëfficiënt',
+    'hoger in het meest betrokken derde dan in het minst betrokken derde, en',
+    'betrokkenheid correleert', sprintf("%.2f", r_ext), 'met extremiteit over',
+    'de hele beleidsschaal. Dat is consistenter dan de eerdere analyse van',
+    'precies deze dataset (2022) concludeerde, die de betrokkenheidsgrenzen op',
+    'de data zelf koos en op r ≈ 0,10 uitkwam; met derden in plaats van',
+    'ad-hocgrenzen, en met extremiteit over 23 items in plaats van enkele,',
+    'komt het signaal duidelijker naar voren.\n<br><br>\n')
+cat('<strong>Wat dat betekent voor ons instrument.</strong> Het effect bestaat',
+    'en is klein. Een betrokkenheidsmaat is dus de moeite waard om mee te',
+    'nemen, maar een studie die erop gaat sturen heeft een steekproef nodig die',
+    'een paar procent verklaarde variantie kan dragen. Onze drie',
+    'betrokkenheidsschuiven meten bovendien iets anders dan LISS: die van LISS',
+    'is gedragsmatig (praten, nieuws volgen), die van ons is persoonlijke',
+    'relevantie, kennis en stemgewicht.</div>\n')
+```
+
+```{r an-involvement-table, results='asis'}
+cat('<details><summary>Bimodaliteit en extremiteit per groep</summary>\n\n')
+show <- an_iv
+show$stelling <- substr(liss_wording[show$item], 1, 58)
+show <- show[c("item", "stelling", "betrokkenheid", "n", "bc", "extremiteit")]
+show[5:6] <- lapply(show[5:6], round, 3)
+names(show) <- c("item", "stelling", "betrokkenheid", "n", "bimodaliteit",
+                 "extremiteit")
+print(knitr::kable(show, row.names = FALSE, format = "html",
+                   table.attr = 'class="table table-sm"'))
+cat('\n\n</details>\n')
+```
+
+```{=html}
+<h2 id="an-regressies">Wat voorspelt een beleidsvoorkeur?</h2>
+```
+
+```{r an-models-intro, results='asis'}
+cat('<div class="block-box"><strong>Vier uitkomsten, hybride stapsgewijs.</strong>',
+    'Dezelfde opzet als <code>R/linear_models.R</code>: één model per',
+    'beleidsuitkomst, voorspellers gekozen met <code>step(direction = "both")</code>',
+    'uit de', length(an_md$predictors), 'kandidaten &mdash; het beliefblok, de',
+    'demografie en de negen Schwartz-waarden. Alle modellen op dezelfde',
+    format(an_md$n, big.mark = " "), 'complete gevallen, zodat ze onderling',
+    'vergelijkbaar zijn.\n<br><br>\n')
+cat('<strong>Lees ze met de steekproefgrootte in het hoofd.</strong> Bij ruim',
+    'vijfduizend respondenten houdt stapsgewijze selectie bijna alles aan:',
+    'praktisch elke voorspeller haalt significantie. De tabellen hieronder tonen',
+    'daarom de acht sterkste voorspellers per model op |t|; de volledige',
+    'samenvatting staat eronder ingeklapt.</div>\n')
+```
+
+```{r an-models, results='asis'}
+MODEL_TITLES <- c(
+  cannabis_verkoop = "Cannabis mag in coffeeshops verkocht worden (ap08a049)",
+  alcohol_verbod   = "Alcoholgebruik moet verboden zijn (ap08a061)",
+  cannabis_verbod  = "Cannabisgebruik moet verboden zijn (ap08a062)",
+  harddrugs_verbod = "Gebruik van andere drugs moet verboden zijn (ap08a063)"
+)
+
+for (nm in names(an_fits)) {
+  fit <- an_fits[[nm]]
+  s <- summary(fit)
+  co <- as.data.frame(s$coefficients)
+  co$term <- rownames(co)
+  co <- co[co$term != "(Intercept)", ]
+  co <- co[order(-abs(co[["t value"]])), ][1:min(8, nrow(co)), ]
+  co$stelling <- ifelse(co$term %in% names(liss_wording),
+                        substr(liss_wording[co$term], 1, 58), "")
+  out <- data.frame(voorspeller = co$term, stelling = co$stelling,
+                    b = round(co$Estimate, 3),
+                    se = round(co[["Std. Error"]], 3),
+                    t = round(co[["t value"]], 1))
+
+  cat("\n\n<h3 id='an-model-", nm, "'>", MODEL_TITLES[[nm]], "</h3>\n", sep = "")
+  cat("<p style='color:#555;font-size:0.9em'>R&sup2; = ",
+      sprintf("%.3f", s$r.squared), " &middot; ", length(stats::coef(fit)) - 1,
+      " van de ", length(an_md$predictors), " voorspellers behouden &middot; n = ",
+      format(an_md$n, big.mark = " "), "</p>\n", sep = "")
+  print(knitr::kable(out, row.names = FALSE, format = "html",
+                     table.attr = 'class="table table-sm"'))
+  cat("\n\n<details><summary>Volledige samenvatting</summary>\n\n```\n")
+  print(s)
+  cat("\n```\n\n</details>\n")
+}
+```
