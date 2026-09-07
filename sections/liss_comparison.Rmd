@@ -1,14 +1,16 @@
-```{r setup-liss-comparison, include=FALSE}
+```{r setup-liss-comparison, message=FALSE, warning=FALSE}
 library(here)
-knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
                       fig.width = 10, dpi = 110)
 source(here("R", "liss_comparison.R"))
 source(here("R", "liss_plots.R"))
 
-cmp_ours  <- ours_data()
-cmp_pairs <- comparison_pairs(cmp_ours)
-cmp_sr    <- structural_replication(cmp_ours, pairs = cmp_pairs)
-cmp_kg    <- known_groups(cmp_ours)
+cmp_ours <- ours_data()
+cmp_w    <- liss_rake_weights(cmp_ours)
+cmp_sets <- comparison_sets(cmp_ours, weights = cmp_w)
+cmp_sr   <- structural_replication(cmp_ours, weights = cmp_w, weighted = FALSE)
+cmp_srw  <- structural_replication(cmp_ours, weights = cmp_w, weighted = TRUE)
+cmp_kg   <- known_groups(cmp_ours)
 ```
 
 ```{=html}
@@ -16,39 +18,38 @@ cmp_kg    <- known_groups(cmp_ours)
 ```
 
 ```{r cmp-intro, results='asis'}
-gap_raw <- mean(abs(cmp_pairs$verschil_ruw))
-gap_mat <- mean(abs(cmp_pairs$verschil_gematcht))
-r_struct <- stats::cor(cmp_sr$r_ons, cmp_sr$r_liss, use = "complete.obs")
+gap_raw <- mean(abs(cmp_sets$verschil_ruw))
+gap_wgt <- mean(abs(cmp_sets$verschil_gewogen))
+r_all   <- stats::cor(cmp_sr$r_ons, cmp_sr$r_liss, use = "complete.obs")
+r_rest  <- stats::cor(cmp_sr$r_ons[!cmp_sr$zorgpaar],
+                      cmp_sr$r_liss[!cmp_sr$zorgpaar], use = "complete.obs")
 
 cat('<div class="block-box">\n')
-cat('<strong>Wat hier staat.</strong>', nrow(cmp_pairs), 'itemparen van tier 1',
-    'en 2 waarvan de twee kanten hetzelfde construct meten, met onze',
-    nrow(cmp_ours), 'respondenten naast de', format(LISS_N[["ap08a"]], big.mark = " "),
-    'van LISS.\n<br><br>\n')
+cat('<strong>Wat hier staat.</strong>', nrow(cmp_sets), 'constructen die aan',
+    'beide kanten gemeten zijn, met onze', nrow(cmp_ours), 'respondenten naast',
+    'de', format(LISS_N[["ap08a"]], big.mark = " "), 'van LISS.\n<br><br>\n')
+cat('<strong>Construct tegen construct, niet item tegen item.</strong> De',
+    'meeste van onze items hebben geen LISS-tweeling maar een LISS-<em>buurt</em>.',
+    'Onze alcoholschuif vat in één getal wat LISS over acht items verdeelt:',
+    'prijs, reclame, happy hours, supermarkten, sportkantines, jongeren vrijlaten',
+    'en een verbod. De LISS-kant van elke rij is daarom het gemiddelde van zijn',
+    'tegenhangers, en de α van dat gemiddelde staat erbij &mdash; een set die',
+    'niet samenhangt is een zwakke tegenhanger, en dat mag niet in een',
+    'gemiddelde verdwijnen.\n<br><br>\n')
 cat('<strong>Wat hier niet kan.</strong> Niemand vulde beide vragenlijsten in,',
     'dus de gebruikelijke convergentietoets &mdash; een item correleren met',
     'zijn tweelingitem binnen één respondent &mdash; bestaat niet. Wat wel kan',
     'is drieërlei: verdelingen naast elkaar leggen, kijken of dezelfde',
-    '<em>samenhang</em> tussen items terugkomt, en kijken of dezelfde soort',
-    'mensen er in beide datasets toegeeflijker uit komt. Alleen de eerste van',
-    'de drie lijdt onder het feit dat onze steekproeven jong en hoogopgeleid',
-    'zijn, en daar is de knop hieronder voor.\n<br><br>\n')
-cat('<strong>Wat het laat zien.</strong> Twee dingen, en het tweede is het',
-    'belangrijkste van dit rapport voor de instrumentontwikkeling.\n<br><br>\n')
-cat('<em>Eén.</em> De niveaus lopen fors uiteen &mdash; gemiddeld',
-    sprintf("%.2f", gap_raw), 'op een schaal van 0 tot 1 &mdash; en dat',
-    'verandert nauwelijks als je LISS naar onze leeftijdsopbouw weegt (',
-    sprintf("%.2f", gap_mat), '). Het verschil zit dus niet in de',
-    'leeftijdsopbouw van onze steekproeven.\n<br><br>\n')
-cat('<em>Twee.</em> De <em>richting</em> van vrijwel elk item komt in beide',
-    'datasets overeen &mdash;', sum(cmp_pairs$sleutel_klopt), 'van de',
-    nrow(cmp_pairs), 'paren sleutelen dezelfde kant op, en geen enkele',
-    'afwijking is onverklaard &mdash; maar de <em>sterkte</em> van de samenhang',
-    'tussen items niet (r =', sprintf("%.2f", r_struct), '). Bij ons hangt',
-    'vrijwel alles met alles samen; in LISS valt het domein uiteen in twee',
-    'dimensies die nauwelijks correleren. De items die het verschil maken zijn',
-    'precies de zorg- en schadebeperkingsitems. Zie de figuur hieronder en de',
-    'tab <em>Analyses</em>, die vanuit een andere kant hetzelfde zegt.\n<br><br>\n')
+    '<em>samenhang</em> tussen constructen terugkomt, en kijken of dezelfde',
+    'soort mensen er in beide datasets toegeeflijker uit komt.\n<br><br>\n')
+cat('<strong>Wat het laat zien.</strong> De niveaus lopen fors uiteen &mdash;',
+    'gemiddeld', sprintf("%.2f", gap_raw), 'op een schaal van 0 tot 1 &mdash;',
+    'en wegen naar onze samenstelling brengt dat op',
+    sprintf("%.2f", gap_wgt), '. Het verschil zit dus niet in wie we geworven',
+    'hebben. De samenhang tussen constructen repliceert deels: over alle paren',
+    'r =', sprintf("%.2f", r_all), ', maar dat cijfer verbergt twee groepen die',
+    'tegengesteld afwijken (zie de tweede figuur), en zonder de zorgitems is het',
+    sprintf("%.2f", r_rest), '.\n<br><br>\n')
 cat('<strong>Geen equating, geen IRT-koppeling.</strong> Andere steekproeven,',
     'andere jaren, geen ankerpersonen. Alles hier vergelijkt twee apart',
     'geschatte grootheden, en het rapport zegt er telkens bij welke twee.\n')
@@ -57,85 +58,132 @@ cat('</div>\n')
 
 ```{=html}
 <h2 id="vgl-niveaus">Niveaus: hetzelfde construct, twee steekproeven</h2>
-
-<div class="iv-controls" style="position:static">
-  <span class="fam-label fam-demo-txt">LISS-reeks</span>
-  <button class="iv-def-btn active" id="dumbbell-btn-ruw"
-          onclick="showDumbbell('ruw')">ruw &mdash; hele panel</button>
-  <button class="iv-def-btn" id="dumbbell-btn-gematcht"
-          onclick="showDumbbell('gematcht')">gewogen naar onze leeftijdsopbouw</button>
-  <div class="iv-legend">De blauwe stip verschuift; de roze staat vast. Wat de
-  stip beweegt is het deel van het verschil dat aan de leeftijdsopbouw van onze
-  steekproeven ligt &mdash; en dat blijkt weinig.</div>
-</div>
 ```
 
-::: {#dumbbell-ruw}
-```{r cmp-dumbbell-raw, fig.height=8.4}
-plot_dumbbell(cmp_pairs, matched = FALSE)
+```{r cmp-weights-note, results='asis'}
+cat('<div class="iv-controls">\n')
+cat('<span class="fam-label fam-demo-txt">LISS-reeks</span>\n')
+cat('<button class="iv-def-btn active" id="wt-btn-ruw"',
+    'onclick="showWeighted(\'ruw\')">ruw &mdash; hele panel</button>\n')
+cat('<button class="iv-def-btn" id="wt-btn-gewogen"',
+    'onclick="showWeighted(\'gewogen\')">gewogen naar onze samenstelling</button>\n')
+cat('<div class="iv-legend"><strong>De knop stuurt beide figuren hieronder.</strong>',
+    'Gewogen betekent: LISS geraked op vier marges tegelijk &mdash; leeftijd,',
+    'opleiding, politieke positie en stad &mdash; zodat het panel dezelfde',
+    'samenstelling krijgt als onze steekproef. Dat kost precisie:',
+    'de effectieve steekproefomvang zakt van',
+    format(LISS_N[["ap08a"]], big.mark = " "), 'naar',
+    format(round(attr(cmp_w, "n_effectief")), big.mark = " "),
+    sprintf("(%.0f%%).", 100 * attr(cmp_w, "n_effectief") / LISS_N[["ap08a"]]),
+    '<br><em>Opleiding is alleen in pilot 2 gevraagd</em>, dus 121 van onze 241',
+    'hebben geen waarde. "Onbekend" kan geen categorie zijn om op te matchen',
+    '&mdash; LISS heeft er nul &mdash; dus is het doel per marge berekend over',
+    'wie de vraag wél beantwoordde, en houdt een LISS-respondent zonder waarde',
+    'op die marge gewicht 1. Dat is een missing-at-random-aanname per marge.',
+    'Gewichten zijn afgekapt op 5.</div>\n')
+cat('</div>\n')
+```
+
+::: {.wt-ruw}
+```{r cmp-dumbbell-raw, fig.height=9.5}
+plot_dumbbell(cmp_sets, matched = FALSE)
 ```
 :::
 
-::: {#dumbbell-gematcht style="display:none"}
-```{r cmp-dumbbell-matched, fig.height=8.4}
-plot_dumbbell(cmp_pairs, matched = TRUE)
+::: {.wt-gewogen style="display:none"}
+```{r cmp-dumbbell-weighted, fig.height=9.5}
+plot_dumbbell(cmp_sets, matched = TRUE)
 ```
 :::
 
-```{r cmp-pairs-table, results='asis'}
-cat('<details><summary>De paren met hun cijfers</summary>\n\n')
-show <- cmp_pairs[c("our_variable", "liss_variable", "tier", "relation",
-                    "liss_schaal", "n_ons", "n_liss", "ons", "liss_ruw",
-                    "liss_gematcht", "verschil_gematcht", "omgekeerd_liss")]
-show[6:11] <- lapply(show[6:11], function(v)
-  if (is.numeric(v) && max(abs(v), na.rm = TRUE) <= 1) round(v, 3) else v)
-names(show) <- c("ons item", "LISS-item", "tier", "relatie", "LISS-schaal",
-                 "n ons", "n LISS", "ons", "LISS ruw", "LISS gewogen",
-                 "verschil", "LISS omgekeerd")
+```{r cmp-sets-table, results='asis'}
+cat('<details><summary>De constructen met hun cijfers</summary>\n\n')
+show <- cmp_sets[c("our_variable", "liss_study", "tier", "n_liss_items",
+                   "liss_items", "alpha_liss", "n_ons", "n_liss", "ons",
+                   "liss_ruw", "liss_gewogen", "verschil_gewogen")]
+for (v in c("alpha_liss", "ons", "liss_ruw", "liss_gewogen", "verschil_gewogen"))
+  show[[v]] <- round(show[[v]], 3)
+names(show) <- c("ons construct", "LISS-golf", "tier", "n items", "LISS-items",
+                 "alpha", "n ons", "n LISS", "ons", "LISS ruw", "LISS gewogen",
+                 "verschil")
 print(knitr::kable(show, row.names = FALSE, format = "html",
                    table.attr = 'class="table table-sm"'))
 cat('\n\n</details>\n')
 ```
 
 ```{=html}
-<h2 id="vgl-structuur">Samenhang tussen items: de sterkste toets, en de zwakste plek</h2>
+<h2 id="vgl-structuur">Samenhang tussen constructen: de sterkste toets, en de zwakste plek</h2>
 ```
 
-```{r cmp-structural, fig.height=6.8, fig.width=8}
-plot_structural_replication(cmp_sr)
+```{r cmp-structural-helper}
+# ggplotly() keeps the title and throws the subtitle and the caption away, and
+# those carry the finding. So the ggplot is built once, handed to plotly for the
+# hovering, and its subtitle and caption are re-emitted underneath as HTML.
+# Without plotly installed the plain ggplot is printed and nothing is lost.
+interactive_scatter <- function(p) {
+  if (!requireNamespace("plotly", quietly = TRUE)) return(p)
+  note <- paste0(
+    "<p style='color:#555;font-size:0.88em;margin-top:-6px'>",
+    gsub("\n", "<br>", p$labels$subtitle), "</p>",
+    "<p style='color:#777;font-size:0.8em'>",
+    gsub("\n", "<br>", p$labels$caption), "</p>")
+  p$labels$subtitle <- NULL; p$labels$caption <- NULL
+  htmltools::tagList(plotly::ggplotly(p, tooltip = "text"),
+                     htmltools::HTML(note))
+}
+```
+
+::: {.wt-ruw}
+```{r cmp-structural-raw, fig.height=6.8, fig.width=8}
+interactive_scatter(plot_structural_replication(cmp_sr))
+```
+:::
+
+::: {.wt-gewogen style="display:none"}
+```{r cmp-structural-weighted, fig.height=6.8, fig.width=8}
+interactive_scatter(plot_structural_replication(cmp_srw, weighted = TRUE))
+```
+:::
+
+```{r cmp-structural-table, results='asis'}
+cat('<details><summary>Alle', nrow(cmp_sr), 'constructparen</summary>\n\n')
+show <- cmp_sr[order(-abs(cmp_sr$verschil)),
+               c("ons_a", "ons_b", "r_ons", "r_liss", "verschil", "zorgpaar")]
+show[3:5] <- lapply(show[3:5], round, 3)
+show$zorgpaar <- ifelse(show$zorgpaar, "ja", "nee")
+names(show) <- c("construct A", "construct B", "r bij ons", "r in LISS",
+                 "verschil", "zorgitem betrokken")
+print(knitr::kable(show, row.names = FALSE, format = "html",
+                   table.attr = 'class="table table-sm"'))
+cat('\n\n</details>\n')
 ```
 
 ```{r cmp-structural-note, results='asis'}
-off <- cmp_sr[which.max(abs(cmp_sr$r_ons - cmp_sr$r_liss)), ]
-rest <- !cmp_sr$zorgpaar
-r_rest <- stats::cor(cmp_sr$r_ons[rest], cmp_sr$r_liss[rest], use = "complete.obs")
+off <- cmp_sr[which.max(abs(cmp_sr$verschil)), ]
+z <- cmp_sr$zorgpaar
+r_zorg <- stats::cor(cmp_sr$r_ons[z], cmp_sr$r_liss[z], use = "complete.obs")
+d_zorg <- mean(cmp_sr$verschil[z]); d_rest <- mean(cmp_sr$verschil[!z])
 
 cat('<div class="block-box"><strong>Waarom dit zwaarder weegt dan de niveaus.</strong>',
     'Of onze respondenten gemiddeld toegeeflijker antwoorden hangt af van wie we',
-    'geworven hebben. Of twee vragen zich <em>tot elkaar</em> verhouden zoals in',
-    'een kanssteekproef hangt af van het instrument. Het tweede is hier de',
-    'zwakke plek.\n<br><br>\n')
+    'geworven hebben. Of twee constructen zich <em>tot elkaar</em> verhouden',
+    'zoals in een kanssteekproef hangt af van het instrument.\n<br><br>\n')
+cat('<strong>Twee groepen, tegengesteld.</strong> Paren zonder zorgitem',
+    'repliceren redelijk (r =', sprintf("%.2f", r_rest), '), maar de verbanden',
+    'zijn in LISS <em>sterker</em> dan bij ons (gemiddeld',
+    sprintf("%+.2f", -d_rest), '). Paren mét een zorgitem repliceren nauwelijks',
+    '(r =', sprintf("%.2f", r_zorg), ') en daar zijn de verbanden juist bij ons',
+    'sterker (', sprintf("%+.2f", d_zorg), '). Omdat de twee wolken de andere',
+    'kant op wijken, is de correlatie over alles samen bijna nul &mdash; wat',
+    'zonder de kleuren als "geen structuur" zou lezen, terwijl er twee',
+    'structuren zijn.\n<br><br>\n')
 cat('<strong>Wat er misgaat, en waar.</strong> De grootste afwijking is',
     sprintf("<code>%s</code> &times; <code>%s</code>", off$ons_a, off$ons_b),
     sprintf("(r = %+.2f bij ons tegen %+.2f in LISS).", off$r_ons, off$r_liss),
-    'Vrijwel elke grote afwijking betreft een schadebeperkings- of zorgitem:',
-    'bij ons correleert <code>beliefs_heal_4</code> (heroïneverstrekking) sterk',
-    'met de beleidsschuiven, terwijl zijn LISS-tegenhanger',
-    '<code>ap08a099</code> (methadonverstrekking) daar rond nul mee correleert.',
-    'Laat je de zorgitems weg, dan loopt de rest wél mee (r =',
-    sprintf("%.2f", r_rest), ').\n<br><br>\n')
-rl <- cmp_pairs[!cmp_pairs$sleutel_klopt, ][1, ]
-if (nrow(cmp_pairs[!cmp_pairs$sleutel_klopt, ]))
-  cat('<strong>Hetzelfde patroon duikt op in de sleutelcontrole.</strong>',
-      sprintf("<code>%s</code> correleert %+.2f met onze eigen",
-              rl$our_variable, rl$r_anker_ons),
-      sprintf("toegeeflijkheidsmaat, maar zijn tegenhanger <code>%s</code>",
-              rl$liss_variable),
-      sprintf("slechts %+.2f met die van LISS.", rl$r_anker_liss),
-      'Het is dezelfde stelling &mdash; drugsgebruik als moreel probleem',
-      '&mdash; en bij ons draagt hij de dimensie, terwijl hij er in een',
-      'kanssteekproef los van staat.\n<br><br>\n')
-
+    'Bij ons correleert <code>beliefs_heal_4</code> (heroïneverstrekking) sterk',
+    'met de beleidsschuiven, terwijl zijn LISS-tegenhangers',
+    '<code>ap08a099</code> en <code>ap08a103</code> daar rond nul mee',
+    'correleren.\n<br><br>\n')
 cat('<strong>Twee lezingen, en beide moeten genoemd.</strong> Het kan zijn dat',
     'ons instrument twee dimensies samenperst die een kanssteekproef scheidt',
     '&mdash; dan hoort het beliefblok gesplitst te worden in tolerantie en',
@@ -179,13 +227,25 @@ cat('\n\n</details>\n')
 
 ```{=html}
 <script>
-function showDumbbell(which){
-  ['ruw','gematcht'].forEach(function(w){
-    var el = document.getElementById('dumbbell-' + w);
-    if(el) el.style.display = (w === which) ? '' : 'none';
-    var b = document.getElementById('dumbbell-btn-' + w);
+/* One button, both figures. The two versions of each are rendered into
+   .wt-ruw / .wt-gewogen blocks and swapped here rather than redrawn, so the
+   switch is instant and works with the static SVG as well as the plotly one. */
+function showWeighted(which){
+  ['ruw','gewogen'].forEach(function(w){
+    document.querySelectorAll('.wt-' + w).forEach(function(el){
+      el.style.display = (w === which) ? '' : 'none';
+    });
+    var b = document.getElementById('wt-btn-' + w);
     if(b) b.classList.toggle('active', w === which);
   });
+  /* A plotly widget laid out while its container was display:none has zero
+     width. Resizing after it becomes visible is what makes the tooltips land
+     on the right points. */
+  if(window.Plotly){
+    document.querySelectorAll('.wt-' + which + ' .plotly').forEach(function(el){
+      try { Plotly.Plots.resize(el); } catch(e) {}
+    });
+  }
 }
 </script>
 ```

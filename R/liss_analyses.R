@@ -164,17 +164,52 @@ LISS_POLICY_OUTCOMES <- c(
   cannabis_verkoop = "ap08a049",
   alcohol_verbod   = "ap08a061",
   cannabis_verbod  = "ap08a062",
-  harddrugs_verbod = "ap08a063"
+  harddrugs_verbod = "ap08a063",
+  legaal_2008      = "ap08a091"
 )
 
-liss_model_data <- function(data = liss) {
-  outcomes <- unname(LISS_POLICY_OUTCOMES)
+# The two 2012 outcomes. They are a DIFFERENT WAVE, so a model of them on 2008
+# predictors is fitted on the 1 693 panel members who answered both, and is
+# reported as its own group with its own n. Mixing them into the ap08a models'
+# 5 151 would compare an R-squared from 5 000 people with one from 1 600 as
+# though they were the same quantity.
+#
+# It is also a different question: these predict an attitude four years LATER
+# from the beliefs held in 2008, which is a small predictive-validity result
+# rather than a cross-sectional one.
+LISS_GD12A_OUTCOMES <- c(
+  cannabis_verkoop_2012 = "gd12a001",
+  legaal_2012           = "gd12a006"
+)
+
+liss_model_data <- function(data = liss, outcomes = unname(LISS_POLICY_OUTCOMES)) {
   beliefs  <- setdiff(LISS_BLOCKS$drugsbeleid, outcomes)
   values   <- LISS_BLOCKS$waarden
   demo     <- c("ap08a001", "geslacht", "oplcat", "sted")
+  five_pt  <- intersect(outcomes, liss_var("ap08a", c(49, 50, 61, 62, 63)))
 
   d <- data.frame(lapply(c(outcomes, beliefs, values, demo), function(v) {
     x <- as.numeric(data[[v]])
+    if (v %in% five_pt) harmonise(x, 1, 5) else
+      if (v %in% c(outcomes, beliefs)) harmonise(x, 1, 7) else x
+  }))
+  names(d) <- c(outcomes, beliefs, values, demo)
+  d <- d[stats::complete.cases(d), ]
+  list(frame = d, outcomes = outcomes,
+       predictors = c(beliefs, values, demo), n = nrow(d))
+}
+
+# Same predictors, 2012 outcomes, on the linked respondents.
+liss_model_data_2012 <- function(data = liss, data12 = liss12,
+                                 outcomes = unname(LISS_GD12A_OUTCOMES)) {
+  beliefs <- LISS_BLOCKS$drugsbeleid
+  values  <- LISS_BLOCKS$waarden
+  demo    <- c("ap08a001", "geslacht", "oplcat", "sted")
+  m <- liss_link(data[c("nomem_encr", beliefs, values, demo)],
+                 data12[c("nomem_encr", outcomes)])
+
+  d <- data.frame(lapply(c(outcomes, beliefs, values, demo), function(v) {
+    x <- as.numeric(m[[v]])
     if (v %in% outcomes) harmonise(x, 1, 5) else
       if (v %in% beliefs) harmonise(x, 1, 7) else x
   }))
@@ -184,10 +219,11 @@ liss_model_data <- function(data = liss) {
        predictors = c(beliefs, values, demo), n = nrow(d))
 }
 
-fit_liss_policy_models <- function(md = liss_model_data()) {
-  lapply(stats::setNames(names(LISS_POLICY_OUTCOMES),
-                         names(LISS_POLICY_OUTCOMES)), function(nm) {
-    y <- LISS_POLICY_OUTCOMES[[nm]]
+fit_liss_policy_models <- function(md = liss_model_data(),
+                                   labels = LISS_POLICY_OUTCOMES) {
+  labels <- labels[labels %in% md$outcomes]
+  lapply(stats::setNames(names(labels), names(labels)), function(nm) {
+    y <- labels[[nm]]
     f <- stats::as.formula(paste(y, "~", paste(md$predictors, collapse = " + ")))
     stats::step(stats::lm(f, data = md$frame), direction = "both", trace = 0)
   })

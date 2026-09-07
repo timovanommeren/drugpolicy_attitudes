@@ -1,17 +1,19 @@
-```{r setup-liss-analyses, include=FALSE}
+```{r setup-liss-analyses, message=FALSE, warning=FALSE}
 library(here)
-knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
                       fig.width = 9, dpi = 110)
 source(here("R", "liss_analyses.R"))
 source(here("R", "liss_comparison.R"))
 source(here("R", "liss_plots.R"))
 
-an_matrix <- liss_policy_matrix()
+an_matrix  <- liss_policy_matrix()
 an_quality <- liss_scale_quality(an_matrix)
-an_dim <- dimensionality()
-an_iv <- liss_involvement(m = an_matrix)
-an_md <- liss_model_data()
-an_fits <- fit_liss_policy_models(an_md)
+an_dim     <- dimensionality()
+an_iv      <- liss_involvement(m = an_matrix)
+an_md      <- liss_model_data()
+an_fits    <- fit_liss_policy_models(an_md)
+an_md12    <- liss_model_data_2012()
+an_fits12  <- fit_liss_policy_models(an_md12, LISS_GD12A_OUTCOMES)
 an_subscales <- utils::read.csv(here("subscale_labels.csv"),
                                 stringsAsFactors = FALSE)
 ```
@@ -41,7 +43,9 @@ cat('<strong>De hoofduitkomst.</strong> LISS splitst het domein ook in twee,',
     'tolerantie) komt vrijwel één op één terug; onze tweede (verwachte gevolgen',
     'van legalisering) niet, want LISS heeft er geen enkel item voor. Wat LISS',
     'in plaats daarvan als tweede dimensie heeft is <em>investeren in zorg</em>,',
-    'en die staat vrijwel loodrecht op de eerste.\n')
+    'en die staat vrijwel loodrecht op de eerste. Dezelfde breuklijn duikt in de',
+    'tab <em>Vergelijking</em> op als de reden dat de samenhang tussen',
+    'constructen daar maar half repliceert.\n')
 cat('</div>\n')
 ```
 
@@ -67,7 +71,7 @@ cat('<div class="block-box"><strong>Onze twee componenten, ter vergelijking.</st
     'aan hun eigen tweecomponentenoplossing geven:\n<ul>\n')
 for (i in seq_len(nrow(an_subscales)))
   cat("<li><strong>", an_subscales$label_nl[i], "</strong> &mdash; ",
-      substr(an_subscales$interpretation[i], 1, 240), "…</li>\n", sep = "")
+      an_subscales$interpretation[i], "</li>\n", sep = "")
 cat('</ul>\n')
 cat('<strong>Waar ze samenvallen en waar niet.</strong> RC1 hierboven loopt van',
     'handhaving en straf naar vrije keuze en legalisering: dat is onze',
@@ -75,7 +79,7 @@ cat('<strong>Waar ze samenvallen en waar niet.</strong> RC1 hierboven loopt van'
     'in LISS het willen investeren in zorg &mdash; geld voor behandeling,',
     'huisvesting, methadon, schone naalden. Onze RC2 gaat over wat er zou',
     '<em>gebeuren</em> als je legaliseert. Dat verschil is geen toeval: van de',
-    'tien belief-items van ons zonder LISS-tegenhanger gaan er zeven precies',
+    'belief-items van ons zonder LISS-tegenhanger gaan er zeven precies',
     'daarover. De dekkingstabel en deze figuur zeggen hetzelfde vanuit twee',
     'kanten.</div>\n')
 ```
@@ -83,7 +87,7 @@ cat('<strong>Waar ze samenvallen en waar niet.</strong> RC1 hierboven loopt van'
 ```{r an-dim-table, results='asis'}
 cat('<details><summary>Ladingen per item</summary>\n\n')
 show <- an_dim
-show$tekst <- substr(liss_wording[show$item], 1, 70)
+show$tekst <- unname(liss_wording[show$item])
 show <- show[c("item", "tekst", "RC1", "RC2", "verklaard")]
 show[3:5] <- lapply(show[3:5], round, 2)
 names(show) <- c("item", "stelling", "RC1", "RC2", "verklaarde variantie")
@@ -103,7 +107,7 @@ plot_scale_quality(an_quality)
 ```{r an-scale-table, results='asis'}
 cat('<details><summary>Item-rest, gemiddelde en alpha-zonder</summary>\n\n')
 show <- an_quality
-show$tekst <- substr(liss_wording[show$item], 1, 60)
+show$tekst <- unname(liss_wording[show$item])
 show <- show[c("item", "tekst", "omgekeerd", "r_rest", "gemiddelde", "sd",
                "alpha_zonder")]
 show[4:7] <- lapply(show[4:7], round, 3)
@@ -115,7 +119,7 @@ cat('\n\n</details>\n')
 ```
 
 ```{=html}
-<h2 id="an-betrokkenheid">Betrokkenheid tegen polarisatie</h2>
+<h2 id="an-betrokkenheid">Betrokkenheid tegen polarisatie, in het kort</h2>
 ```
 
 ```{r an-involvement, fig.height=5, fig.width=8}
@@ -130,29 +134,11 @@ cat('<div class="block-box"><strong>De richting klopt overal, de omvang is',
     'betrokkenheid correleert', sprintf("%.2f", r_ext), 'met extremiteit over',
     'de hele beleidsschaal. Dat is consistenter dan de eerdere analyse van',
     'precies deze dataset (2022) concludeerde, die de betrokkenheidsgrenzen op',
-    'de data zelf koos en op r ≈ 0,10 uitkwam; met derden in plaats van',
-    'ad-hocgrenzen, en met extremiteit over 23 items in plaats van enkele,',
-    'komt het signaal duidelijker naar voren.\n<br><br>\n')
-cat('<strong>Wat dat betekent voor ons instrument.</strong> Het effect bestaat',
-    'en is klein. Een betrokkenheidsmaat is dus de moeite waard om mee te',
-    'nemen, maar een studie die erop gaat sturen heeft een steekproef nodig die',
-    'een paar procent verklaarde variantie kan dragen. Onze drie',
-    'betrokkenheidsschuiven meten bovendien iets anders dan LISS: die van LISS',
-    'is gedragsmatig (praten, nieuws volgen), die van ons is persoonlijke',
-    'relevantie, kennis en stemgewicht.</div>\n')
-```
-
-```{r an-involvement-table, results='asis'}
-cat('<details><summary>Bimodaliteit en extremiteit per groep</summary>\n\n')
-show <- an_iv
-show$stelling <- substr(liss_wording[show$item], 1, 58)
-show <- show[c("item", "stelling", "betrokkenheid", "n", "bc", "extremiteit")]
-show[5:6] <- lapply(show[5:6], round, 3)
-names(show) <- c("item", "stelling", "betrokkenheid", "n", "bimodaliteit",
-                 "extremiteit")
-print(knitr::kable(show, row.names = FALSE, format = "html",
-                   table.attr = 'class="table table-sm"'))
-cat('\n\n</details>\n')
+    'de data zelf koos en op r ≈ 0,10 uitkwam.\n<br><br>\n')
+cat('<strong>Dit is de samenvatting; de volledige analyse staat in de tab',
+    '<em>Betrokkenheid</em></strong>, met per item de verdeling per',
+    'betrokkenheidskwartiel en de modaliteitsclassificatie, net als in de',
+    'pilotrapporten.</div>\n')
 ```
 
 ```{=html}
@@ -160,51 +146,83 @@ cat('\n\n</details>\n')
 ```
 
 ```{r an-models-intro, results='asis'}
-cat('<div class="block-box"><strong>Vier uitkomsten, hybride stapsgewijs.</strong>',
+cat('<div class="block-box"><strong>Zeven uitkomsten, hybride stapsgewijs.</strong>',
     'Dezelfde opzet als <code>R/linear_models.R</code>: één model per',
     'beleidsuitkomst, voorspellers gekozen met <code>step(direction = "both")</code>',
     'uit de', length(an_md$predictors), 'kandidaten &mdash; het beliefblok, de',
-    'demografie en de negen Schwartz-waarden. Alle modellen op dezelfde',
-    format(an_md$n, big.mark = " "), 'complete gevallen, zodat ze onderling',
-    'vergelijkbaar zijn.\n<br><br>\n')
-cat('<strong>Lees ze met de steekproefgrootte in het hoofd.</strong> Bij ruim',
-    'vijfduizend respondenten houdt stapsgewijze selectie bijna alles aan:',
-    'praktisch elke voorspeller haalt significantie. De tabellen hieronder tonen',
-    'daarom de acht sterkste voorspellers per model op |t|; de volledige',
-    'samenvatting staat eronder ingeklapt.</div>\n')
+    'demografie en de negen Schwartz-waarden.\n<br><br>\n')
+cat('<strong>Twee groepen, en ze worden niet vermengd.</strong> Vijf modellen',
+    'voorspellen een uitkomst uit 2008 en draaien op dezelfde',
+    format(an_md$n, big.mark = " "), 'complete gevallen. Twee voorspellen een',
+    'uitkomst uit <em>2012</em> uit overtuigingen van 2008 en draaien op de',
+    format(an_md12$n, big.mark = " "), 'panelleden die in beide golven zaten.',
+    'Die tweede groep is een kleine voorspellende-validiteitsuitkomst en geen',
+    'dwarsdoorsnede, dus hun R² hoort niet naast die van de eerste groep',
+    'gelegd te worden.\n<br><br>\n')
+cat('<strong>Alle behouden voorspellers staan in de tabel</strong>, gesorteerd',
+    'op |t|, met de volledige stellingtekst. Bij ruim vijfduizend respondenten',
+    'houdt stapsgewijze selectie bijna alles aan &mdash; praktisch elke',
+    'voorspeller haalt significantie &mdash; dus is het aantal behouden',
+    'voorspellers zelf weinig informatief; de bovenste rijen zijn dat wel.</div>\n')
 ```
 
-```{r an-models, results='asis'}
-MODEL_TITLES <- c(
-  cannabis_verkoop = "Cannabis mag in coffeeshops verkocht worden (ap08a049)",
-  alcohol_verbod   = "Alcoholgebruik moet verboden zijn (ap08a061)",
-  cannabis_verbod  = "Cannabisgebruik moet verboden zijn (ap08a062)",
-  harddrugs_verbod = "Gebruik van andere drugs moet verboden zijn (ap08a063)"
-)
-
-for (nm in names(an_fits)) {
-  fit <- an_fits[[nm]]
-  s <- summary(fit)
+```{r an-model-helper}
+# One table per model. Every retained predictor, sorted by |t|, with the item
+# wording in full - a truncated stelling is unreadable exactly where two items
+# differ only in their last few words, which in this block is often.
+model_table <- function(fit, md, label, id, wave_note) {
+  s  <- summary(fit)
   co <- as.data.frame(s$coefficients)
   co$term <- rownames(co)
   co <- co[co$term != "(Intercept)", ]
-  co <- co[order(-abs(co[["t value"]])), ][1:min(8, nrow(co)), ]
-  co$stelling <- ifelse(co$term %in% names(liss_wording),
-                        substr(liss_wording[co$term], 1, 58), "")
-  out <- data.frame(voorspeller = co$term, stelling = co$stelling,
-                    b = round(co$Estimate, 3),
-                    se = round(co[["Std. Error"]], 3),
-                    t = round(co[["t value"]], 1))
+  co <- co[order(-abs(co[["t value"]])), ]
+  out <- data.frame(
+    voorspeller = co$term,
+    stelling = ifelse(co$term %in% names(liss_wording),
+                      unname(liss_wording[co$term]), ""),
+    b  = round(co$Estimate, 3),
+    se = round(co[["Std. Error"]], 3),
+    t  = round(co[["t value"]], 1),
+    p  = format.pval(co[["Pr(>|t|)"]], digits = 2, eps = 1e-4),
+    stringsAsFactors = FALSE)
 
-  cat("\n\n<h3 id='an-model-", nm, "'>", MODEL_TITLES[[nm]], "</h3>\n", sep = "")
+  cat("\n\n<h3 id='an-model-", id, "'>", label, "</h3>\n", sep = "")
   cat("<p style='color:#555;font-size:0.9em'>R&sup2; = ",
-      sprintf("%.3f", s$r.squared), " &middot; ", length(stats::coef(fit)) - 1,
-      " van de ", length(an_md$predictors), " voorspellers behouden &middot; n = ",
-      format(an_md$n, big.mark = " "), "</p>\n", sep = "")
+      sprintf("%.3f", s$r.squared), " &middot; alle ", nrow(out), " behouden ",
+      "voorspellers van de ", length(md$predictors), " kandidaten &middot; n = ",
+      format(md$n, big.mark = " "), " &middot; ", wave_note, "</p>\n", sep = "")
   print(knitr::kable(out, row.names = FALSE, format = "html",
                      table.attr = 'class="table table-sm"'))
   cat("\n\n<details><summary>Volledige samenvatting</summary>\n\n```\n")
   print(s)
   cat("\n```\n\n</details>\n")
 }
+```
+
+```{r an-models, results='asis'}
+MODEL_TITLES <- c(
+  cannabis_verkoop = "Cannabis mag in coffeeshops verkocht worden (ap08a049, 2008)",
+  alcohol_verbod   = "Alcoholgebruik moet verboden zijn (ap08a061, 2008)",
+  cannabis_verbod  = "Cannabisgebruik moet verboden zijn (ap08a062, 2008)",
+  harddrugs_verbod = "Gebruik van andere drugs moet verboden zijn (ap08a063, 2008)",
+  legaal_2008      = "Drugsgebruik zou legaal moeten zijn (ap08a091, 2008)"
+)
+for (nm in names(an_fits))
+  model_table(an_fits[[nm]], an_md, MODEL_TITLES[[nm]], nm,
+              "uitkomst en voorspellers beide uit 2008")
+```
+
+```{r an-models-2012, results='asis'}
+MODEL_TITLES_2012 <- c(
+  cannabis_verkoop_2012 = "Cannabis mag in coffeeshops verkocht worden (gd12a001, 2012)",
+  legaal_2012           = "Drugsgebruik zou legaal moeten zijn (gd12a006, 2012)"
+)
+cat('<div class="block-box">De twee modellen hieronder voorspellen een',
+    'antwoord uit <strong>2012</strong> uit overtuigingen van <strong>2008</strong>,',
+    'op de', format(an_md12$n, big.mark = " "), 'panelleden die beide golven',
+    'invulden. Vergelijk hun R² met elkaar, niet met die van de vijf',
+    'modellen hierboven.</div>\n')
+for (nm in names(an_fits12))
+  model_table(an_fits12[[nm]], an_md12, MODEL_TITLES_2012[[nm]], nm,
+              "voorspellers uit 2008, uitkomst uit 2012")
 ```

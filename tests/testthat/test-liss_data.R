@@ -127,35 +127,85 @@ test_that("use_ever is the only clean common use variable", {
 })
 
 
-test_that("the comparison keys both sides and agrees with the crosswalk", {
+test_that("the comparison is set-to-set and stays on 0-1", {
   skip_no_liss()
   skip_if_not(file.exists(here::here("Data", "pilots_analysis.rds")),
               "Data/pilots_analysis.rds ontbreekt")
   ours <- ours_data()
-  cp <- comparison_pairs(ours)
+  cs <- comparison_sets(ours)
 
-  expect_gt(nrow(cp), 10)
-  expect_true(all(cp$ons >= 0 & cp$ons <= 1))
-  expect_true(all(cp$liss_ruw >= 0 & cp$liss_ruw <= 1))
-  expect_true(all(cp$liss_gematcht >= 0 & cp$liss_gematcht <= 1))
-  # The empirical keying and the hand-written `relation` are independent: one
-  # comes from each dataset's own correlation with its pro-liberalisation
-  # anchor, the other from reading the two question texts. Where they disagree
-  # WITHOUT one side being directionless, one row of the dumbbell chart is
-  # drawn backwards - and that must never happen silently.
-  expect_false(any(cp$sleutel_onverklaard))
-  # The one disagreement there is has an explanation, and it is a result:
-  # beliefs_soci_3 is central to our permissiveness dimension (-0.64 with the
-  # anchor) while its LISS counterpart is orthogonal to LISS's (-0.08).
-  expect_true(all(cp$richtingloos[!cp$sleutel_klopt]))
-  expect_lt(abs(cp$r_anker_liss[cp$liss_variable == "ap08a094"][1]), 0.10)
-  expect_gt(abs(cp$r_anker_ons[cp$our_variable == "beliefs_soci_3"][1]), 0.5)
+  expect_gt(nrow(cs), 10)
+  expect_equal(anyDuplicated(paste(cs$our_variable, cs$liss_study)), 0L)
+  for (v in c("ons", "liss_ruw", "liss_gewogen"))
+    expect_true(all(cs[[v]] >= 0 & cs[[v]] <= 1),
+                info = paste(v, "valt buiten 0-1"))
+  # A multi-item set reports the internal consistency of its own composite. A
+  # set that does not hang together is a weak counterpart, and averaging it
+  # would hide that unless the number comes out with it.
+  expect_true(all(is.na(cs$alpha_liss[cs$n_liss_items == 1])))
+  expect_true(all(!is.na(cs$alpha_liss[cs$n_liss_items > 1])))
+  # beliefs_13's seven gd12a attribution items are the weakest set in the
+  # table - PC1 explains only 26 % - and that has to be visible.
+  expect_lt(cs$alpha_liss[cs$our_variable == "beliefs_13"], 0.6)
+  expect_gt(cs$alpha_liss[cs$our_variable == "gedrag_beleid_p1_1"], 0.8)
+})
 
-  # Post-stratification weights are normalised to mean 1, so a weighted mean
-  # reads on the same scale as an unweighted one.
-  w <- liss_age_weights(ours)
-  expect_equal(mean(w, na.rm = TRUE), 1, tolerance = 1e-8)
+
+test_that("raking actually matches our marginals, and says what it cost", {
+  skip_no_liss()
+  skip_if_not(file.exists(here::here("Data", "pilots_analysis.rds")),
+              "Data/pilots_analysis.rds ontbreekt")
+  ours <- ours_data()
+  w <- liss_rake_weights(ours)
+
+  expect_equal(mean(w), 1, tolerance = 1e-8)
   expect_true(all(w >= 0))
+  expect_lte(max(w), attr(w, "afkap") * 1.001)
+  # The cap is applied INSIDE the raking loop. Applied afterwards it pulled the
+  # marginals up to 8 points off target, which is what the next block catches.
+  expect_lt(attr(w, "max_afwijking"), 0.005)
+  # The effective sample size is what the weighting cost, and it must be
+  # reported rather than left for the reader to guess.
+  n_eff <- attr(w, "n_effectief")
+  expect_lt(n_eff, nrow(liss))
+  expect_gt(n_eff, 1000)
+
+  # THE TEST THAT MATTERS: after raking, LISS's weighted marginals reproduce
+  # our own observed marginals. Without this the whole toggle is decoration.
+  f <- rake_factors(ours, liss)
+  for (m in RAKE_MARGINS) {
+    target <- prop.table(table(f$ours[[m]][!is.na(f$ours[[m]])]))
+    g <- f$liss[[m]]; obs <- !is.na(g)
+    got <- vapply(names(target), function(lv)
+      sum(w[obs & g == lv]) / sum(w[obs]), numeric(1))
+    expect_equal(unname(got), unname(as.numeric(target)), tolerance = 0.005,
+                 info = paste("marge", m, "matcht niet"))
+  }
+})
+
+
+test_that("drift is tested only where a paired test means something", {
+  skip_no_liss()
+  fr <- stability_frame()
+  dt <- drift_tests(fr)
+  rp <- liss_repeats()
+
+  expect_equal(nrow(dt), nrow(rp))
+  # The four items whose scale went from seven points to five get no test: a
+  # paired comparison of their means would be measuring the format change.
+  expect_equal(dt$toetsbaar, rp$scale_changed == "no")
+  expect_true(all(is.na(dt$p[!dt$toetsbaar])))
+  expect_true(all(!is.na(dt$p[dt$toetsbaar])))
+  # "Really moved" needs both bars. At n = 1 685 significance is nearly free,
+  # so an item that is significant but trivial must not be flagged.
+  expect_equal(dt$betekenisvol[dt$toetsbaar],
+               dt$p[dt$toetsbaar] < 0.05 &
+                 abs(dt$dz[dt$toetsbaar]) >= DRIFT_DZ_TRIVIAL)
+  expect_true(any(dt$p < 0.05 & abs(dt$dz) < DRIFT_DZ_TRIVIAL, na.rm = TRUE))
+  # The confidence interval brackets the estimate it belongs to.
+  ok <- dt$toetsbaar
+  expect_true(all(dt$onder[ok] <= dt$verschil[ok] &
+                    dt$verschil[ok] <= dt$boven[ok]))
 })
 
 
@@ -245,15 +295,35 @@ test_that("the stepwise models are fitted on one frame", {
   md <- liss_model_data()
   fits <- fit_liss_policy_models(md)
 
-  expect_equal(length(fits), 4L)
+  expect_equal(length(fits), length(LISS_POLICY_OUTCOMES))
   # step() compares models by AIC, which is only meaningful when they are
   # fitted on the same rows. The frame is completed once, up front, for that
   # reason - and every model must have used all of it.
   expect_true(all(vapply(fits, function(f) stats::nobs(f) == md$n, logical(1))))
   expect_true(all(vapply(fits, function(f) summary(f)$r.squared > 0.15,
                          logical(1))))
-  # No outcome may appear among its own predictors.
+  # No outcome may appear among its own predictors, or among another's.
+  for (nm in names(fits)) {
+    used <- names(stats::coef(fits[[nm]]))
+    expect_false(any(unname(LISS_POLICY_OUTCOMES) %in% used))
+  }
+})
+
+
+test_that("the 2012 outcomes are a separate group on their own respondents", {
+  skip_no_liss()
+  md12 <- liss_model_data_2012()
+  fits <- fit_liss_policy_models(md12, LISS_GD12A_OUTCOMES)
+
+  expect_equal(length(fits), 2L)
+  # These predict a 2012 answer from 2008 beliefs, so they can only be fitted
+  # on the panel members who answered both. Mixing their R-squared in with the
+  # 5 151-respondent models would compare two different things.
+  expect_lt(md12$n, liss_model_data()$n)
+  expect_gt(md12$n, 1000)
+  expect_true(all(vapply(fits, function(f) stats::nobs(f) == md12$n, logical(1))))
+  # The 2008 counterparts of the outcomes ARE allowed as predictors here - that
+  # is the point - but the outcome itself is not.
   for (nm in names(fits))
-    expect_false(LISS_POLICY_OUTCOMES[[nm]] %in%
-                   names(stats::coef(fits[[nm]])))
+    expect_false(LISS_GD12A_OUTCOMES[[nm]] %in% names(stats::coef(fits[[nm]])))
 })

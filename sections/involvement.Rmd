@@ -144,11 +144,20 @@ as it currently returns empty (<code>remode_stability()</code> reads
 ```{r involvement-data, echo=TRUE, results='asis'}
 # The analysis is in R/involvement.R; this chunk hands its result to the
 # browser, together with the script that draws the charts.
+#
+# The drawing code used to sit inline in all three pilot parents, in three
+# byte-identical copies. It is now involvement_browser.js and is inlined here,
+# beside the data it draws - the arrangement descriptives_browser.js already
+# had, and the reason a fourth report could reuse it without a fourth copy.
 source(here("R", "involvement.R"))
 
 cat('<script>window.IV_DATA = ',
     jsonlite::toJSON(iv_data, auto_unbox = TRUE, digits = 3, na = "null"),
     ';</script>', sep = '')
+cat('<script>',
+    paste(readLines(here("involvement_browser.js"), warn = FALSE),
+          collapse = "\n"),
+    '</script>', sep = '\n')
 ```
 
 ```{=html}

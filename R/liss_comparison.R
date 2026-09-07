@@ -1,17 +1,17 @@
 # =============================================================================
 # liss_comparison.R
 # -----------------------------------------------------------------------------
-# Our two pilots against the LISS probability panel, on the items that pair.
+# Our two pilots against the LISS probability panel, on the constructs that pair.
 #
 # WHAT CAN AND CANNOT BE ASKED HERE. Nobody answered both questionnaires, so the
 # usual convergent-validity test - correlate an item with its twin inside one
 # respondent - does not exist. Three things do:
 #
-#   1 marginal comparison   does the same question get the same answer
+#   1 marginal comparison   does the same construct get the same answer
 #                           distribution in a probability sample?
-#   2 structural replication does the same PAIR of questions relate to each
+#   2 structural replication does the same PAIR of constructs relate to each
 #                           other the same way in both datasets? This is the
-#                           strongest of the three, because it survives any
+#                           stronger of the two, because it survives any
 #                           difference in level between the samples.
 #   3 known groups          do age, education, urbanicity and vote sort people
 #                           the same way in both?
@@ -62,52 +62,124 @@ ours_range <- function(variable) {
   NULL
 }
 
-
-# -----------------------------------------------------------------------------
-# Post-stratification
-# -----------------------------------------------------------------------------
-# Our pilots are young; LISS runs from 16 to 95 with a median of 47. Comparing
-# raw marginals therefore measures two things at once - the instrument and the
-# sample - and the point of the toggle in the report is to separate them.
-#
-# WEIGHTING, NOT TRIMMING. LISS is re-weighted to our sample's age composition
-# rather than cut down to it, so all 5 616 respondents keep contributing and the
-# matched estimate is not built on a few hundred young panel members.
-#
-# The two age variables do not share their boundaries: ours starts at 18-24 and
-# splits 65-74 from 75+, LISS starts at 15-24 and stops at 65+. They agree on
-# six bands once our top two are merged, and LISS's under-15s - who have no
-# counterpart in a survey of adults - drop out.
-OURS_TO_LISS_AGEBAND <- c("18-24" = 2, "25-34" = 3, "35-44" = 4,
-                          "45-54" = 5, "55-64" = 6, "65-74" = 7, "75+" = 7)
-
-ours_ageband <- function(ours) {
-  # `leeftijd` carries its answer labels, so the band is read off the label's
-  # leading digits rather than off a code that changed between the pilots.
-  lab <- as.character(ours$leeftijd)
-  band <- rep(NA_real_, length(lab))
-  band[grepl("^18",  lab)] <- 2; band[grepl("^25", lab)] <- 3
-  band[grepl("^35",  lab)] <- 4; band[grepl("^45", lab)] <- 5
-  band[grepl("^55",  lab)] <- 6; band[grepl("^65|^75", lab)] <- 7
-  band
+# LISS's response format, READ FROM THE DATA rather than listed here. ap08a
+# mixes five-point items (012-063) with seven-point ones (064-109) and gd12a is
+# five-point throughout; a hand-kept list of which is which was fine when the
+# crosswalk named five LISS items and is a liability now that it names fifty.
+liss_item_max <- function(v, data) {
+  labs <- attr(data[[v]], "labels")
+  if (is.null(labs)) return(7)
+  max(as.numeric(labs))
 }
 
-# The weights themselves: our share of a band divided by LISS's share of it.
-# A band nobody in our sample falls into gets weight 0, which is correct - we
-# have nothing to say about how 80-year-olds would answer our questionnaire.
-liss_age_weights <- function(ours = ours_data(), data = liss) {
-  ours_band <- ours_ageband(ours)
-  liss_band <- as.numeric(data$lftdcat)
-  bands <- sort(unique(stats::na.omit(liss_band)))
-  p_ours <- prop.table(table(factor(ours_band, levels = bands)))
-  p_liss <- prop.table(table(factor(liss_band, levels = bands)))
-  w <- as.numeric(p_ours) / as.numeric(p_liss)
-  w[!is.finite(w)] <- 0
-  out <- w[match(liss_band, bands)]
-  out[is.na(out)] <- 0
-  # Normalised to mean 1 so that a weighted n reads on the same scale as an
-  # unweighted one.
-  out / mean(out, na.rm = TRUE)
+
+# -----------------------------------------------------------------------------
+# Post-stratification by raking
+# -----------------------------------------------------------------------------
+# Our pilots are young, urban and highly educated; LISS runs from 16 to 95 with
+# a median of 47. Comparing raw marginals therefore measures two things at once
+# - the instrument and the sample - and the toggle in the report exists to
+# separate them.
+#
+# RAKING, NOT CELL WEIGHTING. Age x education x politics x city is 6*3*2*3 = 108
+# cells for 241 respondents; most would be empty and the few that were not would
+# carry enormous weights. Iterative proportional fitting matches the four
+# MARGINAL distributions instead, which is the standard answer and needs no
+# package.
+#
+# MISSINGNESS IS HANDLED PER MARGIN, AND IT MATTERS. `opleiding` was asked only
+# in pilot 2, so 121 of our 241 have no value, while LISS has one for everyone.
+# "Unknown" therefore cannot be a category to match on - matching it would
+# require weighting LISS's zero unknowns up to half the sample. Instead each
+# margin's target is computed over OUR respondents who answered it, and a LISS
+# respondent missing that variable keeps weight 1 on that margin. That is a
+# missing-at-random assumption within each margin, and the report states it
+# rather than burying it here.
+RAKE_MARGINS <- c("leeftijd", "opleiding", "politiek", "stad")
+
+rake_factors <- function(ours, data) {
+  list(
+    ours = list(
+      leeftijd  = as.character(ours_ageband(ours)),
+      opleiding = as.character(ours_opleiding3(ours)),
+      politiek  = as.character(ours$politics),
+      stad      = as.character(ours_stad2(ours))
+    ),
+    liss = list(
+      leeftijd  = as.character(as.numeric(data$lftdcat)),
+      opleiding = as.character(liss_opleiding3(data$opleiding4)),
+      politiek  = as.character(data$politics),
+      stad      = as.character(data$stad2)
+    )
+  )
+}
+
+#
+# THE CAP GOES INSIDE THE LOOP, and finding that out is what the test was for.
+# Trimming a converged solution afterwards pulls the marginals straight back
+# off target - by up to 8 percentage points on age here - so the weights no
+# longer do the one thing they exist to do. Capping on every iteration instead
+# lets the remaining iterations re-fit around the cap, and the result is the
+# closest match achievable under it.
+#
+# The cap costs nothing here and buys precision. Inside the loop it does not
+# distort the fit - IPF simply redistributes onto other members of the same cell
+# - so the marginals still match exactly, and a TIGHTER cap gives a HIGHER
+# effective sample size: 5 leaves n_eff at about 1 750 where no cap at all
+# leaves it at 1 560. The residual is measured anyway, in `max_afwijking`,
+# because a future margin with a genuinely unreachable cell would show up there
+# instead of silently.
+liss_rake_weights <- function(ours = ours_data(), data = liss,
+                              margins = RAKE_MARGINS, trim = 5,
+                              iterations = 200, tol = 1e-7) {
+  f <- rake_factors(ours, data)
+  w <- rep(1, nrow(data))
+
+  targets <- lapply(margins, function(m) {
+    g <- f$ours[[m]]
+    prop.table(table(g[!is.na(g)]))
+  })
+  names(targets) <- margins
+
+  for (it in seq_len(iterations)) {
+    before <- w
+    for (m in margins) {
+      g   <- f$liss[[m]]
+      obs <- !is.na(g)
+      tot <- sum(w[obs])
+      if (!tot) next
+      for (lv in names(targets[[m]])) {
+        sel <- obs & g == lv
+        # A level our sample has and LISS does not would need an infinite
+        # weight; a level LISS has and we do not gets zero, which is correct -
+        # we have nothing to say about how that group would answer our
+        # questionnaire.
+        cur <- sum(w[sel]) / tot
+        if (!sum(sel) || cur == 0) next
+        w[sel] <- w[sel] * as.numeric(targets[[m]][lv]) / cur
+      }
+    }
+    # Trimming stops a handful of respondents in a thin cell from carrying the
+    # whole weighted estimate; renormalising keeps a weighted mean on the same
+    # scale as an unweighted one.
+    w <- pmin(w, trim * mean(w))
+    w <- w / mean(w)
+    if (max(abs(w - before)) < tol) break
+  }
+
+  # How far off the marginals still are, per level, after the cap.
+  gaps <- unlist(lapply(margins, function(m) {
+    g <- f$liss[[m]]; obs <- !is.na(g)
+    vapply(names(targets[[m]]), function(lv)
+      abs(sum(w[obs & g == lv]) / sum(w[obs]) - as.numeric(targets[[m]][lv])),
+      numeric(1))
+  }))
+  attr(w, "n_effectief")   <- sum(w)^2 / sum(w^2)
+  attr(w, "iteraties")     <- it
+  attr(w, "marges")        <- margins
+  attr(w, "max_afwijking") <- max(gaps)
+  attr(w, "afkap")         <- trim
+  w
 }
 
 weighted_mean <- function(x, w) {
@@ -115,51 +187,37 @@ weighted_mean <- function(x, w) {
   sum(x[ok] * w[ok]) / sum(w[ok])
 }
 
+weighted_cor <- function(x, y, w) {
+  ok <- !is.na(x) & !is.na(y) & !is.na(w) & w > 0
+  if (sum(ok) < 3) return(NA_real_)
+  x <- x[ok]; y <- y[ok]; w <- w[ok]
+  mx <- sum(w * x) / sum(w); my <- sum(w * y) / sum(w)
+  cov <- sum(w * (x - mx) * (y - my)) / sum(w)
+  cov / sqrt(sum(w * (x - mx)^2) / sum(w) * sum(w * (y - my)^2) / sum(w))
+}
+
 
 # -----------------------------------------------------------------------------
-# comparison_pairs()
+# Keying
 # -----------------------------------------------------------------------------
-# One row per comparable item pair: our mean, LISS's raw mean and LISS's
-# age-matched mean, all on 0-1.
-#
-# ONLY `same` AND `reversed` PAIRS QUALIFY. A `component_of` pair - our alcohol
-# slider against "supermarkets should sell no alcohol at all" - is a real
-# conceptual link but not two measurements of one quantity, so putting their
-# means side by side would invite a comparison the pairing does not support.
-# Those stay in the crosswalk and out of this chart. `different_object` is
-# excluded for the same reason, more so.
-#
-# Own-use items are excluded too, and separately: our window is the past year
-# and LISS's the past month, so §1.6's rule applies and they are shown in their
-# own block with both windows named.
-#
-# BOTH SIDES ARE ORIENTED BEFORE THEY ARE COMPARED, and this is the step it is
-# easiest to get wrong. `relation` in the crosswalk says how the LISS item
-# relates to OUR item; it says nothing about which end of either is the
-# permissive one. "Met meer politie zouden er minder problemen zijn" and "Mensen
-# mogen zelf beslissen" are both scored 1-7 with 7 = agree, and 7 means the
-# opposite thing on the two. Plotting them on one axis labelled "streng ...
-# toegeeflijk" without keying them first would draw half the chart backwards.
-#
-# So each item is keyed against its OWN dataset's general pro-liberalisation
-# measure - ours the mean of the six illegal-drug sliders, LISS's ap08a091 - and
-# flipped when it correlates negatively. That is symmetric, uses each sample's
-# own structure rather than an outside judgement, and is checked against
-# `relation`: the two sides of a `same` pair must end up flipped the same way
-# and the two sides of a `reversed` pair oppositely. `omgekeerd_ons` and
-# `omgekeerd_liss` record what happened so the section can show it.
+# Our item is turned so that high means more permissive, against our own
+# pro-liberalisation score. The LISS side is then turned to match OUR item via
+# the crosswalk's `relation` column, and finally flipped with our item if ours
+# was flipped. That composes correctly and, unlike keying both sides against
+# their own anchors, it does not quietly re-derive a direction the crosswalk
+# already states.
 ours_pro_score <- function(ours) {
   rowMeans(ours[c("beleid_cannabis", "beleid_psychedelica", "beleid_mdma",
                   "beleid_cocaine", "beleid_speed", "beleid_heroine")],
            na.rm = TRUE) / 100
 }
 
-# The threshold is LISS_KEY_THRESHOLD, defined and explained in liss_analyses.R:
-# an item is only turned around when it leans against the anchor by a margin,
-# because keying on the sign of a near-zero correlation is keying on noise.
-# Every pair used here clears it comfortably, and a test asserts that the
-# resulting flips still agree with the hand-written crosswalk.
-key_to <- function(x, anchor, threshold = 0.10) {
+# The threshold: an item is only turned around when it leans against the anchor
+# by a margin, because keying on the sign of a near-zero correlation is keying
+# on noise.
+LISS_KEY_BAND <- 0.10
+
+key_to <- function(x, anchor, threshold = LISS_KEY_BAND) {
   ok <- !is.na(x) & !is.na(anchor)
   if (sum(ok) < 3 || stats::sd(x[ok]) == 0)
     return(list(x = x, flipped = FALSE, r = NA_real_))
@@ -168,23 +226,38 @@ key_to <- function(x, anchor, threshold = 0.10) {
   else list(x = x, flipped = FALSE, r = r)
 }
 
-comparison_pairs <- function(ours = ours_data(), data = liss,
-                             pairs = liss_pairs(tier = 1:2)) {
-  p <- pairs[pairs$relation %in% c("same", "reversed") &
-               pairs$liss_study == "ap08a" &
-               pairs$our_block %in% c("beleid", "beliefs", "betrokkenheid",
-                                      "gedrag"), ]
-  if (!nrow(p)) return(p)
-  w          <- liss_age_weights(ours, data)
-  ours_anchor <- ours_pro_score(ours)
-  liss_anchor <- harmonise(data$ap08a091, 1, 7)
 
-  rows <- lapply(seq_len(nrow(p)), function(i) {
-    ov <- p$our_variable[i]
+# -----------------------------------------------------------------------------
+# comparison_sets()
+# -----------------------------------------------------------------------------
+# One row per (our item x LISS study): our mean, the LISS composite's raw mean
+# and its raked mean, all on 0-1, plus the composite's alpha.
+#
+# `component_of` and `different_object` sets are excluded, as before. A
+# conceptual link is not two measurements of one quantity, and putting their
+# means side by side would invite a comparison the pairing does not support.
+# Own-use items are excluded separately: our window is the past year and LISS's
+# the past month, so they are shown in their own block with both windows named.
+comparison_sets <- function(ours = ours_data(), data = liss, data12 = liss12,
+                            sets = liss_sets(),
+                            pairs = liss_pairs(),
+                            weights = NULL) {
+  s <- sets[sets$liss_study %in% c("ap08a", "gd12a") &
+              sets$our_block %in% c("beleid", "beliefs", "betrokkenheid",
+                                    "gedrag"), ]
+  if (!nrow(s)) return(NULL)
+  if (is.null(weights)) weights <- liss_rake_weights(ours, data)
+  ours_anchor <- ours_pro_score(ours)
+
+  rows <- lapply(seq_len(nrow(s)), function(i) {
+    ov    <- s$our_variable[i]
+    study <- s$liss_study[i]
+    src   <- if (study == "gd12a") data12 else data
+    # gd12a respondents are a different, smaller set of people; the raking
+    # weights are estimated on ap08a and do not apply to them.
+    w     <- if (study == "gd12a") rep(1, nrow(src)) else weights
+
     if (ov %in% names(DERIVED_OUR_VARIABLES)) {
-      # The one derived score used here: the mean of the six illegal-drug
-      # sliders, which is what ap08a091 ("drug use should be legal") is the
-      # single-item counterpart of. It is the anchor itself, so it never flips.
       x <- ours_anchor; flip_ours <- FALSE; r_ours <- 1
     } else {
       rng <- ours_range(ov)
@@ -193,49 +266,41 @@ comparison_pairs <- function(ours = ours_data(), data = liss,
       x <- k$x; flip_ours <- k$flipped; r_ours <- k$r
     }
 
-    scale_max <- if (p$liss_variable[i] %in% liss_var("ap08a", c(49, 50, 61, 62, 63))) 5 else 7
-    k <- key_to(harmonise(data[[p$liss_variable[i]]], 1, scale_max), liss_anchor)
-    y <- k$x; flip_liss <- k$flipped; r_liss_anchor <- k$r
+    members <- liss_set_members(ov, study, pairs)
+    Y <- vapply(seq_len(nrow(members)), function(j) {
+      v  <- members$liss_variable[j]
+      y  <- harmonise(src[[v]], 1, liss_item_max(v, src))
+      if (members$relation[j] == "reversed") 1 - y else y
+    }, numeric(nrow(src)))
+    colnames(Y) <- members$liss_variable
+    y <- rowMeans(Y, na.rm = TRUE)
+    y[is.nan(y)] <- NA_real_
+    if (flip_ours) y <- 1 - y
+
+    # The composite's own internal consistency. A set that does not hang
+    # together is a weak counterpart, and averaging it hides that unless the
+    # number is printed.
+    alpha <- NA_real_
+    if (ncol(Y) > 1 && requireNamespace("psych", quietly = TRUE))
+      alpha <- suppressMessages(suppressWarnings(
+        psych::alpha(Y, warnings = FALSE, check.keys = FALSE)$total$raw_alpha))
 
     data.frame(
-      our_variable = ov, our_block = p$our_block[i],
-      liss_variable = p$liss_variable[i], tier = p$tier[i],
-      relation = p$relation[i], liss_text_nl = p$liss_text_nl[i],
-      liss_schaal = paste0(scale_max, "-punts"),
-      omgekeerd_ons = flip_ours, omgekeerd_liss = flip_liss,
-      r_anker_ons = r_ours, r_anker_liss = r_liss_anchor,
+      our_variable = ov, our_block = s$our_block[i], liss_study = study,
+      tier = s$tier[i], n_liss_items = s$n_items[i],
+      liss_items = s$liss_items[i], liss_kort = s$liss_kort[i],
+      liss_text_nl = s$liss_text_nl[i],
+      omgekeerd_ons = flip_ours, r_anker_ons = r_ours, alpha_liss = alpha,
       n_ons = sum(!is.na(x)), n_liss = sum(!is.na(y)),
       ons = mean(x, na.rm = TRUE),
       liss_ruw = mean(y, na.rm = TRUE),
-      liss_gematcht = weighted_mean(y, w),
+      liss_gewogen = weighted_mean(y, w),
       stringsAsFactors = FALSE
     )
   })
   out <- do.call(rbind, rows)
-  out$verschil_ruw      <- out$ons - out$liss_ruw
-  out$verschil_gematcht <- out$ons - out$liss_gematcht
-  # The keying should agree with the recorded relation: the two sides of a
-  # `same` pair flip together, the two sides of a `reversed` pair oppositely.
-  out$sleutel_klopt <- ifelse(
-    out$relation == "same",
-    out$omgekeerd_ons == out$omgekeerd_liss,
-    out$omgekeerd_ons != out$omgekeerd_liss)
-
-  # WHEN IT DOES NOT AGREE, THAT IS USUALLY A RESULT AND NOT AN ERROR. An item
-  # is left unkeyed when it lies within the threshold band of its anchor, which
-  # means it has no direction on that dataset's permissiveness dimension at all.
-  # `beliefs_soci_3` (drug use is bad for our norms and values) sits at -0.64 on
-  # ours; its LISS counterpart ap08a094 (the drug problem is first of all a
-  # moral problem) sits at -0.08 on theirs. Same claim, central to our
-  # dimension, orthogonal to LISS's - which is the structural finding of this
-  # section arriving through the back door.
-  #
-  # So the mismatch is classified rather than merely flagged: `richtingloos`
-  # marks the pairs where at least one side has no direction, and only a
-  # mismatch WITHOUT that explanation is a bookkeeping error.
-  band <- 0.10
-  out$richtingloos <- abs(out$r_anker_ons) < band | abs(out$r_anker_liss) < band
-  out$sleutel_onverklaard <- !out$sleutel_klopt & !out$richtingloos
+  out$verschil_ruw     <- out$ons - out$liss_ruw
+  out$verschil_gewogen <- out$ons - out$liss_gewogen
   out[order(-abs(out$verschil_ruw)), ]
 }
 
@@ -243,59 +308,79 @@ comparison_pairs <- function(ours = ours_data(), data = liss,
 # -----------------------------------------------------------------------------
 # structural_replication()
 # -----------------------------------------------------------------------------
-# The strongest test available without shared respondents. For every pair of
-# comparable items, the correlation between them in our data and the correlation
-# between their LISS counterparts. If the two agree, the items are relating to
-# each other the same way in both samples, and that holds whatever the level
-# difference between the samples is.
+# The stronger test. For every pair of comparable constructs, the correlation
+# between them in our data and the correlation between their LISS composites. If
+# the two agree, the constructs relate to each other the same way in both
+# samples, whatever the level difference between them.
+#
+# ap08a only: a correlation needs both constructs measured on the same people,
+# and mixing a 2008 composite with a 2012 one would silently restrict every pair
+# to the 1 693 who answered both.
 structural_replication <- function(ours = ours_data(), data = liss,
-                                   pairs = comparison_pairs(ours, data)) {
-  if (is.null(pairs) || nrow(pairs) < 2) return(NULL)
-  # One LISS item may appear for two of ours (ap08a063 stands in for five
-  # sliders); a duplicate would put the same LISS correlation on the chart
-  # several times, so each LISS item is used once.
-  p <- pairs[!duplicated(pairs$liss_variable) & !duplicated(pairs$our_variable), ]
-
-  # Keyed exactly as in comparison_pairs(), so that a correlation's SIGN means
-  # the same thing on both axes of the scatter. Without this a pair of
-  # anti-worded items would correlate positively in both datasets and land on
-  # the identity line for the wrong reason.
+                                   sets = NULL, pairs = liss_pairs(),
+                                   weights = NULL, weighted = FALSE) {
+  if (is.null(sets)) sets <- liss_sets()
+  s <- sets[sets$liss_study == "ap08a" &
+              sets$our_block %in% c("beleid", "beliefs", "betrokkenheid",
+                                    "gedrag"), ]
+  if (is.null(s) || nrow(s) < 2) return(NULL)
+  if (is.null(weights)) weights <- liss_rake_weights(ours, data)
   ours_anchor <- ours_pro_score(ours)
-  liss_anchor <- harmonise(data$ap08a091, 1, 7)
+
+  # THE FLIP IS DECIDED ONCE, FROM THE RAW ITEM. Deciding it a second time from
+  # the already-keyed vector always answers "no" - it has just been turned the
+  # right way round - so the LISS composite was left pointing the other way and
+  # every pair involving an anti-worded item came out at r = -0.5 or worse.
+  # That is what this two-step exists to prevent.
+  flips <- vapply(s$our_variable, function(v) {
+    if (v %in% names(DERIVED_OUR_VARIABLES)) return(FALSE)
+    rng <- ours_range(v)
+    key_to(harmonise(ours[[v]], rng[["min"]], rng[["max"]]), ours_anchor)$flipped
+  }, logical(1))
 
   ours_vec <- function(v) {
     if (v %in% names(DERIVED_OUR_VARIABLES)) return(ours_anchor)
     rng <- ours_range(v)
-    key_to(harmonise(ours[[v]], rng[["min"]], rng[["max"]]), ours_anchor)$x
+    x <- harmonise(ours[[v]], rng[["min"]], rng[["max"]])
+    if (flips[[v]]) 1 - x else x
   }
-  liss_vec <- function(i) {
-    scale_max <- if (p$liss_variable[i] %in% liss_var("ap08a", c(49, 50, 61, 62, 63))) 5 else 7
-    key_to(harmonise(data[[p$liss_variable[i]]], 1, scale_max), liss_anchor)$x
+  liss_vec <- function(v) {
+    members <- liss_set_members(v, "ap08a", pairs)
+    Y <- vapply(seq_len(nrow(members)), function(j) {
+      nm <- members$liss_variable[j]
+      y  <- harmonise(data[[nm]], 1, liss_item_max(nm, data))
+      if (members$relation[j] == "reversed") 1 - y else y
+    }, numeric(nrow(data)))
+    out <- rowMeans(Y, na.rm = TRUE); out[is.nan(out)] <- NA_real_
+    if (flips[[v]]) 1 - out else out
   }
-  O <- sapply(p$our_variable, ours_vec)
-  L <- sapply(seq_len(nrow(p)), liss_vec)
-  colnames(L) <- p$liss_variable
 
-  # Which LISS items sit on the CARE dimension rather than the repression-
-  # tolerance one, decided by their own loadings rather than by eye. The
-  # analyses tab shows the two are near-orthogonal in LISS; marking the pairs
-  # that involve such an item is what turns the scatter below from a cloud into
-  # a mechanism.
+  O <- sapply(s$our_variable, ours_vec)
+  L <- sapply(s$our_variable, liss_vec)
+
   care <- character(0)
   dim <- tryCatch(dimensionality(data), error = function(e) NULL)
   if (!is.null(dim)) care <- dim$item[abs(dim$RC2) > abs(dim$RC1)]
 
-  combos <- utils::combn(nrow(p), 2)
+  combos <- utils::combn(nrow(s), 2)
   out <- data.frame(
-    ons_a = p$our_variable[combos[1, ]], ons_b = p$our_variable[combos[2, ]],
-    liss_a = p$liss_variable[combos[1, ]], liss_b = p$liss_variable[combos[2, ]],
+    ons_a = s$our_variable[combos[1, ]], ons_b = s$our_variable[combos[2, ]],
+    liss_a = s$liss_items[combos[1, ]],  liss_b = s$liss_items[combos[2, ]],
     r_ons = apply(combos, 2, function(k)
       stats::cor(O[, k[1]], O[, k[2]], use = "pairwise.complete.obs")),
     r_liss = apply(combos, 2, function(k)
-      stats::cor(L[, k[1]], L[, k[2]], use = "pairwise.complete.obs")),
+      if (weighted) weighted_cor(L[, k[1]], L[, k[2]], weights)
+      else stats::cor(L[, k[1]], L[, k[2]], use = "pairwise.complete.obs")),
     stringsAsFactors = FALSE
   )
-  out$zorgpaar <- out$liss_a %in% care | out$liss_b %in% care
+  # Which sets sit on the CARE dimension rather than the repression-tolerance
+  # one, decided by the LISS items' own loadings. Marking the pairs that involve
+  # one is what turns the scatter from a cloud into a mechanism.
+  in_care <- vapply(s$our_variable, function(v)
+    any(strsplit(s$liss_items[s$our_variable == v][1], ",")[[1]] %in% care),
+    logical(1))
+  out$zorgpaar <- in_care[out$ons_a] | in_care[out$ons_b]
+  out$verschil <- out$r_ons - out$r_liss
   out
 }
 
@@ -307,13 +392,9 @@ structural_replication <- function(ours = ours_data(), data = liss,
 # outcome is each dataset's own general pro-liberalisation measure: for LISS
 # ap08a091, for us the mean of the six illegal-drug sliders. They are different
 # questions, so what is compared is the SHAPE of the gradient across groups, not
-# the height of it - which is why the section plots them on a shared axis with
-# each series centred on its own overall mean.
+# the height of it - which is why each series is centred on its own mean.
 known_groups <- function(ours = ours_data(), data = liss) {
-  ours$.score <- rowMeans(ours[c("beleid_cannabis", "beleid_psychedelica",
-                                 "beleid_mdma", "beleid_cocaine",
-                                 "beleid_speed", "beleid_heroine")],
-                          na.rm = TRUE) / 100
+  ours$.score <- ours_pro_score(ours)
   liss_score <- harmonise(data$ap08a091, 1, 7)
 
   band_label <- c("2" = "18-24", "3" = "25-34", "4" = "35-44", "5" = "45-54",
@@ -330,7 +411,6 @@ known_groups <- function(ours = ours_data(), data = liss) {
       liss = mean(liss_score[as.character(liss_g) == l], na.rm = TRUE),
       stringsAsFactors = FALSE)))
   }
-
   # Each grouping is centred on the mean of the respondents who HAVE that
   # grouping variable, not on the pooled mean. `opleiding` was asked only in
   # pilot 2, which is also the less permissive of the two pilots; centring its
@@ -354,22 +434,29 @@ known_groups <- function(ours = ours_data(), data = liss) {
   )
 }
 
-# Education, on the three levels the two instruments actually agree on.
-#
-# NOT FOUR. LISS separates hbo from wo; our question separates bachelor from
-# master and puts "hbo/wo-bachelor" in one option, so a respondent with a wo
-# bachelor is indistinguishable from one with an hbo bachelor on our side. The
-# hbo/wo split is simply not identified in our data, and a four-level comparison
-# would be reading a distinction out of an option that does not draw it.
-#
-# `opleiding` was asked only in pilot 2, so half the pooled sample is NA here
-# and the section prints the n beside every point.
+# Our age bands, read off the answer LABELS rather than a code that changed
+# between the pilots. Ours starts at 18-24 and splits 65-74 from 75+; LISS
+# starts at 15-24 and stops at 65+, so the two agree on six bands once our top
+# two are merged.
+ours_ageband <- function(ours) {
+  lab <- as.character(ours$leeftijd)
+  band <- rep(NA_real_, length(lab))
+  band[grepl("^18",  lab)] <- 2; band[grepl("^25", lab)] <- 3
+  band[grepl("^35",  lab)] <- 4; band[grepl("^45", lab)] <- 5
+  band[grepl("^55",  lab)] <- 6; band[grepl("^65|^75", lab)] <- 7
+  band
+}
+
+# Education, on the three levels the two instruments actually agree on. NOT
+# four: LISS separates hbo from wo, our question puts "hbo/wo-bachelor" in one
+# option, so a wo bachelor is indistinguishable from an hbo bachelor on our
+# side. Asked only in pilot 2, so half the pooled sample is NA here.
 ours_opleiding3 <- function(ours) {
   lab <- as.character(ours$opleiding)
   out <- rep(NA_character_, length(lab))
-  out[grepl("basisonderwijs", lab)]                  <- "laag"
-  out[grepl("^havo|mbo-2", lab)]                     <- "midden"
-  out[grepl("bachelor|master|gepromoveerd", lab)]    <- "hoog"
+  out[grepl("basisonderwijs", lab)]               <- "laag"
+  out[grepl("^havo|mbo-2", lab)]                  <- "midden"
+  out[grepl("bachelor|master|gepromoveerd", lab)] <- "hoog"
   factor(out, levels = c("laag", "midden", "hoog"))
 }
 
@@ -414,25 +501,24 @@ RUN_STANDALONE <- sys.nframe() == 0 && !isTRUE(getOption("knitr.in.progress"))
 
 if (RUN_STANDALONE) {
   ours <- ours_data()
+  w <- liss_rake_weights(ours)
   cat("Onze gepoolde steekproef:", nrow(ours), "respondenten\n")
-  cat("Leeftijdsweging LISS: som =", round(sum(liss_age_weights(ours)), 1),
-      " (n =", nrow(liss), ")\n\n")
+  cat("Weging op", paste(attr(w, "marges"), collapse = " + "), "-",
+      attr(w, "iteraties"), "iteraties, effectieve n =",
+      round(attr(w, "n_effectief")), "van", nrow(liss),
+      sprintf("(%.0f%%)\n", 100 * attr(w, "n_effectief") / nrow(liss)))
+  cat("gewichten: min", round(min(w), 2), " max", round(max(w), 2), "\n\n")
 
-  cp <- comparison_pairs(ours)
-  cat("Vergelijkbare paren (tier 1-2, same/reversed):", nrow(cp), "\n")
-  print(format(cp[c("our_variable", "liss_variable", "tier", "relation",
-                    "ons", "liss_ruw", "liss_gematcht", "verschil_gematcht")],
-               digits = 2), row.names = FALSE)
+  cs <- comparison_sets(ours, weights = w)
+  cat("Vergelijkbare sets:", nrow(cs), "\n")
+  print(format(cs[c("our_variable", "liss_study", "tier", "n_liss_items",
+                    "alpha_liss", "ons", "liss_ruw", "liss_gewogen",
+                    "verschil_gewogen")], digits = 2), row.names = FALSE)
 
-  sr <- structural_replication(ours)
-  cat("\nStructurele replicatie:", nrow(sr), "itemparen, r(ons) vs r(LISS) =",
-      round(stats::cor(sr$r_ons, sr$r_liss, use = "complete.obs"), 2), "\n")
-
-  cat("\nBekende groepen\n")
-  print(format(known_groups(ours), digits = 2), row.names = FALSE)
-
-  dim <- dimensionality()
-  cat("\nDimensionaliteit van ap08a082-104: verklaarde variantie",
-      paste(round(100 * attr(dim, "variantie"), 1), collapse = "% / "), "%\n")
-  print(format(head(dim, 8), digits = 2), row.names = FALSE)
+  sr <- structural_replication(ours, sets = liss_sets(), weights = w)
+  cat("\nStructurele replicatie:", nrow(sr), "setparen, r(ons) vs r(LISS) =",
+      round(stats::cor(sr$r_ons, sr$r_liss, use = "complete.obs"), 2),
+      " zonder zorgparen:",
+      round(stats::cor(sr$r_ons[!sr$zorgpaar], sr$r_liss[!sr$zorgpaar],
+                       use = "complete.obs"), 2), "\n")
 }

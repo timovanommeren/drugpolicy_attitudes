@@ -1,9 +1,9 @@
-```{r setup-liss-coverage, include=FALSE}
+```{r setup-liss-coverage, message=FALSE, warning=FALSE}
 # Runs standalone and as a child of liss_report.Rmd. The crosswalk reads two
 # CSVs and touches no microdata, so this section knits on a machine that has
 # neither the LISS files nor the pilot export.
 library(here)
-knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
                       fig.width = 9, dpi = 110)
 source(here("R", "liss_crosswalk.R"))
 source(here("R", "liss_plots.R"))

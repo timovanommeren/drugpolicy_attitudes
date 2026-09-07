@@ -71,3 +71,6 @@ remode_stability_cache.rds
 # ---- files -----------------------------------------------------
 affectiveslider
 images
+# ---- LISS involvement caches, rebuilt by R/liss_involvement_browser.R -------
+liss_involvement_cache.rds
+liss_remode_cache.rds

@@ -104,10 +104,87 @@ test_that("the ap08a items in liss_repeats are also in the crosswalk", {
   # that LISS asked twice and that we can map should appear in both; the ones
   # that appear only in liss_repeats are the items with no counterpart of ours,
   # which is a fact about our instrument and is allowed.
+  #
+  # ap08a090 joined that list when beliefs_harm_1 lost its pairing: the gateway
+  # belief and support for the legal soft/hard distinction are different
+  # questions, so LISS asked ap08a090 twice and we ask nothing like it.
   in_crosswalk <- repeats$ap08a_variable %in% pairs$liss_variable
   expect_true(any(in_crosswalk))
   expect_setequal(repeats$ap08a_variable[!in_crosswalk],
-                  c("ap08a050", "ap08a051", "ap08a109"))
+                  c("ap08a050", "ap08a051", "ap08a090", "ap08a109"))
+})
+
+
+test_that("the deliberately unpaired items are out of the crosswalk", {
+  # LISS_NOT_PAIRED records three pairings that were made once and taken out.
+  # If one crept back in, the record would be describing a table it no longer
+  # matches, which is worse than not having the record at all.
+  for (i in seq_len(nrow(LISS_NOT_PAIRED))) {
+    ov   <- LISS_NOT_PAIRED$our_variable[i]
+    gone <- trimws(strsplit(LISS_NOT_PAIRED$overwogen[i], ",")[[1]])
+    have <- pairs$liss_variable[pairs$our_variable == ov]
+    expect_false(any(gone %in% have),
+                 info = paste(ov, "heeft weer een koppeling die eruit hoort"))
+  }
+  # And the six individual illegal-drug sliders have none: LISS has no item per
+  # substance, so only the mean over them has a counterpart.
+  sliders <- c("beleid_cocaine", "beleid_heroine", "beleid_mdma",
+               "beleid_speed", "beleid_psychedelica", "beleid_nicotine")
+  expect_false(any(sliders %in% pairs$our_variable))
+  expect_true("beleid_illegaal_mean" %in% pairs$our_variable)
+})
+
+
+test_that("liss_sets collapses the crosswalk without losing a member", {
+  sets <- liss_sets()
+
+  expect_equal(anyDuplicated(paste(sets$our_variable, sets$liss_study)), 0L)
+  # Every member of every set is a row of the crosswalk with the same our-item
+  # and study, and nothing is dropped or counted twice.
+  for (i in seq_len(nrow(sets))) {
+    members <- strsplit(sets$liss_items[i], ",")[[1]]
+    expect_equal(length(members), sets$n_items[i])
+    from_csv <- pairs$liss_variable[
+      pairs$our_variable == sets$our_variable[i] &
+        pairs$liss_study == sets$liss_study[i] &
+        pairs$relation %in% c("same", "reversed")]
+    expect_setequal(members, from_csv)
+  }
+  # The set's tier is the strongest of its members'.
+  for (i in seq_len(nrow(sets))) {
+    tiers <- pairs$tier[pairs$our_variable == sets$our_variable[i] &
+                          pairs$liss_study == sets$liss_study[i] &
+                          pairs$relation %in% c("same", "reversed")]
+    expect_equal(sets$tier[i], min(tiers))
+  }
+  # liss_set_members() returns exactly the rows liss_sets() summarised.
+  m <- liss_set_members("beleid_alcohol", "ap08a", pairs)
+  expect_equal(nrow(m), 8L)
+  expect_equal(sum(m$relation == "same"), 1L)   # only ap08a043 is permissive
+  expect_equal(m$liss_variable[m$relation == "same"], "ap08a043")
+})
+
+
+test_that("a multi-item set records a loading for every member", {
+  multi <- liss_sets()
+  multi <- multi[multi$n_items > 1, ]
+  expect_gt(nrow(multi), 3)
+  for (i in seq_len(nrow(multi))) {
+    d <- pairs[pairs$our_variable == multi$our_variable[i] &
+                 pairs$liss_study == multi$liss_study[i] &
+                 pairs$relation %in% c("same", "reversed"), ]
+    # Sets whose members are not obviously signed had their direction read off
+    # the set's own first principal component; the loading is stored so the
+    # judgement can be checked. Where every member is obvious - the two-item
+    # sets - no loading is required.
+    if (nrow(d) < 4) next
+    expect_false(any(is.na(d$pc1_lading)),
+                 info = paste(multi$our_variable[i], "mist een lading"))
+    # The recorded sign must agree with the recorded relation, relative to
+    # whichever member anchors the set.
+    same_sign <- sign(d$pc1_lading) == sign(d$pc1_lading[1])
+    expect_equal(same_sign, d$relation == d$relation[1])
+  }
 })
 
 

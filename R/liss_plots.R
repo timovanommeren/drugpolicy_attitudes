@@ -133,17 +133,21 @@ plot_tier_totals <- function(t = tier_totals(), coverage = coverage_ours_to_liss
 # One row per comparable pair, two dots on a shared 0-1 axis joined by a line.
 # Seventeen pairs fit in one screen; seventeen paired bar charts would not fit
 # in three.
-# Exactly two lines per row: the pair of variable names, then the LISS wording
-# truncated rather than wrapped. Wrapping made a long item spill onto the line
-# belonging to the row below it, which is worse than losing a few words.
+# The row label: our item, the LISS study and how many LISS items make up its
+# side, then the wording WRAPPED rather than truncated. Truncating threw away
+# the end of every long item; wrapping keeps it, at the cost of taller rows,
+# and the chart is sized for that.
 pair_label <- function(pairs) {
-  flip <- ifelse(pairs$omgekeerd_liss, " [omgekeerd]", "")
-  paste0(pairs$our_variable, "  ↔  ", pairs$liss_variable, flip, "\n",
-         str_trunc(pairs$liss_text_nl, 72))
+  count <- ifelse(pairs$n_liss_items > 1,
+                  sprintf(" (%d items, α %.2f)", pairs$n_liss_items,
+                          pairs$alpha_liss),
+                  "")
+  paste0(pairs$our_variable, "  ↔  ", pairs$liss_kort, count, "\n",
+         str_wrap(pairs$liss_text_nl, 78))
 }
 
 plot_dumbbell <- function(pairs, matched = FALSE) {
-  pairs$liss <- if (matched) pairs$liss_gematcht else pairs$liss_ruw
+  pairs$liss <- if (matched) pairs$liss_gewogen else pairs$liss_ruw
   pairs$gap  <- pairs$ons - pairs$liss
   pairs$label <- pair_label(pairs)
   pairs <- pairs[order(pairs$gap), ]
@@ -172,14 +176,17 @@ plot_dumbbell <- function(pairs, matched = FALSE) {
     labs(
       title = claim,
       subtitle = paste0(
-        if (matched) "LISS gewogen naar onze leeftijdsopbouw" else
-          "LISS ongewogen, hele panel",
+        if (matched)
+          "LISS geraked op leeftijd, opleiding, politiek en stad"
+        else "LISS ongewogen, hele panel",
         "; hoger = toegeeflijker, aan beide kanten gesleuteld"),
-      caption = paste("Elk paar meet hetzelfde construct met een ander",
-                      "antwoordformat (5-punts, 7-punts of een schuif\nvan",
-                      "0-100); de herschaling maakt ze plotbaar, niet",
-                      "uitwisselbaar.\n[omgekeerd] = het LISS-item is gespiegeld",
-                      "zodat hoog ook daar toegeeflijk betekent."),
+      caption = paste("De LISS-kant van een rij is het gemiddelde van zijn",
+                      "tegenhangers, elk eerst dezelfde kant op gedraaid;\nα is",
+                      "de interne consistentie daarvan, en een lage α betekent",
+                      "een zwakke tegenhanger.\nElk paar meet hetzelfde",
+                      "construct met een ander antwoordformat (5-punts,",
+                      "7-punts of een schuif van 0-100):\nde herschaling maakt",
+                      "ze plotbaar, niet uitwisselbaar."),
       x = NULL, y = NULL
     ) +
     theme_liss() +
@@ -194,39 +201,50 @@ plot_dumbbell <- function(pairs, matched = FALSE) {
 # The strongest test available without shared respondents, and it fits in one
 # scatter. A point on the identity line is a pair of items that relate to each
 # other the same way in both datasets.
-plot_structural_replication <- function(sr) {
-  r_all  <- stats::cor(sr$r_ons, sr$r_liss, use = "complete.obs")
-  rest   <- !sr$zorgpaar
-  r_rest <- if (sum(rest) > 2)
-    stats::cor(sr$r_ons[rest], sr$r_liss[rest], use = "complete.obs") else NA_real_
+plot_structural_replication <- function(sr, weighted = FALSE) {
+  rr <- function(rows) if (sum(rows) > 2)
+    stats::cor(sr$r_ons[rows], sr$r_liss[rows], use = "complete.obs") else NA_real_
+  r_zorg <- rr(sr$zorgpaar)
+  r_rest <- rr(!sr$zorgpaar)
+  d_zorg <- mean(sr$verschil[sr$zorgpaar], na.rm = TRUE)
+  d_rest <- mean(sr$verschil[!sr$zorgpaar], na.rm = TRUE)
   sr$soort <- ifelse(sr$zorgpaar, "met een zorgitem", "zonder zorgitem")
+  # The tooltip plotly picks up. ggplot ignores an unknown aesthetic with a
+  # warning, so it is passed through `text` inside aes() and suppressed there.
+  sr$tip <- sprintf("%s × %s\nons r = %+.2f\nLISS r = %+.2f\nverschil %+.2f",
+                    sr$ons_a, sr$ons_b, sr$r_ons, sr$r_liss, sr$verschil)
 
-  ggplot(sr, aes(x = r_liss, y = r_ons)) +
-    geom_hline(yintercept = 0, colour = "grey85") +
-    geom_vline(xintercept = 0, colour = "grey85") +
-    geom_abline(slope = 1, intercept = 0, colour = COL_ACCENT,
-                linetype = "22", linewidth = 0.7) +
-    geom_point(aes(colour = soort, shape = soort), alpha = 0.85, size = 2.8) +
-    scale_colour_manual(values = c("zonder zorgitem" = COL_LISS,
-                                   "met een zorgitem" = COL_OURS), name = NULL) +
-    scale_shape_manual(values = c("zonder zorgitem" = 16,
-                                  "met een zorgitem" = 17), name = NULL) +
-    coord_fixed(xlim = c(-0.15, 0.8), ylim = c(-0.15, 0.8)) +
-    labs(
-      title = "Bij ons hangt alles met alles samen, in LISS niet",
-      subtitle = sprintf(paste("%d itemparen, r = %.2f%s.\nBoven de lijn:",
-                               "sterker verband bij ons dan in LISS."),
-                         nrow(sr), r_all,
-                         if (is.na(r_rest)) "" else
-                           sprintf(" — zonder de zorgitems %.2f", r_rest)),
-      caption = paste("Zorgitems zijn de LISS-items die hoger laden op de",
-                      "tweede component (zorg)\ndan op de eerste",
-                      "(repressie-tolerantie). Zij drijven de afwijking: wat in",
-                      "ons\ninstrument één toegeeflijkheidsdimensie lijkt, valt",
-                      "in een kanssteekproef in tweeën."),
-      x = "correlatie in LISS", y = "correlatie bij ons"
-    ) +
-    theme_liss()
+  suppressWarnings(
+    ggplot(sr, aes(x = r_liss, y = r_ons, text = tip)) +
+      geom_hline(yintercept = 0, colour = "grey85") +
+      geom_vline(xintercept = 0, colour = "grey85") +
+      geom_abline(slope = 1, intercept = 0, colour = COL_ACCENT,
+                  linetype = "22", linewidth = 0.7) +
+      geom_point(aes(colour = soort, shape = soort), alpha = 0.85, size = 2.8) +
+      scale_colour_manual(values = c("zonder zorgitem" = COL_LISS,
+                                     "met een zorgitem" = COL_OURS), name = NULL) +
+      scale_shape_manual(values = c("zonder zorgitem" = 16,
+                                    "met een zorgitem" = 17), name = NULL) +
+      coord_fixed(xlim = c(-0.2, 0.85), ylim = c(-0.2, 0.85)) +
+      labs(
+        title = "De twee soorten paren wijken tegengesteld af",
+        subtitle = sprintf(paste0(
+          "Zonder zorgitem: r = %.2f, en LISS's verbanden zijn %s sterker",
+          " (gemiddeld %+.2f).\nMet een zorgitem: r = %.2f, en die van ons",
+          " zijn sterker (%+.2f).%s"),
+          r_rest, if (d_rest < 0) "juist" else "minder", -d_rest,
+          r_zorg, d_zorg,
+          if (weighted) "\nLISS-correlaties gewogen." else ""),
+        caption = paste("Zorgitems zijn de LISS-items die hoger laden op de",
+                        "tweede component (zorg) dan op de eerste\n",
+                        "(repressie-tolerantie). Boven de lijn is het verband",
+                        "sterker bij ons, eronder sterker in LISS.\nDat de twee",
+                        "wolken tegengesteld afwijken is waarom de correlatie",
+                        "over alle paren samen bijna nul is."),
+        x = "correlatie in LISS", y = "correlatie bij ons"
+      ) +
+      theme_liss()
+  )
 }
 
 
@@ -302,11 +320,17 @@ plot_known_groups <- function(kg) {
 # The headline: drift against stability, one labelled point per item. Seven
 # points, so it stays readable, and it separates "stable and static" from
 # "unstable" from "really moved" in one look.
-plot_drift_stability <- function(st) {
+plot_drift_stability <- function(st, tests = NULL) {
   st$naam <- sub("^ap08a", "", st$item)
   st$wissel <- ifelse(st$schaalwissel == "yes", "schaal veranderd (7 → 5)",
                       "zelfde schaal")
-  moved <- st$item[which.max(abs(st$delta))]
+  # The claim about movement comes from drift_tests() when it is available, not
+  # from eyeballing the largest delta. The largest delta belongs to an item
+  # whose scale changed between the waves and which therefore cannot be tested
+  # at all - saying "only that one moved" would be reading a format change as an
+  # opinion change.
+  moved <- if (!is.null(tests)) tests$item[which(tests$betekenisvol)] else
+    st$item[which.max(abs(st$delta))]
 
   ggplot(st, aes(x = delta, y = r)) +
     geom_vline(xintercept = 0, colour = "grey85") +
@@ -323,9 +347,10 @@ plot_drift_stability <- function(st) {
       title = paste("Vier jaar later staan de meeste items vrijwel stil —",
                     "maar los meten ze zwak"),
       subtitle = sprintf(paste("Zes van de zeven bewogen minder dan 0.07 op",
-                               "0-1; alleen %s verschoof merkbaar (%+.2f)"),
-                         sub("^ap08a", "", moved),
-                         st$delta[st$item == moved]),
+                               "0-1; %s"),
+                         if (!length(moved)) "geen enkel verschil is groot genoeg om iets te betekenen"
+                         else sprintf("alleen %s bewoog echt (zie de toetsen hieronder)",
+                                      paste(sub("^ap08a", "", moved), collapse = " en "))),
       caption = paste("n ≈ 1 685 panelleden per item, in beide golven",
                       "gemeten. De stippellijn bij r = 0.5 is een gebruikelijke",
                       "ondergrens\nvoor een bruikbaar los item; vier van de",
@@ -368,72 +393,6 @@ plot_ceiling <- function(st) {
     theme_liss()
 }
 
-# The instrument argument, in one bar chart: aggregating six noisy items beats
-# the best of them.
-plot_composite_bars <- function(st, cp) {
-  d <- rbind(
-    data.frame(naam = sub("^ap08a", "", st$item), r = st$r,
-               soort = ifelse(st$in_somscore, "los item (in somscore)",
-                              "los item (buiten somscore)")),
-    data.frame(naam = sprintf("somscore\nvan %d", cp$n_items), r = cp$r,
-               soort = "somscore")
-  )
-  d <- d[order(d$r), ]
-  d$naam <- factor(d$naam, levels = d$naam)
-
-  ggplot(d, aes(x = r, y = naam, fill = soort)) +
-    geom_col(width = 0.72) +
-    geom_text(aes(label = sprintf("%.2f", r)), hjust = -0.25, size = 3.1,
-              colour = "grey25") +
-    scale_fill_manual(values = c("somscore" = COL_ACCENT,
-                                 "los item (in somscore)" = COL_LISS,
-                                 "los item (buiten somscore)" = COL_MUTED),
-                      name = NULL) +
-    scale_x_continuous(limits = c(0, 0.78), expand = expansion(mult = c(0, 0.02))) +
-    labs(
-      title = sprintf(paste("Zes items samen zijn stabieler dan het beste",
-                            "item apart (%.2f tegen %.2f)"),
-                      cp$r, cp$r_items_best),
-      subtitle = sprintf(paste("Hertestcorrelatie over vier jaar, n = %d.",
-                               "Alpha %.2f in 2008 en %.2f in 2012."),
-                         cp$n, cp$alpha_2008, cp$alpha_2012),
-      caption = paste("Dit is het directe argument voor meerdere items per",
-                      "construct, gemeten op Nederlandse drugsbeleidsattitudes",
-                      "zelf.\nap08a051 valt buiten de somscore: de zwakste",
-                      "lading, en inhoudelijk niet over strengheid van beleid."),
-      x = "hertestcorrelatie 2008 → 2012", y = NULL
-    ) +
-    theme_liss() +
-    theme(panel.grid.major.y = element_blank())
-}
-
-# How people move, not just how much. The diagonal is outlined so staying put
-# reads as a shape rather than as a number to look up.
-plot_transitions <- function(tables, labels) {
-  d <- do.call(rbind, lapply(names(tables), function(nm) {
-    t <- tables[[nm]]; t$item <- labels[[nm]]; t
-  }))
-  ggplot(d, aes(x = naar_2012, y = van_2008)) +
-    geom_tile(aes(fill = aandeel), colour = "white", linewidth = 0.6) +
-    geom_tile(data = d[d$diagonaal, ], fill = NA, colour = COL_ACCENT,
-              linewidth = 0.8) +
-    facet_wrap(~ item, nrow = 1) +
-    scale_fill_gradient(low = "#F4F7FA", high = COL_LISS, name = "aandeel",
-                        labels = scales::percent_format(accuracy = 1)) +
-    scale_x_continuous(breaks = 1:5) + scale_y_continuous(breaks = 1:5) +
-    labs(
-      title = "Wie verandert, schuift een categorie op — hij springt niet",
-      subtitle = paste("Antwoord in 2008 tegen antwoord in 2012, voor de drie",
-                       "items waarvan de 5-puntsschaal ongewijzigd bleef"),
-      caption = paste("1 = helemaal oneens, 5 = helemaal eens. De oranje rand",
-                      "is de diagonaal: precies hetzelfde antwoord in beide",
-                      "golven."),
-      x = "2012", y = "2008"
-    ) +
-    theme_liss() +
-    theme(panel.grid = element_blank())
-}
-
 # Coefficient plots, used twice so that "who changed" and "what does a 2008
 # answer still predict" read as one family rather than two conventions.
 plot_coefficients <- function(d, title, subtitle, caption,
@@ -456,37 +415,64 @@ plot_coefficients <- function(d, title, subtitle, caption,
     theme(panel.grid.major.y = element_blank())
 }
 
-# Drift as a slope chart: where each item sat in 2008 and where it sat in 2012.
-plot_drift_slope <- function(st) {
+# Drift as a slope chart, with the two questions a slope chart cannot answer on
+# its own answered on it: is the movement distinguishable from zero, and is it
+# big enough to matter.
+#
+# At n = 1 685 significance is nearly free, so the marker encodes BOTH tests -
+# filled means p < 0.05 AND |dz| >= 0.10 - and the confidence interval is drawn
+# on the 2012 end so the reader can see how little room there is. The four items
+# whose scale changed are hollow and dashed: for them a paired test would be
+# measuring the format change, so none is run.
+plot_drift_slope <- function(st, tests) {
+  st <- merge(st, tests[c("item", "toetsbaar", "onder", "boven", "p", "dz",
+                          "betekenisvol")], by = "item")
+  st$status <- ifelse(!st$toetsbaar, "niet toetsbaar (schaal 7 → 5)",
+                      ifelse(st$betekenisvol, "significant en niet triviaal",
+                             "verschil verwaarloosbaar"))
   d <- rbind(
     data.frame(item = st$item, golf = "2008", waarde = st$m_2008,
-               wissel = st$schaalwissel),
+               status = st$status, lo = NA_real_, hi = NA_real_),
     data.frame(item = st$item, golf = "2012", waarde = st$m_2012,
-               wissel = st$schaalwissel)
+               status = st$status,
+               lo = st$m_2008 + st$onder, hi = st$m_2008 + st$boven)
   )
   d$naam <- sub("^ap08a", "", d$item)
   ends <- d[d$golf == "2012", ]
+  moved <- st$item[which(st$betekenisvol)]
 
   ggplot(d, aes(x = golf, y = waarde, group = item)) +
-    geom_line(aes(linetype = wissel), colour = COL_LISS, linewidth = 0.9) +
-    geom_point(colour = COL_LISS, size = 2.4) +
-    geom_text(data = ends, aes(label = naam), hjust = -0.3, size = 3,
+    geom_line(aes(linetype = status), colour = COL_LISS, linewidth = 0.9) +
+    geom_errorbar(aes(ymin = lo, ymax = hi), width = 0.06, colour = COL_ACCENT,
+                  linewidth = 0.6, na.rm = TRUE) +
+    geom_point(aes(shape = status), colour = COL_LISS, size = 2.6, fill = "white") +
+    geom_text(data = ends, aes(label = naam), hjust = -0.35, size = 3,
               colour = "grey25") +
-    scale_linetype_manual(values = c(no = "solid", yes = "22"),
-                          labels = c(no = "zelfde schaal",
-                                     yes = "schaal veranderd (7 → 5)"),
+    scale_shape_manual(values = c("significant en niet triviaal" = 16,
+                                  "verschil verwaarloosbaar" = 1,
+                                  "niet toetsbaar (schaal 7 → 5)" = 4),
+                       name = NULL) +
+    scale_linetype_manual(values = c("significant en niet triviaal" = "solid",
+                                     "verschil verwaarloosbaar" = "solid",
+                                     "niet toetsbaar (schaal 7 → 5)" = "22"),
                           name = NULL) +
     scale_y_continuous(limits = c(0, 1)) +
-    scale_x_discrete(expand = expansion(add = c(0.25, 0.75))) +
+    scale_x_discrete(expand = expansion(add = c(0.25, 0.8))) +
     labs(
-      title = "Tussen 2008 en 2012 verschoof alleen legalisering merkbaar",
-      subtitle = paste("Gemiddelde per item op 0-1, dezelfde", nrow(st),
-                       "items bij dezelfde panelleden"),
-      caption = paste("Vier items werden in 2012 op vijf punten gesteld in",
-                      "plaats van zeven. Voor die vier is een deel van het",
-                      "verschil\neen schaaleffect, niet een meningsverandering",
-                      "— precies het probleem dat onze schuiven naast de",
-                      "LISS-schalen ook hebben."),
+      title = if (length(moved))
+        sprintf("Van de drie toetsbare items bewoog alleen %s echt",
+                paste(sub("^ap08a", "", moved), collapse = " en "))
+      else "Geen van de toetsbare items bewoog noemenswaardig",
+      subtitle = sprintf(paste("Gemiddelde per item op 0-1 bij dezelfde",
+                               "%s panelleden; oranje = 95%%-interval\nvoor het",
+                               "verschil. Gevuld = p < 0.05 én |dz| ≥ %.2f."),
+                         format(max(st$n), big.mark = " "), DRIFT_DZ_TRIVIAL),
+      caption = paste("Bij ruim 1 600 gekoppelde respondenten is vrijwel elk",
+                      "verschil significant, dus de effectgrootte beslist.\nDe",
+                      "vier gekruiste items werden in 2012 op vijf punten",
+                      "gesteld in plaats van zeven: voor die vier zou een",
+                      "gepaarde\ntoets het formaatverschil meten in plaats van",
+                      "een meningsverandering, dus is er geen uitgevoerd."),
       x = NULL, y = "gemiddelde (0-1)"
     ) +
     theme_liss()
@@ -535,9 +521,12 @@ plot_likert_block <- function(data, columns, scale, wording, title,
   score <- rowSums(prop * matrix(seq_along(lab), nrow(prop), ncol(prop),
                                  byrow = TRUE))
   ord <- columns[order(score)]
+  # Wrapped, not truncated. A cut-off item label is unreadable exactly where it
+  # matters - the end of a statement is usually what makes it specific - so the
+  # rows get taller instead and the section sizes its figures for that.
   short <- function(col) {
     txt <- if (!is.null(wording) && !is.na(wording[col])) wording[[col]] else col
-    paste0(sub("^ap08a", "", col), "  ", str_trunc(txt, 62))
+    paste0(sub("^ap08a", "", col), "  ", str_wrap(txt, 78))
   }
   d$item <- factor(d$item, levels = ord, labels = vapply(ord, short, character(1)))
   d$optie <- factor(d$optie, levels = lab)

@@ -1,6 +1,6 @@
-```{r setup-liss-descriptives, include=FALSE}
+```{r setup-liss-descriptives, message=FALSE, warning=FALSE}
 library(here)
-knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
                       fig.width = 10, dpi = 110)
 source(here("R", "liss_data.R"))
 source(here("R", "liss_plots.R"))
@@ -106,7 +106,7 @@ cat('</div>\n')
 <h2 id="desc-drugsbeleid">Drugsbeleid</h2>
 ```
 
-```{r desc-drugsbeleid, fig.height=7.2, results='asis'}
+```{r desc-drugsbeleid, fig.height=11.5, results='asis'}
 liss_block_figures("drugsbeleid"); liss_block_table("drugsbeleid")
 ```
 
@@ -114,7 +114,7 @@ liss_block_figures("drugsbeleid"); liss_block_table("drugsbeleid")
 <h2 id="desc-verbod">Verbod en verkoop</h2>
 ```
 
-```{r desc-verbod, fig.height=2.8, results='asis'}
+```{r desc-verbod, fig.height=4.2, results='asis'}
 liss_block_figures("verbod_en_verkoop"); liss_block_table("verbod_en_verkoop")
 ```
 
@@ -122,7 +122,7 @@ liss_block_figures("verbod_en_verkoop"); liss_block_table("verbod_en_verkoop")
 <h2 id="desc-verantwoordelijk">Verantwoordelijkheid en strengheid</h2>
 ```
 
-```{r desc-verantwoordelijk, fig.height=2.6, results='asis'}
+```{r desc-verantwoordelijk, fig.height=3.6, results='asis'}
 liss_block_figures("verantwoordelijk"); liss_block_table("verantwoordelijk")
 ```
 
@@ -130,7 +130,7 @@ liss_block_figures("verantwoordelijk"); liss_block_table("verantwoordelijk")
 <h2 id="desc-acceptatie">Acceptatie van gebruik</h2>
 ```
 
-```{r desc-acceptatie, fig.height=2.3, results='asis'}
+```{r desc-acceptatie, fig.height=2.8, results='asis'}
 liss_block_figures("acceptatie"); liss_block_table("acceptatie")
 ```
 
@@ -138,7 +138,7 @@ liss_block_figures("acceptatie"); liss_block_table("acceptatie")
 <h2 id="desc-betrokkenheid">Betrokkenheid en vertrouwen</h2>
 ```
 
-```{r desc-betrokkenheid, fig.height=2.6, results='asis'}
+```{r desc-betrokkenheid, fig.height=3.4, results='asis'}
 liss_block_figures("betrokkenheid"); liss_block_table("betrokkenheid")
 ```
 
@@ -146,7 +146,7 @@ liss_block_figures("betrokkenheid"); liss_block_table("betrokkenheid")
 <h2 id="desc-omgeving">Gebruik in de eigen omgeving</h2>
 ```
 
-```{r desc-omgeving, fig.height=2.8, results='asis'}
+```{r desc-omgeving, fig.height=3.8, results='asis'}
 liss_block_figures("omgeving"); liss_block_table("omgeving")
 ```
 
@@ -154,7 +154,7 @@ liss_block_figures("omgeving"); liss_block_table("omgeving")
 <h2 id="desc-eigen-gebruik">Eigen gebruik</h2>
 ```
 
-```{r desc-eigen-gebruik, fig.height=4.4, results='asis'}
+```{r desc-eigen-gebruik, fig.height=6.2, results='asis'}
 liss_block_figures("eigen_gebruik"); liss_block_table("eigen_gebruik")
 ```
 
@@ -162,7 +162,7 @@ liss_block_figures("eigen_gebruik"); liss_block_table("eigen_gebruik")
 <h2 id="desc-waarden">Schwartz-waarden</h2>
 ```
 
-```{r desc-waarden, fig.height=3.6, results='asis'}
+```{r desc-waarden, fig.height=5.0, results='asis'}
 cat('<div class="block-box">Deze negen items komen in de descriptieve tab',
     'alleen ter kennisname. Ze zijn LISS\' eigen construct, wij vragen niets',
     'wat erop lijkt, en ze worden in dit rapport uitsluitend als voorspeller',

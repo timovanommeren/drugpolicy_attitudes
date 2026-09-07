@@ -106,6 +106,88 @@ liss_repeats <- function() {
 
 
 # -----------------------------------------------------------------------------
+# liss_sets()
+# -----------------------------------------------------------------------------
+# The crosswalk collapsed to ONE ROW PER (our item x LISS study).
+#
+# WHY THE COMPARISON IS SET-TO-SET AND NOT ITEM-TO-ITEM. Most of our items do
+# not have a LISS twin; they have a LISS *neighbourhood*. Our alcohol slider
+# runs from prohibition to free sale in one number, and LISS spends eight items
+# on the same ground - price, advertising, happy hours, supermarkets, sports
+# canteens, letting young people decide, and an outright ban. Comparing our
+# slider against each of those separately would put eight rows on a chart that
+# is answering one question, and would let the answer depend on which of the
+# eight a reader happened to look at.
+#
+# So the LISS side of a comparison is the MEAN of its member items, each turned
+# to point the same way as ours first. `n_items` and the members are carried
+# along, and the comparison prints the set's own alpha, because a set that does
+# not hang together makes a weak counterpart and that has to be visible rather
+# than hidden inside an average.
+#
+# The `relation` column is what does the turning, which is what it was always
+# for: "same" means high on the LISS item goes with high on ours, "reversed"
+# means it goes with low. For the sets whose members are not obviously signed -
+# the seven gd12a attribution items behind beliefs_13 above all - the direction
+# was read off the set's own first principal component and the loading is in
+# `pc1_lading` beside it.
+liss_sets <- function(pairs = liss_pairs(), relations = c("same", "reversed")) {
+  p <- pairs[pairs$relation %in% relations, ]
+  if (!nrow(p)) return(NULL)
+  key <- paste(p$our_variable, p$liss_study, sep = "|")
+  out <- do.call(rbind, lapply(unique(key), function(k) {
+    d <- p[key == k, ]
+    data.frame(
+      our_variable = d$our_variable[1], our_block = d$our_block[1],
+      liss_study   = d$liss_study[1],
+      tier         = min(d$tier),
+      n_items      = nrow(d),
+      liss_items   = paste(d$liss_variable, collapse = ","),
+      relations    = paste(d$relation, collapse = ","),
+      # A compact name for the set, and one representative statement. A chart
+      # row has two lines and no more, so a ten-item set cannot list itself;
+      # naming the first member and counting the rest says which set it is,
+      # and the sentence underneath says what the set is about. The full list
+      # is one column to the left, in `liss_items`.
+      liss_kort = if (nrow(d) == 1) d$liss_variable[1] else
+        paste0(d$liss_variable[1], " + ", nrow(d) - 1, " andere"),
+      liss_text_nl = if (nrow(d) == 1) d$liss_text_nl[1] else
+        paste0("bijv. ", d$liss_text_nl[1]),
+      stringsAsFactors = FALSE
+    )
+  }))
+  out[order(out$our_block, out$tier, out$our_variable), ]
+}
+
+# The members of one set, in the order the CSV lists them.
+liss_set_members <- function(our_variable, study, pairs = liss_pairs()) {
+  d <- pairs[pairs$our_variable == our_variable & pairs$liss_study == study &
+               pairs$relation %in% c("same", "reversed"), ]
+  d[c("liss_variable", "relation", "tier", "pc1_lading", "liss_text_nl")]
+}
+
+
+# -----------------------------------------------------------------------------
+# Pairings deliberately NOT made
+# -----------------------------------------------------------------------------
+# Recorded so the decision is not re-litigated every time someone reads the two
+# item lists side by side. All three were in the crosswalk once and were taken
+# out: each pairs a belief about what regulation would CAUSE with support for a
+# particular policy, and those are different questions however similar the
+# subject matter looks.
+LISS_NOT_PAIRED <- data.frame(
+  our_variable = c("beliefs_harm_1", "beliefs_heal_2", "beliefs_heal_3"),
+  overwogen    = c("ap08a090, gd12a005", "ap08a098", "ap08a055, ap08a056"),
+  reden = c(
+    "Onze stap-van-cannabis-naar-harddrugs is een opstaptheorie over individuen; ap08a090 vraagt naar steun voor het wettelijke onderscheid tussen soft- en harddrugs. Een overtuiging tegenover een beleidsvoorkeur.",
+    "beliefs_heal_2 gaat over het effect van regulering op stigma en hulpzoekgedrag; ap08a098 is steun voor meer behandelaanbod. Het effect van een maatregel tegenover de wenselijkheid ervan.",
+    "beliefs_heal_3 gaat over het effect van regulering op de toegang van jongeren; ap08a055-060 is steun voor specifiek jongerenbeleid rond drugs."
+  ),
+  stringsAsFactors = FALSE
+)
+
+
+# -----------------------------------------------------------------------------
 # harmonise()
 # -----------------------------------------------------------------------------
 # Every comparison in this report puts a five-point item, a seven-point item and

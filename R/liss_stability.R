@@ -132,14 +132,68 @@ stability_table <- function(frame = stability_frame(), repeats = liss_repeats())
 
 
 # -----------------------------------------------------------------------------
+# drift_tests()
+# -----------------------------------------------------------------------------
+# Is the 2008 -> 2012 movement statistically distinguishable from zero, and is
+# it large enough to care about? Two different questions, and at n = 1 685 they
+# have different answers: a shift of 0.01 on a 0-1 scale is significant and
+# means nothing.
+#
+# So both are reported - a paired t-test with a confidence interval on the mean
+# difference, and Cohen's dz, which is the effect size for a paired design. An
+# item counts as having really moved only if it clears both bars.
+#
+# THE FOUR RESCALED ITEMS GET NO TEST. Their response scale went from seven
+# points to five between the waves, so a paired comparison of their means is
+# measuring the format change as much as the respondents. Testing them anyway
+# would be exactly the error this report warns about everywhere else, so they
+# come back with NA and the chart draws them as untestable rather than as null
+# results.
+DRIFT_DZ_TRIVIAL <- 0.10
+
+drift_tests <- function(frame = stability_frame(), repeats = liss_repeats()) {
+  rows <- lapply(seq_len(nrow(repeats)), function(i) {
+    item <- repeats$ap08a_variable[i]
+    testable <- repeats$scale_changed[i] == "no"
+    a <- frame[[paste0(item, "_08")]]
+    b <- frame[[paste0(item, "_12")]]
+    ok <- !is.na(a) & !is.na(b)
+
+    out <- data.frame(item = item, toetsbaar = testable, n = sum(ok),
+                      verschil = NA_real_, onder = NA_real_, boven = NA_real_,
+                      p = NA_real_, dz = NA_real_, betekenisvol = NA,
+                      stringsAsFactors = FALSE)
+    if (!testable || sum(ok) < 3) return(out)
+
+    d  <- b[ok] - a[ok]
+    tt <- stats::t.test(d)
+    out$verschil <- unname(tt$estimate)
+    out$onder <- tt$conf.int[1]; out$boven <- tt$conf.int[2]
+    out$p  <- tt$p.value
+    out$dz <- unname(tt$estimate) / stats::sd(d)
+    out$betekenisvol <- out$p < 0.05 && abs(out$dz) >= DRIFT_DZ_TRIVIAL
+    out
+  })
+  do.call(rbind, rows)
+}
+
+
+# -----------------------------------------------------------------------------
 # stability_composite()
 # -----------------------------------------------------------------------------
 # The six keyed items as one pro-liberalisation score, retested.
 #
-# This is the number the instrument argument rests on. Single items on
-# peripheral topics retest at r = 0.24; if a six-item mean clears the best
-# single item, that is direct evidence for a multi-item scale, measured on Dutch
-# drug-policy attitudes rather than borrowed from a textbook.
+# NOT SHOWN IN THE REPORT, AND DELIBERATELY SO. A six-item mean retests better
+# than any of its members, but that is mostly a length effect: Spearman-Brown
+# predicts it from the mean inter-item correlation alone, whether or not the
+# items are any good. A LISS proposal is judged on marginal value per minute of
+# panel time, so "our items are better together" argues for the wrong thing -
+# they are better together because there are more of them. What informs which
+# items to propose is the PER-ITEM retest table above, and that is what the
+# report shows.
+#
+# It stays here because who_changed() needs a single per-respondent change
+# score, and a composite is a less noisy one than any single item.
 #
 # Items keyed `anti` are reversed before averaging, so high always means more
 # permissive. `ap08a051` is excluded: it has the weakest loading of the seven and
@@ -186,31 +240,6 @@ stability_composite <- function(frame = stability_frame(), repeats = liss_repeat
     score_2008   = ca,
     score_2012   = cb
   )
-}
-
-
-# -----------------------------------------------------------------------------
-# transition_table()
-# -----------------------------------------------------------------------------
-# Who moved where, for one of the three items whose five-point scale survived.
-# A correlation says how much movement there was; this says what kind - whether
-# people drift a category or cross the midpoint.
-transition_table <- function(item, frame = stability_frame()) {
-  a <- frame[[paste0(item, "_08_ruw")]]
-  b <- frame[[paste0(item, "_12_ruw")]]
-  if (is.null(a) || is.null(b))
-    stop(item, " heeft geen ruwe codes: de schaal veranderde tussen de golven")
-  ok <- !is.na(a) & !is.na(b)
-  tab <- table(factor(a[ok], 1:5), factor(b[ok], 1:5))
-  out <- as.data.frame(tab, stringsAsFactors = FALSE)
-  names(out) <- c("van_2008", "naar_2012", "n")
-  out$van_2008  <- as.integer(out$van_2008)
-  out$naar_2012 <- as.integer(out$naar_2012)
-  out$aandeel   <- out$n / sum(out$n)
-  out$diagonaal <- out$van_2008 == out$naar_2012
-  attr(out, "n") <- sum(ok)
-  attr(out, "op_diagonaal") <- sum(out$n[out$diagonaal]) / sum(out$n)
-  out
 }
 
 

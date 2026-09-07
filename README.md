@@ -22,10 +22,11 @@ questions can be dropped before the main study.
 The instrument changed between the pilots — the belief items were regrouped into
 four matrix blocks, an emotion option was dropped, two topics were added, and an
 education question appeared — so each has its own data layer. Everything
-downstream is shared: all three reports knit the same files from `sections/`,
-against whichever dataset is in scope.
+downstream is shared: the three pilot reports knit the same files from
+`sections/`, against whichever dataset is in scope.
 
-Each report is a single self-contained HTML file with four tabs:
+Each is a single self-contained HTML file. The three pilot reports carry four
+tabs:
 
 - **Descriptive report** — every item, with charts that split by demographic
   group at the click of a button
@@ -34,6 +35,8 @@ Each report is a single self-contained HTML file with four tabs:
   regressions, network
 - **Appendix** (pilot 1) / **Invultijd** — substance and emotion groupings,
   respectively completion-time analysis
+
+The LISS report carries six, listed in §*Benchmarking against LISS* below.
 
 ## Pooling the two pilots
 
@@ -62,15 +65,27 @@ Health and Politics core modules from 2025/26 — plus the background variables
 for each fieldwork month, which join every respondent.
 
 Two things come out of it. The **crosswalk** in `liss_crosswalk.csv` says which
-of our items LISS already asks: 5 near-verbatim, 22 same-construct, 41 with no
-counterpart at all. And because `gd12a` repeats seven `ap08a` items verbatim
-four years later, **1 693 panel members answered the same drug-policy questions
-twice** — the only retest data in this project, and the only place any of these
-items gets a reliability figure.
+of our items LISS already asks: 5 near-verbatim, 17 same-construct, 14 loosely
+related, 49 with no counterpart at all. It maps **construct to construct**, not
+item to item — our alcohol slider covers in one number what LISS spends eight
+items on, so the LISS side of a comparison is the mean of its counterparts and
+the report prints that composite's α beside it.
+
+And because `gd12a` repeats seven `ap08a` items verbatim four years later,
+**1 693 panel members answered the same drug-policy questions twice** — the only
+retest data in this project, and the only place any of these items gets a
+reliability figure. Of the three whose response scale survived into 2012, one
+moved by more than a trivial amount.
 
 Like `ITEM_CROSSWALK`, the two tables in `liss_crosswalk.csv` and
 `liss_repeats.csv` are judgements rather than derivations, so they are versioned
 and tested rather than computed.
+
+Its six tabs run in the order they support each other: **Dekking** (what
+exists) → **Descriptives** (what LISS says) → **Vergelijking** (does our
+instrument agree) → **Stabiliteit** (does any of it hold over time) →
+**Betrokkenheid** (the involvement × bimodality browser, as in the pilot
+reports) → **Analyses** (what structure is in there).
 
 **The LISS microdata is not in this repository and cannot be.** It is licensed,
 this repository is public, and the files live in `secondary_data/LISS/` beside
@@ -92,6 +107,7 @@ R/                  computation: builds data structures, returns objects
   liss_stability.R    the 2008 -> 2012 retest, and what 2008 still predicts
   liss_comparison.R   our pilots against the panel
   liss_analyses.R     the pilot analyses, re-run on LISS
+  liss_involvement_browser.R  the involvement x bimodality cube, for LISS
   liss_plots.R        every figure in the LISS report
   *.R                 one file per analysis (time, trends, factors, ...)
 sections/           presentation: one .Rmd per report section, shared by all
@@ -99,6 +115,8 @@ tests/              testthat; `Rscript tests/run_tests.R`
 *.Rmd               the four parent reports that knit the sections
 liss_crosswalk.csv  the hand-made item mapping, beside item_metadata.csv
 descriptives_browser.js   draws the interactive charts client-side
+involvement_browser.js    draws the involvement x bimodality browser; inlined
+                          by sections/involvement.Rmd and its LISS twin
 ```
 
 The dividing line is deliberate: a chunk that ends in `ggplot()` or `kable()`
@@ -134,7 +152,7 @@ Rscript R/liss_coverage_export.R   # -> Data/export/liss_coverage.xlsx, figures/
 Tests:
 
 ```
-Rscript tests/run_tests.R      # 1041 tests
+Rscript tests/run_tests.R      # 1137 tests
 ```
 
 The LISS tests skip themselves when `secondary_data/LISS/` is absent, so the

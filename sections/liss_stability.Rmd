@@ -1,12 +1,13 @@
-```{r setup-liss-stability, include=FALSE}
+```{r setup-liss-stability, message=FALSE, warning=FALSE}
 library(here)
-knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
                       fig.width = 9, dpi = 110)
 source(here("R", "liss_stability.R"))
 source(here("R", "liss_plots.R"))
 
 st_frame <- stability_frame()
 st_table <- stability_table(st_frame)
+st_drift <- drift_tests(st_frame)
 st_comp  <- stability_composite(st_frame)
 st_who   <- who_changed(st_frame, st_comp)
 st_long  <- long_horizon()
@@ -19,8 +20,8 @@ st_attr  <- attrition_check()
 
 ```{r stab-intro, results='asis'}
 n_link <- attr(st_frame, "n_linked")
-n_stil <- sum(abs(st_table$delta) < 0.07)
 n_zwak <- sum(st_table$r < 0.5)
+n_echt <- sum(st_drift$betekenisvol, na.rm = TRUE)
 
 cat('<div class="block-box">\n')
 cat('<strong>Waarom dit een eigen analyse is.</strong> Dit is de enige plek in',
@@ -29,25 +30,24 @@ cat('<strong>Waarom dit een eigen analyse is.</strong> Dit is de enige plek in',
     'produceren valt. LISS stelde zeven van zijn drugsbeleidsvragen uit 2008 in',
     'februari 2012 opnieuw;', format(n_link, big.mark = " "), 'panelleden',
     'beantwoordden beide golven.\n<br><br>\n')
+cat('<strong>Waar je het voor kunt gebruiken.</strong> Als er straks een',
+    'deelverzameling van onze vragenlijst aan LISS wordt voorgesteld, is dit de',
+    'tabel die helpt kiezen: welke <em>afzonderlijke</em> items houden over vier',
+    'jaar stand, en welke niet. Van de zeven halen er', n_zwak,
+    'geen hertestcorrelatie van 0,5.\n<br><br>\n')
 cat('<strong>Het beantwoordt ook het bezwaar tegen de hele vergelijking</strong>',
     '&mdash; dat 2008 te lang geleden is om ons instrument van 2026 mee te',
-    'vergelijken. Vier jaar echte tijd verschoof', n_stil, 'van de zeven items',
-    'minder dan 0,07 op een schaal van 0 tot 1. Dat is een meting, geen',
-    'geruststelling.\n<br><br>\n')
-cat('<strong>En het levert een verrassing op.</strong> Diezelfde items meten',
-    '<em>los</em> zwak:', n_zwak, 'van de zeven halen geen hertestcorrelatie',
-    'van 0,5 over vier jaar. Zes ervan samengenomen halen',
-    sprintf("%.2f", st_comp$r), '&mdash; hoger dan het beste losse item.',
-    'Dat is het directe argument voor meerdere items per construct, gemeten op',
-    'Nederlandse drugsbeleidsattitudes zelf in plaats van geleend uit een',
-    'handboek.\n<br><br>\n')
+    'vergelijken. Van de drie items waarvan de antwoordschaal ongewijzigd bleef,',
+    'en die dus toetsbaar zijn, bewoog er', n_echt,
+    'over vier jaar met een effectgrootte die boven triviaal uitkomt.\n<br><br>\n')
 cat('<strong>De schaalwissel is geen hinderpaal maar een tweede bevinding.</strong>',
     'Drie items behielden hun vijfpuntsschaal in 2012, vier werden opnieuw',
     'gesteld op vijf punten terwijl ze in 2008 zeven punten hadden. Die vier',
     'zijn een binnen-LISS-voorbeeld van precies het probleem dat dit project',
     'heeft als het onze schuiven naast de LISS-schalen legt: dezelfde mensen,',
-    'dezelfde woorden, een ander antwoordformat. Alles wat op dat onderscheid',
-    'gesplitst kan worden, is erop gesplitst.\n')
+    'dezelfde woorden, een ander antwoordformat. Ze zijn daarom ook niet',
+    'toetsbaar &mdash; en dat treft juist het item dat het meest lijkt te zijn',
+    'verschoven.\n')
 cat('</div>\n')
 ```
 
@@ -56,7 +56,7 @@ cat('</div>\n')
 ```
 
 ```{r stab-drift, fig.height=5.2}
-plot_drift_stability(st_table)
+plot_drift_stability(st_table, st_drift)
 ```
 
 ```{r stab-table, results='asis'}
@@ -70,37 +70,39 @@ knitr::kable(show, row.names = FALSE, format = "html",
 ```
 
 ```{=html}
-<h2 id="stab-drift-slope">Waar elk item heen bewoog</h2>
+<h2 id="stab-drift-slope">Bewoog er werkelijk iets tussen 2008 en 2012?</h2>
 ```
 
-```{r stab-slope, fig.height=5, fig.width=7}
-plot_drift_slope(st_table)
+```{r stab-slope, fig.height=5.4, fig.width=8}
+plot_drift_slope(st_table, st_drift)
 ```
 
-```{=html}
-<h2 id="stab-transities">Hoe mensen bewegen, niet alleen hoeveel</h2>
-```
+```{r stab-slope-note, results='asis'}
+tt <- st_drift[st_drift$toetsbaar, ]
+big <- tt[which(tt$betekenisvol), ]
+untested <- st_table$item[st_table$schaalwissel == "yes"]
+worst <- st_table[which.max(abs(st_table$delta)), ]
 
-```{r stab-transitions, fig.height=3.8, fig.width=9.5}
-same_scale <- st_table$item[st_table$schaalwissel == "no"]
-tt <- stats::setNames(lapply(same_scale, transition_table, frame = st_frame),
-                      same_scale)
-labs <- stats::setNames(
-  as.list(paste0(sub("^ap08a", "", same_scale), "  ",
-                 substr(st_table$label_nl[match(same_scale, st_table$item)], 1, 34))),
-  same_scale)
-plot_transitions(tt, labs)
-```
-
-```{r stab-transitions-note, results='asis'}
-diag_share <- vapply(tt, function(t) attr(t, "op_diagonaal"), numeric(1))
-cat('<div class="block-box"><strong>Bijna niemand springt.</strong> Tussen de',
-    sprintf("%.0f%% en %.0f%%", 100 * min(diag_share), 100 * max(diag_share)),
-    'van de respondenten geeft in 2012 exact hetzelfde antwoord als in 2008, en',
-    'wie verandert schuift vrijwel altijd één categorie op. Een lage',
-    'hertestcorrelatie betekent hier dus niet dat mensen van mening omslaan,',
-    'maar dat een item met weinig spreiding zijn eigen ruis niet kan',
-    'overstemmen.</div>\n')
+cat('<div class="block-box"><strong>Bijna niets, en dat is het antwoord.</strong>',
+    'Van de drie toetsbare items is', nrow(big), 'verschil zowel significant',
+    'als niet-triviaal:', sprintf("<code>%s</code>", paste(big$item, collapse = ", ")),
+    sprintf("(%+.3f op 0-1, dz = %+.2f).", big$verschil, big$dz),
+    sprintf("<code>ap08a049</code> haalt p = %.4f maar dz = %.2f &mdash; bij",
+            tt$p[tt$item == "ap08a049"], tt$dz[tt$item == "ap08a049"]),
+    format(max(tt$n), big.mark = " "), 'gekoppelde respondenten is significantie',
+    'bijna gratis en beslist de effectgrootte.\n<br><br>\n')
+cat('<strong>En het item dat het hardst lijkt te bewegen kun je niet toetsen.</strong>',
+    sprintf("<code>%s</code> verschuift %+.2f op 0-1, de grootste beweging van",
+            worst$item, worst$delta),
+    'de zeven &mdash; maar het is een van de vier waarvan de schaal van zeven',
+    'naar vijf punten ging, dus een gepaarde toets zou daar het formaatverschil',
+    'meten. Dat is dezelfde valkuil die dit rapport elders benoemt, en hij ligt',
+    'hier precies onder de conclusie die je zou willen trekken.\n<br><br>\n')
+cat('<strong>Wat dat betekent voor de vergelijking.</strong> Vier jaar echte',
+    'tijd verandert deze attitudes nauwelijks. Dat maakt het aannemelijker dat',
+    'zeventien jaar dat ook niet drastisch doet, maar het bewijst het niet: het',
+    'is een extrapolatie van vier jaar naar zeventien, en de enige beweging die',
+    'we konden meten is bovendien klein.</div>\n')
 ```
 
 ```{=html}
@@ -128,29 +130,6 @@ cat('<div class="block-box"><strong>Dit onderscheid bepaalt wat ons instrument',
 ```
 
 ```{=html}
-<h2 id="stab-somscore">Zes items samen tegen elk item apart</h2>
-```
-
-```{r stab-composite, fig.height=4.6, fig.width=8.4}
-plot_composite_bars(st_table, st_comp)
-```
-
-```{r stab-composite-note, results='asis'}
-cat('<div class="block-box"><strong>Dit is de figuur voor het voorstel.</strong>',
-    'Zes losse items met een gemiddelde hertestcorrelatie van',
-    sprintf("%.2f", st_comp$r_items_mean), 'leveren samen',
-    sprintf("%.2f", st_comp$r), 'op, boven het beste losse item',
-    sprintf("(%.2f).", st_comp$r_items_best), 'De somscore drift over vier jaar',
-    sprintf("%+.3f", st_comp$delta), 'op 0-1 &mdash; nog minder dan de',
-    'afzonderlijke items. Alpha is', sprintf("%.2f", st_comp$alpha_2008),
-    'in 2008 en', sprintf("%.2f", st_comp$alpha_2012), 'in 2012.\n<br><br>\n',
-    '<code>ap08a051</code> (voorlichtingscampagnes) valt buiten de somscore:',
-    'de zwakste lading van de zeven op de eerste hoofdcomponent, en inhoudelijk',
-    'geen maat voor strengheid van beleid &mdash; voor- en tegenstanders van',
-    'legalisering steunen voorlichting allebei.</div>\n')
-```
-
-```{=html}
 <h2 id="stab-wie">Wie verandert er?</h2>
 ```
 
@@ -158,13 +137,15 @@ cat('<div class="block-box"><strong>Dit is de figuur voor het voorstel.</strong>
 plot_coefficients(
   st_who,
   title = "Verandering laat zich nauwelijks voorspellen uit wie iemand is",
-  subtitle = sprintf(paste("Uitkomst: |verandering| op de somscore.",
-                           "n = %d, R² = %.3f"),
+  subtitle = sprintf(paste("Uitkomst: |verandering| op een somscore van zes",
+                           "items. n = %d, R² = %.3f"),
                      attr(st_who, "n"), attr(st_who, "r2")),
   caption = paste("Positief = meer verandering tussen 2008 en 2012.",
                   "Betrokkenheid is ap08a105 + ap08a108, de definitie die de",
                   "eerdere\nanalyse van deze dataset ook gebruikte.",
-                  "Referentiecategorie voor opleiding is 'laag'."))
+                  "Referentiecategorie voor opleiding is 'laag'. De somscore",
+                  "dient hier alleen als minder ruizige\nmaat voor verandering",
+                  "dan een los item; hij wordt verder nergens getoond."))
 ```
 
 ```{r stab-who-note, results='asis'}
