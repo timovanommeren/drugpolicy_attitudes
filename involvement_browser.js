@@ -1,13 +1,13 @@
 /* involvement_browser.js
    ------------------------------------------------------------------------
    Draws the involvement x bimodality browser from window.IV_DATA, which
-   sections/involvement.Rmd (and sections/liss_involvement.Rmd) emit as JSON.
+   sections/involvement.Rmd emits as JSON - and so does the LISS report, from
+   the repository beside this one, which reads this file across the gap.
 
    It lived inline in all three pilot parents until it was needed a fourth
-   time for the LISS report. Three byte-identical copies of two hundred lines
-   is a drift waiting to happen, so it moved here and the section that
-   produces its data inlines it - the same arrangement descriptives_browser.js
-   already had. */
+   time. Three byte-identical copies of two hundred lines is a drift waiting
+   to happen, so it moved here and the section that produces its data inlines
+   it - the same arrangement descriptives_browser.js already had. */
 
 /* ---- involvement bimodality browser ---- */
 (function(){

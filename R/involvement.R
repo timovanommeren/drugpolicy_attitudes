@@ -26,7 +26,13 @@ IV_BIN_METHOD <- "authors"   # "authors"     = split_involvement() from the
                              #                 authors' repository -> 4 quartiles
                              # "quantile"    = equal-sized quintiles (5 groups)
                              # "equal_width" = fixed 0-20 / 20-40 / ... bins
-IV_REPO       <- here("involvement_polarization")  # local clone of
+# The two paths below are the only ones this file resolves for itself, and both
+# are settable from outside. The LISS analysis lives in its own repository and
+# calls build_involvement_data() from there, where `here()` points somewhere
+# else entirely; it sets these before sourcing, and a caller that does not care
+# gets the same defaults as always.
+if (!exists("IV_REPO"))
+  IV_REPO     <- here("involvement_polarization")  # local clone of
                              # github.com/mfhstdt/involvement_polarization
 IV_MIN_N      <- 20          # a subgroup must have at least this many
                              #   respondents to enter the ranking
@@ -44,7 +50,8 @@ IV_STAB_TEST  <- "binomial"  # significance test used INSIDE the jackknife.
                              #   "binomial"  ~1 min for the whole grid
                              #   "bootstrap" more exact at small N, ~23 min
                              #   (the displayed mode counts always use bootstrap)
-IV_STAB_CACHE <- here("remode_stability_cache.rds")
+if (!exists("IV_STAB_CACHE"))
+  IV_STAB_CACHE <- here("remode_stability_cache.rds")
 ## -----------------------------------------------------------------------------
 
 # Build the full data cube (belief x involvement-definition x subgroup).
@@ -180,11 +187,17 @@ if (IV_STABILITY && file.exists(IV_STAB_CACHE)) {
 #
 # WHY IT IS A FUNCTION. It used to be a top-level script reading `pilot`,
 # `wording`, `POLICY_COLUMNS` and `QSF_PATH` out of the global environment,
-# which meant the LISS report could not run the same analysis on the LISS panel
-# without a copy of two hundred lines of ReMoDe loop. A copy would have drifted
-# from this one within a month. The pilot reports call it with exactly the
-# arguments the script used to build for itself, and produce a byte-identical
-# `iv_data`.
+# which meant the LISS secondary analysis could not run the same analysis on the
+# LISS panel without a copy of two hundred lines of ReMoDe loop. A copy would
+# have drifted from this one within a month. The pilot reports call it with
+# exactly the arguments the script used to build for itself, and produce a
+# byte-identical `iv_data`.
+#
+# THAT CALLER IS IN ANOTHER REPOSITORY. The LISS microdata is licensed and this
+# one is public, so the analysis lives beside its data in secondary_data/LISS/
+# and sources this file across the gap. Two constants below - IV_REPO and
+# IV_STAB_CACHE - are settable from outside for that reason: from there, here()
+# points there.
 #
 # Arguments
 #   items        respondent x item matrix of ordinal codes
@@ -405,10 +418,11 @@ build_involvement_data <- function(items, inv, def_labels, valid_codes,
 # Everything above is reusable; everything below builds the arguments out of a
 # pilot data layer and calls the function with them.
 #
-# GUARDED, because R/liss_involvement_browser.R sources this file for
-# build_involvement_data() alone and has no `pilot` to offer it. Without the
-# guard that source() dies on select_items("beliefs", names(pilot)), which is a
-# confusing way to learn that a file has two jobs.
+# GUARDED, because the LISS analysis (secondary_data/LISS/R/
+# liss_involvement_browser.R) sources this file for build_involvement_data()
+# alone and has no `pilot` to offer it. Without the guard that source() dies on
+# select_items("beliefs", names(pilot)), which is a confusing way to learn that
+# a file has two jobs.
 if (exists("pilot") && is.data.frame(pilot)) {
 
   # The ordinal items this analysis runs on: the belief items as they stand,

@@ -115,8 +115,9 @@ cat('<strong>How much weight these can carry.</strong>',
 
 ```{r lm-model-helper, echo=TRUE}
 # One table per model, laid out exactly like the regression tables in the LISS
-# report: every retained predictor sorted by |t|, the statement it stands for in
-# full, and the printed summary one click away rather than as the presentation.
+# report (secondary_data/LISS/sections/liss_analyses.Rmd): every retained
+# predictor sorted by |t|, the statement it stands for in full, and the printed
+# summary one click away rather than as the presentation.
 #
 # The two sets of models ask the same question of different samples, so the
 # layouts are the same on purpose - a difference in layout would read as a
