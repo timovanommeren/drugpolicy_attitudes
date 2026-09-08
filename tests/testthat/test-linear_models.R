@@ -152,3 +152,81 @@ test_that("every selected term comes from that model's own candidate pool", {
   # it predicts the broadest outcome, so it stands against `alle`
   expect_equal(all.vars(formula(demographic))[1], "alle")
 })
+
+
+# --- the coefficient tables the report prints --------------------------------
+# The pilot reports show these models the way the LISS report shows its own: one
+# table per model, every retained predictor, sorted by |t|, carrying the
+# statement it stands for. What is asserted is that shape - not which terms
+# survive selection, which is a property of the data.
+
+emotion_labels_2 <- stats::setNames(
+  emotion_item_labels(pilot2$emotion_cols, pilot2$wording,
+                      pilot2$EMOTION_TOPICS, pilot2$EMOTION_TYPES),
+  emotion_item_columns(pilot2$EMOTION_TOPICS, pilot2$EMOTION_TYPES))
+
+coefficient_table <- function(fit)
+  model_coefficients(fit, item_wording = pilot2$wording,
+                     use_columns = pilot2$USE_COLUMNS,
+                     emotion_labels = emotion_labels_2)
+
+test_that("a coefficient table is the model's terms, sorted by |t|", {
+  for (model in models) {
+    tab   <- coefficient_table(model)
+    kept  <- attr(terms(model), "term.labels")
+
+    # every retained term is represented and nothing else is. Not one row per
+    # term: a factor expands to one row per contrast column, so each row is
+    # traced back to the longest term name it starts with.
+    owner <- vapply(tab$voorspeller, function(term) {
+      candidates <- kept[startsWith(term, kept)]
+      candidates[which.max(nchar(candidates))]
+    }, character(1), USE.NAMES = FALSE)
+    expect_setequal(owner, kept)
+
+    # the intercept is not a predictor
+    expect_false("(Intercept)" %in% tab$voorspeller)
+
+    # sorted by |t| descending, which is what makes the top rows the reading
+    expect_false(is.unsorted(rev(abs(tab$t))))
+  }
+})
+
+test_that("every term carries the statement it stands for", {
+  # A table of column names is unreadable exactly where it matters: two belief
+  # items can differ only in their last few words. An unlabelled term means a
+  # kind of predictor the lookup does not know about.
+  for (model in models) {
+    tab <- coefficient_table(model)
+    expect_true(all(nzchar(tab$stelling)),
+                info = paste("unlabelled:",
+                             paste(tab$voorspeller[!nzchar(tab$stelling)],
+                                   collapse = ", ")))
+  }
+})
+
+test_that("the demographic terms are named as the contrasts they are", {
+  # The demographic questions are ORDERED factors, so R fits them with
+  # polynomial contrasts and the terms are trends across the answer options
+  # rather than one term per option. The label has to say so; a term read as a
+  # level name would describe a model that was never fitted.
+  demographic <- models[[length(models)]]
+  tab <- coefficient_table(demographic)
+  frame <- model_data$demographic_frame
+
+  for (i in seq_len(nrow(tab))) {
+    variable <- DEMOGRAPHIC_ITEMS[startsWith(tab$voorspeller[i], DEMOGRAPHIC_ITEMS)]
+    expect_length(variable, 1L)
+    contrast <- substring(tab$voorspeller[i], nchar(variable) + 1L)
+    expect_true(contrast %in% colnames(stats::contrasts(frame[[variable]])))
+    expect_true(grepl("trend over de antwoordopties", tab$stelling[i], fixed = TRUE))
+  }
+})
+
+test_that("a reverse-scored term is labelled with its own item", {
+  scored <- grep("_scored$", model_data$predictors, value = TRUE)[1]
+  label  <- model_term_labels(scored, model_data$frame, pilot2$wording,
+                              pilot2$USE_COLUMNS, emotion_labels_2)
+  expect_equal(label, item_statement(sub("_scored$", "", scored), pilot2$wording))
+  expect_false(grepl("_scored", label, fixed = TRUE))
+})

@@ -53,12 +53,12 @@ replaced with the actual record once available):
   to recover slider anchor labels and cross-check the data (file mtime
   2026-07-20).
 - `item_metadata.csv` — per-item block/category/direction/reverse-coding
-  metadata used in the psychometric section (file mtime 2026-08-10).
+  metadata used in the psychometric analyses (file mtime 2026-08-10).
 - `subscale_labels.csv` — sub-scale display names for the PCA components
   (file mtime 2026-08-10).
-- `drugsbeleid_itempool.xlsx` — the master item pool this report's per-item
-  results are written back onto; read only, never modified (file mtime
-  2026-08-11).
+- `drugsbeleid_itempool.xlsx` — the master item pool the per-item results are
+  written back onto by `Rscript R/itempool_export.R`; read only, never modified
+  (file mtime 2026-08-11).
 ::::
 
 # Data cleaning

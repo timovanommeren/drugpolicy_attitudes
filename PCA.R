@@ -12,13 +12,13 @@
 # Spearman matrix the screen plots, so the two figures read as one argument
 # rather than two analyses.
 #
-# NOT THE SAME ANALYSIS AS THE REPORT'S APQ SECTION. "Item & sub-scale
-# analysis" POOLS the 19 belief and 4 behaviour items into a single 23-item,
-# 2-component oblimin solution, and names those two components in
-# subscale_labels.csv. The components below are estimated WITHIN one block at a
-# time; C1 here is not the C1 there, and the two numberings must never be read
-# as interchangeable. This is a check on the report's blocks, not a replacement
-# for its sub-scales.
+# NOT THE SAME ANALYSIS AS R/subscales.R. That file POOLS the 19 belief and 4
+# behaviour items into a single 23-item, 2-component oblimin solution, and names
+# those two components in subscale_labels.csv; the appendices score groups on
+# it, and R/itempool_export.R reports it per item. The components below are
+# estimated WITHIN one block at a time; C1 here is not the C1 there, and the two
+# numberings must never be read as interchangeable. This is a check on the
+# report's blocks, not a replacement for the pooled sub-scales.
 #
 # SAMPLE SIZE. The Beliefs block is 19 items at about 6 respondents per item,
 # which is thin for a stable multi-component solution; blocks under
@@ -92,7 +92,7 @@ SEED          <- 2026        # parallel analysis simulates data; fix its seed
 
 # Override the retention rule for a named block, e.g. c(Beliefs = 3). The
 # empirical rule (parallel analysis) applies to every block not named here.
-# Mirrors FORCE_COMPONENT in the report's sub-scale section.
+# Mirrors FORCE_COMPONENT in R/subscales.R.
 FORCE_K <- c()
 # -----------------------------------------------------------------------------
 

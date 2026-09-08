@@ -128,17 +128,3 @@ if (!is.null(nw) && !is.null(nw$stability)) {
   cat("Edge stability was not part of this cache (N_BOOTSTRAP = 0).\n")
 }
 ```
-
-```{=html}
-<hr>
-<h2 id="references-network">References</h2>
-<div class="block-box" style="font-size:0.9em">
-<p>Haslbeck, J. M. B., &amp; Waldorp, L. J. (2018). How well do network models
-predict observations? On the importance of predictability in network models.
-<em>Behavior Research Methods, 50</em>, 853&ndash;861.</p>
-
-<p>Haslbeck, J. M. B., &amp; Waldorp, L. J. (2020). mgm: Estimating
-time-varying mixed graphical models in high-dimensional data.
-<em>Journal of Statistical Software, 93</em>(8), 1&ndash;46.</p>
-</div>
-```

@@ -4,17 +4,15 @@
 # The sub-scale solution: which of the 23 Likert items belongs to which
 # component, and the scores that follow from it.
 #
-# It lives here rather than in sections/item_scale.Rmd because three sections
-# read its result - the item & sub-scale analysis itself, and both appendices,
-# which compare groups on the sub-scales. A second copy of the assignment would
-# drift from this one.
+# It lives here because several places read its result - both report appendices,
+# which compare groups on the sub-scales, and R/itempool_export.R, which reports
+# it per item. A second copy of the assignment would drift from this one.
 #
 # The DECISIONS stay at the top: N_COMPONENTS and FORCE_COMPONENT are what a
 # reader is most likely to want to change, and everything downstream follows
 # them automatically.
 #
-# Needs `pilot`, `item_meta` and `scored_items` from R/pilot_data.R, plus the
-# PCA fitted in the item & sub-scale section.
+# Needs `pilot`, `item_meta` and `scored_items` from R/pilot_data.R.
 # =============================================================================
 
 ## ---- EDITABLE DECISIONS -----------------------------------------------------

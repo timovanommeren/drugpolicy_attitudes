@@ -71,8 +71,8 @@ can read and edit it (change <code>blocks</code>, <code>threshold</code>, or
 # BLOCK_NAMES, BLOCKS and the thresholds and runs nothing; the same
 # pca_block() is what `Rscript PCA.R` calls, so the console script and this tab
 # cannot drift apart. psych is reached through its namespace inside PCA.R, so
-# this does not attach it - library(psych) still waits for the sub-scale chunk,
-# where its masking is accounted for.
+# this does not attach it, and nothing in this report does: psych masks several
+# base and stats functions, and every use here is one call deep.
 source(here("PCA.R"))
 ```
 

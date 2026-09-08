@@ -31,8 +31,7 @@ tabs:
 - **Descriptive report** — every item, with charts that split by demographic
   group at the click of a button
 - **Involvement × bimodality** — the involvement–polarisation analysis
-- **Analyses** — correlations, PCA, item/sub-scale analysis, trend tests,
-  regressions, network
+- **Analyses** — correlations, PCA, trend tests, regressions, network
 - **Appendix** (pilot 1) / **Invultijd** — substance and emotion groupings,
   respectively completion-time analysis
 
@@ -101,6 +100,7 @@ R/                  computation: builds data structures, returns objects
   joined_data.R       both pooled: same contract again
   codebook.R          the item crosswalk and the codebook built from it
   export_datasets.R   the shareable datasets + codebook.xlsx
+  itempool_export.R   every per-item result, written onto the item pool
   qualtrics_qsf.R     answer labels read from the .qsf survey definition
   liss_crosswalk.R    our items <-> LISS items, and the coverage tables
   liss_data.R         the four LISS waves; a parallel layer, not a fourth pilot
@@ -142,6 +142,13 @@ The three datasets and their codebook, for sharing:
 Rscript R/export_datasets.R    # -> Data/export/
 ```
 
+Every per-item result written back onto the item pool as a colour-coded
+workbook — one dataset at a time, defaulting to the first pilot:
+
+```
+Rscript R/itempool_export.R    # -> drugsbeleid_itempool_results.xlsx
+```
+
 The LISS coverage tables and the two figures the grant proposal wants, as
 standalone SVG — a Word document cannot pull a figure out of a knitted report:
 
@@ -152,7 +159,7 @@ Rscript R/liss_coverage_export.R   # -> Data/export/liss_coverage.xlsx, figures/
 Tests:
 
 ```
-Rscript tests/run_tests.R      # 1137 tests
+Rscript tests/run_tests.R      # 1181 tests
 ```
 
 The LISS tests skip themselves when `secondary_data/LISS/` is absent, so the

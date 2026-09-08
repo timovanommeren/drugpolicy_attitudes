@@ -199,10 +199,10 @@ answer alike, and that button is where to check it.
 ```{r child = 'sections/network.Rmd'}
 ```
 
-```{r child = 'sections/item_scale.Rmd'}
+```{r child = 'sections/linear_models.Rmd'}
 ```
 
-```{r child = 'sections/linear_models.Rmd'}
+```{r child = 'sections/references_analysis.Rmd'}
 ```
 
 ```{=html}

@@ -212,6 +212,119 @@ fit_policy_models <- function(model_data) {
 }
 
 
+# ---- Reading the models: labels and coefficient tables -----------------------
+# What a reader needs from a fitted model is one table per outcome: every
+# retained predictor, sorted by |t|, carrying the statement it stands for. The
+# printed `summary()` gives none of that - it sorts by the order terms happened
+# to enter the formula and identifies each by a column name.
+#
+# The two functions below build that table; sections/linear_models.Rmd prints
+# it. This is the same split the LISS report makes, and the tables come out
+# looking the same on purpose: the two sets of models answer the same question
+# on different samples, and a difference in layout would read as a difference in
+# method.
+
+# The statement an item column asks, without the question stem the export
+# prefixes to matrix items. Same idiom as the correlation screen's axis labels.
+item_statement <- function(column, item_wording = wording) {
+  if (!column %in% names(item_wording)) return(NA_character_)
+  trimws(sub("^.*? - ", "", gsub("[[:space:]]+", " ", item_wording[[column]])))
+}
+
+# The emotion binaries are DERIVED columns and `wording` has no entry for them -
+# it is keyed by the export's six multi-select columns. emotion_item_labels()
+# is what the correlation screen uses for the same reason, so the two agree.
+emotion_binary_labels <- function(cols = emotion_cols, item_wording = wording) {
+  if (!exists("emotion_item_labels") || !exists("emotion_cols"))
+    return(stats::setNames(character(0), character(0)))
+  stats::setNames(emotion_item_labels(cols, item_wording), emotion_item_columns())
+}
+
+# What one contrast column of a demographic factor stands for.
+#
+# THE DEMOGRAPHIC QUESTIONS ENTER AS ORDERED FACTORS, because label_from_scale()
+# in R/survey_plot_functions.R builds them that way for the descriptive charts,
+# where the answer options do have an order on the axis. R's default contrast
+# for an ordered factor is POLYNOMIAL, so the model carries `stemgedrag.L`,
+# `stemgedrag.Q` and so on - trends across the answer options - rather than one
+# term per option. For leeftijd and opleiding that is a reasonable
+# parameterisation; for stemgedrag and geslacht the ordering is the order the
+# options happen to sit in the survey, and a "linear trend" across it means
+# nothing in particular.
+#
+# This function only NAMES what the model already fitted. Changing the
+# parameterisation would change the models, and is a decision about the analysis
+# rather than about how it is displayed.
+CONTRAST_LABELS <- c(".L" = "lineaire trend", ".Q" = "kwadratische trend",
+                     ".C" = "kubische trend")
+
+contrast_label <- function(contrast) {
+  if (contrast %in% names(CONTRAST_LABELS))
+    return(paste(CONTRAST_LABELS[[contrast]], "over de antwoordopties"))
+  if (startsWith(contrast, "^"))
+    return(paste0(substring(contrast, 2L),
+                  "e-graads trend over de antwoordopties"))
+  contrast          # an unordered factor: the term is the level's own name
+}
+
+# One readable label per model term. Four kinds of term come out of these
+# models, and each is looked up differently:
+#
+#   beliefs_*_scored, gedrag_beleid_*_scored   the reverse-scored copy of an
+#       item. `wording` is keyed by the item, so the suffix comes off first.
+#   gebruik_*   an own-use item, whose wording is the bare substance name.
+#       Without the prefix "Cannabis" would sit in the table looking like a
+#       policy slider.
+#   <topic>_<emotie>   a derived binary, labelled as above.
+#   <demografie><contrast>   a demographic factor. lm() pastes the contrast's
+#       name onto the variable's, so the term is split back against the frame's
+#       OWN contrast columns rather than by guessing where the variable name
+#       ends - one question's contrast is otherwise indistinguishable from
+#       another's level.
+#
+# A term that matches none of them gets an empty label rather than a wrong one.
+model_term_labels <- function(terms, frame,
+                              item_wording   = wording,
+                              use_columns    = USE_COLUMNS,
+                              emotion_labels = emotion_binary_labels()) {
+  factor_columns <- names(frame)[vapply(frame, is.factor, logical(1))]
+  vapply(terms, function(term) {
+    if (term %in% names(emotion_labels))
+      return(paste0("emotie: ", emotion_labels[[term]]))
+    for (v in factor_columns) {
+      if (!startsWith(term, v)) next
+      contrast <- substring(term, nchar(v) + 1L)
+      if (!contrast %in% colnames(stats::contrasts(frame[[v]]))) next
+      return(paste(item_statement(v, item_wording),
+                   paste0("(", contrast_label(contrast), ")")))
+    }
+    column <- sub("_scored$", "", term)
+    text   <- item_statement(column, item_wording)
+    if (is.na(text)) return("")
+    if (column %in% use_columns) paste0("eigen gebruik: ", text) else text
+  }, character(1), USE.NAMES = FALSE)
+}
+
+# The coefficients of one fitted model, ordered by |t| rather than by the order
+# the terms sit in the formula. The intercept is dropped: on these outcomes it
+# is the fitted value for a respondent at zero on every predictor, which is
+# outside the response scale of all of them.
+model_coefficients <- function(fit, frame = stats::model.frame(fit), ...) {
+  coefficients <- as.data.frame(summary(fit)$coefficients)
+  coefficients$term <- rownames(coefficients)
+  coefficients <- coefficients[coefficients$term != "(Intercept)", , drop = FALSE]
+  coefficients <- coefficients[order(-abs(coefficients[["t value"]])), , drop = FALSE]
+  data.frame(
+    voorspeller = coefficients$term,
+    stelling    = model_term_labels(coefficients$term, frame, ...),
+    b  = round(coefficients$Estimate, 3),
+    se = round(coefficients[["Std. Error"]], 3),
+    t  = round(coefficients[["t value"]], 1),
+    p  = format.pval(coefficients[["Pr(>|t|)"]], digits = 2, eps = 1e-4),
+    stringsAsFactors = FALSE, row.names = NULL)
+}
+
+
 if (RUN_STANDALONE) {
 
 model_data <- policy_model_data(pilot)
@@ -219,8 +332,13 @@ cat("analysis frame:", nrow(model_data$frame), "of", nrow(pilot),
     "respondents,", length(model_data$predictors), "candidate predictors\n")
 
 for (name in names(policy_models <- fit_policy_models(model_data))) {
-  cat("\n\n================ ", name, " ================\n\n", sep = "")
-  print(summary(policy_models[[name]]))
+  fit <- policy_models[[name]]
+  s   <- summary(fit)
+  cat("\n\n================ ", name, " ================\n",
+      "R-squared ", sprintf("%.3f", s$r.squared),
+      " (adjusted ", sprintf("%.3f", s$adj.r.squared), "), n = ",
+      stats::nobs(fit), "\n\n", sep = "")
+  print(model_coefficients(fit), right = FALSE)
 }
 
 }  # end RUN_STANDALONE

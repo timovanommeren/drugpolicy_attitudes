@@ -26,13 +26,13 @@ dimension with a tail of weakly related items. What follows runs a principal
 component analysis on exactly the same Spearman matrix each figure above plots,
 so the two read as one argument rather than two analyses.
 <br><br>
-<strong>This is not the sub-scale analysis further down.</strong> The APQ
-section pools the 19 belief and 4 behaviour items into a single 23-item,
-two-component solution and names those components. The components here are
-estimated <em>within one block at a time</em>: C1 here is not the C1 there, and
-the two numberings must never be read as interchangeable. This is a check on
-whether the blocks are sensible groupings, not a replacement for the
-sub-scales.
+<strong>These components are estimated within one block at a time.</strong>
+The pooled sub-scale solution in <code>R/subscales.R</code> - which the two
+appendices score groups on, and which the item-pool export reports - runs one
+analysis over the belief and behaviour items together. C1 here is not the C1
+there, and the two numberings must never be read as interchangeable. This is a
+check on whether the blocks are sensible groupings, not a replacement for that
+solution.
 <br><br>
 <strong>Two blocks are deliberately not the same columns as the screen.</strong>
 Beliefs and Behaviour use the reverse-scored copies, so that high means
