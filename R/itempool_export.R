@@ -12,8 +12,8 @@
 # section - which was removed from the three pilot reports. The workbook is a
 # deliverable of its own and is versioned, so the export moved here rather than
 # going away with the section that happened to host it. This follows
-# R/export_datasets.R and R/liss_coverage_export.R, which are shaped the same
-# way: sourcing defines, running writes.
+# R/export_datasets.R, which is shaped the same way: sourcing defines, running
+# writes.
 #
 #   Rscript R/itempool_export.R
 #
