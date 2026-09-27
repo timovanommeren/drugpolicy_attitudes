@@ -1,0 +1,334 @@
+---
+title: "Convergence to the middle"
+subtitle: "Attitudes towards drug policy: a test of the proto-theory on pilots 1 and 2"
+author: "Timo van Ommeren"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    code_folding: hide
+---
+
+```{r setup, include=FALSE}
+library(ggplot2)
+library(here)
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, dpi = 110,
+                      fig.path = "figures/")
+source(here("middle_convergence", "R", "middle_convergence.R"))
+MC <- mc_results()
+
+f2 <- function(x) formatC(x, format = "f", digits = 2)
+fp <- function(p) ifelse(p < .001, "< .001", formatC(p, format = "f", digits = 3))
+ci <- function(lo, hi) paste0("[", f2(lo), ", ", f2(hi), "]")
+DRUG_LABELS <- c(alcohol = "Alcohol", nicotine = "Nicotine", cannabis = "Cannabis",
+                 psychedelica = "Psychedelics", mdma = "MDMA",
+                 cocaine = "Cocaine", speed = "Speed", heroine = "Heroin",
+                 pijnstillers = "Painkillers")
+chk <- MC$checks
+n1 <- chk$n_wave[["1"]]; n2 <- chk$n_wave[["2"]]
+```
+
+*Do people who are more involved in the drug-regulation debate sit closer to the
+middle of the policy slider, from both sides, and does agreeing that some people
+use hard drugs without harm peak at that middle?*
+
+## Definitions
+
+The **policy slider** runs from 0 ("`r ANCHORS$label[1]`") to 100
+("`r ANCHORS$label[nrow(ANCHORS)]`") and has `r nrow(ANCHORS)` equally spaced
+anchors. The **middle** is `r MID`, the anchor
+"`r ANCHORS$label[ANCHORS$pos == MID]`", which stands for strict regulation.
+
+The **distance to the middle** is |position − `r MID`|. It is computed per person
+and drug, and only then averaged. A person's raw positions are never averaged:
+someone at 0 for heroin and 100 for cannabis would average `r MID` and look
+moderate, while their distance to the middle is 50 on both drugs. The **band
+distance** counts the whole range from "`r ANCHORS$label[ANCHORS$pos == MID - BAND]`"
+(`r round(MID - BAND, 1)`) to "`r ANCHORS$label[ANCHORS$pos == MID + BAND]`"
+(`r round(MID + BAND, 1)`) as the middle. Inside that range the distance is 0,
+and outside it the distance starts counting at the band's edge.
+
+**Involvement** is the mean of the three *betrokkenheid* sliders (0–100, higher
+means more involved): drugs in one's surroundings (*omgeving*), knowing more than
+most people (*kennis*), and a party's stance weighing in on one's vote
+(*stemkeuze*). Each item is also run on its own, which shows whether a single
+slider drives a result. **Item 18** is "Sommige mensen gebruiken harddrugs zonder
+nadelige gevolgen", scored 1–7. It stands in for knowledge, because the pilots
+did not ask the knowledge items r and s from the theory slide.
+
+The **drug sets** are all nine drugs, and six illicit drugs (without alcohol,
+nicotine and painkillers). For a legal drug, today's policy sits to the right of
+the middle, so "the middle" means something different there.
+
+This analysis is **exploratory**. The n is small, there are three predictions,
+and nothing is corrected for multiple testing. It is a rehearsal for the
+preregistered test on the main sample. P1 and P2 use pilot 1 only
+(n = `r n1`), because only pilot 1 asked item 18. P3 pools both pilots
+(n = `r n1 + n2`).
+
+## Summary
+
+```{r summary-table}
+j <- MC$p1$joint
+p2m <- MC$p2[MC$p2$involvement == "mean", ]
+cf <- MC$p2_confound[1, ]
+d3 <- MC$p3_distance
+fn <- MC$p3_funnel
+row <- function(pred, test, t) data.frame(Prediction = pred, Test = test,
+  n = t$n, Estimate = f2(t$estimate), `95% CI` = ci(t$lower, t$upper),
+  p = fp(t$p), check.names = FALSE)
+per10 <- function(t) transform(t, estimate = 10 * estimate, lower = 10 * lower,
+                               upper = 10 * upper)
+knitr::kable(rbind(
+  row("P1 inverted V", "left slope, averaged over eligible drugs (per 10 points)",
+      per10(j[j$side == "lo", ])),
+  row("P1 inverted V", "right slope, averaged over eligible drugs (per 10 points)",
+      per10(j[j$side == "hi", ])),
+  row("P2 item 18 ~ involvement", "Spearman rho, item 18 x mean involvement", p2m),
+  row("P2 item 18 ~ involvement", "b per SD involvement, controlling illicit use", cf),
+  row("P3 convergence", "distance ~ involvement per SD, 9 drugs",
+      d3[d3$variant == "9 drugs" & d3$involvement == "mean", ]),
+  row("P3 convergence", "distance ~ involvement per SD, 6 illicit drugs",
+      d3[d3$variant == "6 illicit drugs", ]),
+  row("P3 convergence", "band distance ~ involvement per SD, 9 drugs",
+      d3[d3$variant == "band", ]),
+  row("P3 funnel", "quantile slope per SD, tau = .10", fn[fn$tau == .10, ]),
+  row("P3 funnel", "quantile slope per SD, tau = .90", fn[fn$tau == .90, ]),
+  row("Exploratory", "SD across drugs ~ involvement per SD", MC$differentia)),
+  align = "llrrrr",
+  caption = "n is the number of persons. P1 slopes are in item-18 points per 10 slider points.")
+```
+
+P1 predicts a positive left slope and a negative right slope. P2 predicts a
+positive rho and a positive coefficient. P3 predicts a negative distance
+slope, a positive slope at τ = .10 and a negative slope at τ = .90. The
+p-values are two-sided.
+
+## Step 0: what the data allow
+
+```{r checks}
+s <- chk$sides
+s$drug <- DRUG_LABELS[s$drug]
+knitr::kable(s, col.names = c("Drug", paste(c("below", "at", "above"), MID),
+                              "P1 eligible"),
+             caption = "Pilot 1 respondents per side of the middle.")
+```
+
+P1 is tested only on a drug where at least `r P1_MIN_ABOVE` pilot-1 respondents
+sit above the middle, because the right arm of the V has to be estimated from
+somebody. The drugs are picked by this count, not by name:
+`r paste(DRUG_LABELS[chk$eligible], collapse = ", ")`.
+
+## P1: item 18 peaks at the middle
+
+For each eligible drug, item 18 is regressed on two arms of the slider that
+meet at `r MID`: the left arm is min(position, `r MID`) and the right arm is
+max(position, `r MID`) (an interrupted regression; Simonsohn, 2018). The break is
+fixed at the middle, as the theory says. The drugs are fitted together as one
+stacked model with drug-specific intercepts and slopes, so each drug gets exactly
+its own regression. The standard errors are clustered by person, because each
+person appears once per drug. The joint test is the average of the per-drug
+slopes, taken as a linear contrast (Mize, Doan & Long, 2019). This pools
+estimates, never positions.
+
+```{r p1-scatter, fig.width = 9, fig.height = 6}
+p1_long <- mc_long(MC$mc[MC$mc$wave == "1", ], chk$eligible)
+p1_long$drug <- factor(DRUG_LABELS[as.character(p1_long$drug)], DRUG_LABELS)
+ggplot(p1_long, aes(policy, beliefs_18_scored)) +
+  geom_vline(xintercept = MID, linetype = "dashed", colour = "grey50") +
+  geom_jitter(width = 1, height = .2, alpha = .35, size = 1) +
+  geom_smooth(method = "loess", formula = y ~ x, se = FALSE,
+              colour = "grey60", linewidth = .6) +
+  geom_smooth(method = "lm", formula = y ~ hinge(x), colour = "#2c7fb8") +
+  facet_wrap(~drug) +
+  scale_x_continuous(breaks = ANCHORS$pos, labels = round(ANCHORS$pos)) +
+  scale_y_continuous(breaks = 1:7) +
+  labs(x = "Policy position (0 = ban, 100 = free sale)",
+       y = "Item 18 (1 = disagree, 7 = agree)")
+```
+
+In each panel the blue line is the two-line fit with its break at the dashed
+middle, and the grey line is a LOESS smoother, drawn for reference.
+
+```{r p1-forest, fig.width = 7, fig.height = 4.5}
+pd <- rbind(transform(MC$p1$per_drug, drug = DRUG_LABELS[drug]),
+            transform(MC$p1$joint, drug = "Average", se = se)[names(MC$p1$per_drug)])
+pd$drug <- factor(pd$drug, rev(c(DRUG_LABELS[chk$eligible], "Average")))
+pd$side <- factor(pd$side, c("lo", "hi"),
+                  c(paste0("left arm (0 to ", MID, ")"), paste0("right arm (", MID, " to 100)")))
+ggplot(pd, aes(10 * estimate, drug)) +
+  geom_vline(xintercept = 0, colour = "grey50") +
+  geom_pointrange(aes(xmin = 10 * lower, xmax = 10 * upper,
+                      shape = drug == "Average")) +
+  scale_shape_manual(values = c(16, 18), guide = "none") +
+  facet_wrap(~side) +
+  labs(x = "Slope of item 18 per 10 slider points, 95% CI (clustered by person)",
+       y = NULL)
+```
+
+The prediction is a slope above zero on the left and below zero on the right.
+
+```{r p1-six}
+j6 <- MC$p1_six$joint
+knitr::kable(data.frame(Arm = c("left", "right"), n = j6$n,
+                        Estimate = f2(10 * j6$estimate),
+                        `95% CI` = ci(10 * j6$lower, 10 * j6$upper),
+                        p = fp(j6$p), check.names = FALSE),
+             caption = "The averaged slopes on the eligible illicit drugs only.")
+```
+
+### Robustness: the break estimated from the data
+
+Simonsohn's (2018) two-lines test puts the break where the data put it, using
+the "Robin Hood" algorithm, and tests the two slopes there with robust standard
+errors. It runs from his published code (v0.52). The theory expects the break
+near `r MID`.
+
+```{r p1-twolines}
+tl <- MC$p1_twolines
+knitr::kable(data.frame(Drug = DRUG_LABELS[tl$drug], n = tl$n,
+                        Break = round(tl$break_at, 1),
+                        `Left slope (per 10)` = f2(10 * tl$b1), `p left` = fp(tl$p1),
+                        `Right slope (per 10)` = f2(10 * tl$b2), `p right` = fp(tl$p2),
+                        check.names = FALSE, row.names = NULL))
+```
+
+## P2: item 18 and involvement
+
+Spearman correlations of item 18 with involvement, in pilot 1. The 95% intervals
+use the Fisher z with the Bonett & Wright (2000) standard error. Personal use is
+the obvious alternative explanation for agreeing with item 18, so the second
+table adds whether a person has ever used an illicit drug (cannabis,
+psychedelics, MDMA, cocaine, speed or heroin).
+
+```{r p2}
+p2 <- MC$p2
+knitr::kable(data.frame(Involvement = p2$involvement, n = p2$n, rho = f2(p2$estimate),
+                        `95% CI` = ci(p2$lower, p2$upper), p = fp(p2$p),
+                        check.names = FALSE))
+cfd <- MC$p2_confound
+knitr::kable(data.frame(Term = cfd$term, n = cfd$n, b = f2(cfd$estimate),
+                        `95% CI` = ci(cfd$lower, cfd$upper), p = fp(cfd$p),
+                        check.names = FALSE),
+             caption = "Item 18 regressed on involvement and ever-illicit use (OLS).")
+```
+
+## P3: convergence to the middle
+
+**Distance model.** This is a linear mixed model of the distance to the middle
+per person and drug. Involvement is standardised; drug and pilot are fixed
+effects, and each person gets a random intercept. The *t* tests use Satterthwaite
+degrees of freedom (lmerTest). It is refitted on the six illicit drugs, with the
+band distance, and with each involvement item on its own.
+
+```{r p3-distance}
+knitr::kable(data.frame(Variant = d3$variant, Involvement = d3$involvement, n = d3$n,
+                        `b per SD` = f2(d3$estimate), `95% CI` = ci(d3$lower, d3$upper),
+                        p = fp(d3$p), check.names = FALSE),
+             caption = "Slope of the distance to the middle (slider points) per SD of involvement.")
+```
+
+**Funnel test.** This is a quantile regression of the *signed* position on
+involvement, with drug fixed effects (Koenker & Bassett, 1978), at
+τ = `r paste(TAUS, collapse = ", ")`. Convergence from both sides means that the
+low quantiles rise and the high quantiles fall as involvement goes up. This tests
+both sides at once. It does not split people into "left" and "right" of the
+middle, because that would be a split on the outcome that builds regression to
+the middle into the result. The test is two-sided, so it would equally show a
+spread that widens with involvement. The standard errors come from a cluster
+bootstrap over persons (Hagemann, 2017) with `r BOOT_R` resamples.
+
+```{r floor}
+at0 <- sapply(POLICY, function(v) mean(MC$mc[[v]] == 0, na.rm = TRUE))
+floor_drugs <- names(at0)[at0 > .10]
+```
+
+The sliders stop at 0. For `r length(floor_drugs)` of the nine drugs
+(`r paste(DRUG_LABELS[floor_drugs], collapse = ", ")`) more than 10% of the
+answers are exactly 0, so the τ = .10 quantile sits on the floor and cannot fall.
+A slope of zero at τ = .10 is then the floor, not a measurement.
+
+```{r p3-funnel}
+ft <- rbind(cbind(Set = "9 drugs", MC$p3_funnel),
+            cbind(Set = "6 illicit drugs", MC$p3_funnel_six))
+knitr::kable(data.frame(Set = ft$Set, tau = ft$tau, n = ft$n,
+                        `b per SD` = f2(ft$estimate), `95% CI` = ci(ft$lower, ft$upper),
+                        p = fp(ft$p), check.names = FALSE),
+             caption = "Slope of each quantile of the policy position (slider points) per SD of involvement.")
+```
+
+```{r p3-ridges, fig.width = 9, fig.height = 8}
+long <- mc_long(MC$mc)
+q <- split_involvement(MC$mc$betrokkenheid_mean)
+long$quartile <- factor(q[match(long$id, MC$mc$id)], 1:4,
+                        c("Q1 (least involved)", "Q2", "Q3", "Q4 (most involved)"))
+long$drug <- DRUG_LABELS[as.character(long$drug)]
+both <- rbind(transform(long, drug = "All drugs"), long)
+both$drug <- factor(both$drug, c("All drugs", DRUG_LABELS))
+ggplot(both, aes(policy, quartile)) +
+  ggridges::geom_density_ridges(scale = 1.4, alpha = .6, fill = "#9ecae1",
+                                rel_min_height = .01, bandwidth = 6) +
+  geom_vline(xintercept = MID, linetype = "dashed", colour = "grey40") +
+  facet_wrap(~drug) +
+  scale_x_continuous(limits = c(0, 100), breaks = c(0, MID, 100)) +
+  labs(x = "Policy position (0 = ban, 100 = free sale)",
+       y = "Involvement quartile (authors' split)")
+```
+
+The quartiles come from the split used in the involvement × polarisation
+analysis (`split_involvement()` from Hoffstadt et al.'s repository), applied to
+persons. "All drugs" stacks every person × drug position. If the theory holds,
+the upper quartiles' distributions are narrower around the dashed middle.
+
+```{r p3-quantile-lines, fig.width = 9, fig.height = 7}
+long$involvement <- long$betrokkenheid_mean
+long$drug <- factor(long$drug, DRUG_LABELS)
+ggplot(long, aes(involvement, policy)) +
+  geom_hline(yintercept = MID, linetype = "dashed", colour = "grey50") +
+  geom_jitter(width = .5, height = .5, alpha = .25, size = .8) +
+  geom_quantile(quantiles = TAUS, formula = y ~ x, colour = "#2c7fb8") +
+  facet_wrap(~drug) +
+  labs(x = "Involvement (mean of the three sliders)",
+       y = "Policy position")
+```
+
+This figure shows descriptive quantile lines at τ = `r paste(TAUS, collapse = ", ")`,
+fitted per drug. The test in the table above fits one slope per quantile across
+the drugs. Under the theory the lines would converge towards the dashed middle
+going right.
+
+## Exploratory: differentiation between drugs
+
+This is the standard deviation of a person's nine positions, regressed on
+involvement (per SD) and pilot. A larger SD means the person treats the drugs
+more differently. This check is not part of the three predictions.
+
+```{r differentia}
+dd <- MC$differentia
+knitr::kable(data.frame(n = dd$n, `b per SD` = f2(dd$estimate),
+                        `95% CI` = ci(dd$lower, dd$upper), p = fp(dd$p),
+                        check.names = FALSE))
+```
+
+## References
+
+Bonett, D. G., & Wright, T. A. (2000). Sample size requirements for estimating
+Pearson, Kendall and Spearman correlations. *Psychometrika, 65*, 23–28.
+
+Hagemann, A. (2017). Cluster-robust bootstrap inference in quantile regression
+models. *Journal of the American Statistical Association, 112*, 446–456.
+
+Koenker, R., & Bassett, G. (1978). Regression quantiles. *Econometrica, 46*, 33–50.
+
+Koenker, R. (2005). *Quantile regression*. Cambridge University Press.
+
+Mize, T. D., Doan, L., & Long, J. S. (2019). A general framework for comparing
+predictions and marginal effects across models. *Sociological Methodology, 49*,
+152–189.
+
+Simonsohn, U. (2018). Two lines: A valid alternative to the invalid testing of
+U-shaped relationships with quadratic regressions. *Advances in Methods and
+Practices in Psychological Science, 1*, 538–555.

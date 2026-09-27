@@ -68,3 +68,10 @@ remode_stability_cache.rds
 # ---- files -----------------------------------------------------
 affectiveslider
 images
+
+# ---- Convergence to the middle: rebuilt from the data by the report ----------
+# twolines.R is Simonsohn's published code, downloaded, not ours to redistribute
+middle_convergence/cache/
+middle_convergence/figures/
+middle_convergence/middle_convergence.html
+middle_convergence/R/twolines.R
