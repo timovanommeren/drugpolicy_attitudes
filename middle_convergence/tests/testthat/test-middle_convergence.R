@@ -34,6 +34,20 @@ test_that("the stacked model gives each drug the slopes of its own regression", 
   expect_equal(st$joint$estimate, as.vector(avg[st$joint$side]))
 })
 
+test_that("the averaged line has the joint slopes of the stacked model", {
+  set.seed(5)
+  n <- 150
+  long <- data.frame(id = rep(1:n, 2), y = rep(rnorm(n), 2),
+                     drug = rep(c("a", "b"), each = n), policy = runif(2 * n, 0, 100))
+  st <- p1_stacked(long, y = "y")
+  avg <- p1_fitted(long, y = "y")
+  avg <- avg[avg$drug == "Average", ]
+  expect_equal(avg$fit[avg$policy == MID] - avg$fit[avg$policy == 0],
+               MID * st$joint$estimate[st$joint$side == "lo"])
+  expect_equal(avg$fit[avg$policy == 100] - avg$fit[avg$policy == MID],
+               (100 - MID) * st$joint$estimate[st$joint$side == "hi"])
+})
+
 test_that("quantile regression on a simulated funnel rises at .10 and falls at .90", {
   set.seed(3)
   n <- 300

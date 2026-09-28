@@ -184,6 +184,20 @@ p1_stacked <- function(long, y = "beliefs_18_scored") {
   list(per_drug = add_z(per_drug), joint = add_z(joint))
 }
 
+# The per-drug two-line fits on a grid, and their average: the lines of all
+# eligible drugs overlaid in one panel. Averaging fitted lines is averaging
+# their coefficients, so the "Average" line has exactly the joint slopes of
+# p1_stacked(); it averages estimates, never a person's positions.
+p1_fitted <- function(long, y = "beliefs_18_scored", grid = 0:100) {
+  long <- long[!is.na(long[[y]]), ]
+  fits <- lapply(split(long, droplevels(factor(long$drug))), function(d)
+    predict(lm(as.formula(paste(y, "~ hinge(policy)")), d),
+            data.frame(policy = grid)))
+  rbind(do.call(rbind, lapply(names(fits), function(dr)
+          data.frame(drug = dr, policy = grid, fit = fits[[dr]]))),
+        data.frame(drug = "Average", policy = grid, fit = rowMeans(do.call(cbind, fits))))
+}
+
 # Simonsohn's (2018) two-lines test with the break estimated from the data by
 # the "Robin Hood" algorithm, run from his published code (v0.52). That code
 # clears its environment and attach()es its data, so it lives in an environment

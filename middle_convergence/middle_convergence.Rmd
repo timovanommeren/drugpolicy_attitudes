@@ -153,6 +153,31 @@ ggplot(p1_long, aes(policy, beliefs_18_scored)) +
 In each panel the blue line is the two-line fit with its break at the dashed
 middle, and the grey line is a LOESS smoother, drawn for reference.
 
+```{r p1-overlay, fig.width = 7, fig.height = 5}
+lines <- p1_fitted(p1_long)
+lines$drug <- factor(lines$drug, c(DRUG_LABELS[chk$eligible], "Average"))
+ggplot(p1_long, aes(policy, beliefs_18_scored)) +
+  geom_vline(xintercept = MID, linetype = "dashed", colour = "grey50") +
+  geom_jitter(aes(colour = drug), width = 1, height = .2, alpha = .25, size = .9) +
+  geom_line(data = lines[lines$drug != "Average", ],
+            aes(y = fit, colour = drug), linewidth = .6) +
+  geom_line(data = lines[lines$drug == "Average", ], aes(y = fit),
+            colour = "black", linewidth = 1.4) +
+  scale_colour_brewer(palette = "Set2", name = NULL) +
+  scale_x_continuous(breaks = ANCHORS$pos, labels = round(ANCHORS$pos)) +
+  scale_y_continuous(breaks = 1:7) +
+  labs(x = "Policy position (0 = ban, 100 = free sale)",
+       y = "Item 18 (1 = disagree, 7 = agree)")
+```
+
+This is the same data with all eligible drugs overlaid in one panel. Each point
+is a person × drug pair, so every pilot-1 respondent appears once per drug. The
+coloured lines are the per-drug two-line fits from the panels above. The black
+line is their average: its intercept is the mean of the drug intercepts, and its
+two slopes are the averaged slopes in the summary table. No band is drawn,
+because an OLS band on the stacked points would treat one person's repeated
+answers as independent; the clustered intervals are in the forest plot below.
+
 ```{r p1-forest, fig.width = 7, fig.height = 4.5}
 pd <- rbind(transform(MC$p1$per_drug, drug = DRUG_LABELS[drug]),
             transform(MC$p1$joint, drug = "Average", se = se)[names(MC$p1$per_drug)])
