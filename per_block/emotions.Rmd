@@ -1,0 +1,255 @@
+---
+title: "network_analysis_per_block"
+author: "Timo van Ommeren"
+date: "2026-10-07"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+# Emotion block
+
+## data cleaning
+
+```{r setup, include=FALSE}
+library(IsingFit)
+library(psych)
+library(lavaan)
+
+pilot <- read.csv(here::here("..", "Data", "export", "pilots_joined.csv"))
+
+emotions <- pilot[startsWith(names(pilot), "emo_")]
+
+emotions <- emotions[!(endsWith(names(emotions), "deze") | startsWith(names(emotions), "emo_beleid") | startsWith(names(emotions), "emo_leg") | startsWith(names(emotions), "emo_wod") | endsWith(names(emotions), "hoop"))]
+
+emotions <- na.omit(emotions)
+
+```
+
+
+## Means
+
+```{r}
+sort(colMeans(emotions))
+```
+All means fall between 0.05 and 0.95
+
+
+## Ising fit on all emotion items
+
+```{r}
+
+fit <- IsingFit(emotions)
+
+plot(fit)
+
+```
+```{r}
+pdf(here::here("figures", "emotions_network.pdf"), width = 7, height = 7)
+plot(fit)
+dev.off()
+```
+
+IsingFit with all emotions leads to extremely parse network. Being happy about drugs lump together. So do being angry or worried about drugs or alcohol. 
+
+## Dimension reduction
+
+Let's see if we can make sensibly cluster the emotions together. 
+
+```{r tetrachoric parallel analysis}
+tet <- tetrachoric(emotions)$rho
+
+fa.parallel(emotions, cor = "tet", fa = "fa") 
+
+```
+Parallel analysis shows either 1 or 4 components. 
+
+One is trivial and uninformative so 4 will be considered. 
+
+
+```{r }
+efa <- fa(emotions, nfactors = 4, cor = "tet", rotate = "oblimin")
+
+print(efa$loadings, cutoff = 0.3)
+```
+
+Smoothing error due to only 3 respondents scoring 1 on both emo_hard_blij and emo_hard_boos. A negative correlation here makes sense, but is currently unstable. See appendix below. 
+
+The 4 factors could be interpreted as follows:
+
+*MR1.* Angry about legal drugs. tabacoo loads for almost 0.975 (i.e., factor is almost entirely determined by anger about tabacco). This may be interpreted as anger about the health costs drugs incur society. 
+
+
+*MR2.* Happy about legal and illegal drugs. This may be simply interpreted as a hedonic, happy feeling towards psychoactive substances.
+
+*MR3.* Scared or worried about legal and illegal drugs. This may be interpreted as sadness about the damage that people cause themselves and others. And may be the basis for empathy towards all substance users.
+
+*MR3.* Angry about alcohol, soft and hard drugs. The illegal substances are leading here. May be interpreted as the societal costs (e.g., domestic violence, crime) that drugs cause society. 
+
+
+```{r}
+
+model_4f <- '
+  angry_health  =~ emo_alc_boos + emo_tab_boos + emo_tab_blij
+
+  hedonic     =~ emo_alc_blij + emo_tab_blij + emo_soft_blij + emo_hard_blij
+  
+  scared_worried    =~ emo_alc_bang_bezorgd + emo_tab_bang_bezorgd + emo_soft_bang_bezorgd + emo_hard_bang_bezorgd
+  
+  angry_society =~ emo_alc_boos + emo_soft_boos + emo_hard_boos + emo_hard_bang_bezorgd
+'
+
+fit_4f <- cfa(model_4f, data = emotions,
+              ordered = names(emotions), estimator = "WLSMV", std.lv = TRUE)
+
+summary(fit_4f, fit.measures = TRUE, standardized = TRUE)
+```
+
+Unsurprisingly, the absolute fit in terms of CFI and TLI is good. However, we see a notable heywood cases (i.e., negative residual variance): tabacco angry. Also, emo_alc_boos and emo_tab_blij load on two factor. 
+
+Another interpretation may be:
+
+
+```{r}
+
+model_4f_c <- '
+
+  tabacco  =~ emo_tab_boos + emo_tab_blij
+
+  happy     =~ emo_alc_blij + emo_soft_blij + emo_hard_blij
+  
+  scared_worried    =~ emo_alc_bang_bezorgd + emo_tab_bang_bezorgd + emo_soft_bang_bezorgd + emo_hard_bang_bezorgd
+  
+  angry_society =~ emo_alc_boos + emo_soft_boos + emo_hard_boos
+'
+
+fit_4f_c <- cfa(model_4f_c, data = emotions,
+              ordered = names(emotions), estimator = "WLSMV", std.lv = TRUE)
+
+summary(fit_4f_c, fit.measures = TRUE, standardized = TRUE)
+
+lavTestLRT(fit_4f_c, fit_4f) # better fit. not crazy since cfa follows efa
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+We may still ask if the a simpler model would fit better:
+
+```{r}
+
+model_3f <- '
+
+  blij     =~ emo_alc_blij + emo_tab_blij + emo_soft_blij + emo_hard_blij
+  
+  bang        =~ emo_alc_bang_bezorgd + emo_tab_bang_bezorgd + emo_soft_bang_bezorgd + emo_hard_bang_bezorgd
+  
+  boos_illegal =~ emo_alc_boos + emo_tab_boos + emo_soft_boos + emo_hard_boos
+'
+
+
+fit_3f <- cfa(model_3f, data = emotions,
+              ordered = names(emotions), estimator = "WLSMV", std.lv = TRUE)
+
+lavTestLRT(fit_3f, fit_4f)
+```
+
+
+
+Significant. So the simplification is rejected. The nested model does not fit the data better. 
+
+We may still simplify the model a bit based on the factor loadings.
+
+'emo_tab_blij' was insignificant on angry_health. Makes sense. 
+
+'emo_hard_bang_bezorgd' was insignificant on scared_worried and angry_society. 
+
+We may simplify by re-interpreting angry_health and angry_society as angry_legal and angry_legal.
+
+```{r}
+model_4f_b <- '
+  angry_legal  =~ emo_alc_boos + emo_tab_boos
+
+  hedonic     =~ emo_alc_blij + emo_tab_blij + emo_soft_blij + emo_hard_blij
+  
+  scared_worried  =~ emo_alc_bang_bezorgd + emo_tab_bang_bezorgd + emo_soft_bang_bezorgd + emo_hard_bang_bezorgd
+  
+  angry_illegal =~ emo_soft_boos + emo_hard_boos
+'
+
+fit_4f_b <- cfa(model_4f_b, data = emotions,
+              ordered = names(emotions), estimator = "WLSMV", std.lv = TRUE)
+
+lavTestLRT(fit_4f_b, fit_4f)
+```
+These 3 df raise the X2 from 67 to 91. That's a lot and indeed significant. We stick with first model. 
+
+
+
+## Create new variables
+
+
+```{r}
+scores <- lavPredict(fit_4f)   # one row per row of emotions, one column per factor
+
+# na.omit() / complete.cases() keep the original row names, so they identify the participants
+idx <- match(rownames(emotions), rownames(pilot))
+
+emotions[colnames(scores)] <- NA
+emotions[idx, colnames(scores)] <- scores
+```
+
+
+
+
+## Appendix: non semi-definite tetrachoric correlation matrix
+
+
+```{r}
+
+tet <- tetrachoric(emotions, smooth = FALSE)$rho
+
+# How badly non-positive-definite: one slightly negative eigenvalue is minor,
+# several clearly negative ones point to a real problem
+round(eigen(tet)$values, 3)
+
+# Item pairs pushed to the boundary, usually by an empty 2x2 cell
+which(abs(tet) > 0.95 & upper.tri(tet), arr.ind = TRUE)
+
+# How much smoothing moved the correlations
+smoothed <- tetrachoric(emotions)$rho
+max(abs(smoothed - tet))
+
+```
+```{r}
+tet      <- tetrachoric(emotions, smooth = FALSE)$rho
+smoothed <- tetrachoric(emotions)$rho
+
+# The item weights on the impossible combination
+e <- eigen(tet)
+round(e$vectors[, e$values < 0, drop = FALSE], 2)
+
+# Which partner of emo_hard_blij moved most, and from what to what
+d <- smoothed["emo_hard_blij", ] - tet["emo_hard_blij", ]
+partner <- names(which.max(abs(d)))
+c(raw = tet["emo_hard_blij", partner], smoothed = smoothed["emo_hard_blij", partner])
+
+table(blij = emotions$emo_hard_blij, other = emotions[[partner]])
+```
+
+
+
+

@@ -1,0 +1,842 @@
+---
+title: "Network build-up"
+output: html_document
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, fig.width = 7, fig.height = 6)
+library(qgraph)
+knitr::opts_knit$set(global.par = TRUE)
+library(lavaan)
+library(tibble)
+library(dplyr)
+```
+
+## Data
+
+```{r data}
+par(lheight = .8)  # tighter line spacing in multi-line node labels
+pilot <- read.csv(here::here("Data", "export", "pilots_joined.csv"))
+ 
+# fa <- fa.parallel(pilot[,c(37:42)])
+# omega(pilot[,c(37:42)])
+
+## policy factor scores (higher = more legalisation)
+# prohibition networks and full model: CFA of the 6 illicit-drug sliders
+cols <- paste0("beleid_", c("cannabis", "psychedelica", "mdma", "cocaine", "speed", "heroine"))
+fit_pol <- cfa(paste("pol =~", paste(cols, collapse = " + ")), pilot, estimator = "MLR", missing = "fiml")
+pilot$beleid_illegal <- NA
+pilot$beleid_illegal[lavInspect(fit_pol, "case.idx")] <- lavPredict(fit_pol)[, 1]
+
+# legalizer networks: CFA of all 8 sliders (the 6 above plus alcohol and nicotine)
+cols_all <- c("beleid_alcohol", "beleid_nicotine", cols)
+fit_all <- cfa(paste("pol =~", paste(cols_all, collapse = " + ")), pilot, estimator = "MLR", missing = "fiml")
+pilot$beleid_all <- NA
+pilot$beleid_all[lavInspect(fit_all, "case.idx")] <- lavPredict(fit_all)[, 1]
+
+# full model: alcohol and nicotine joined into one item (mean of the two sliders)
+pilot$beleid_legal <- rowMeans(pilot[c("beleid_alcohol", "beleid_nicotine")])
+
+## law & order composite
+pilot$law_and_order <- rowMeans(cbind(8 - pilot$beliefs_crim_3, pilot$beliefs_crim_2), na.rm = TRUE)
+```
+
+## Registry
+
+```{r registry}
+## one row per node; select nodes with registry[c("legal", "crim"), ]
+## y rows: 1 = emotions / behaviour / own use (far left/right, so their edges pass beside the policy node), .6 = policy, -.3 / -.6 = core beliefs (middle / outer, so no edge runs through the middle node), -1 = belief extensions
+## x      = position in a single-pole network
+## x_full = position in the full network (legalizers left, prohibition right)
+registry <- tribble(
+  ~node,        ~var,                   ~label,                 ~type, ~level,  ~x, ~x_full,  ~y,
+  "legal",      "beleid_illegal",       "legal-\nisation",      "g",   1,        0,     0,     .6,   # CFA of 6 (prohibition, full model)
+  "legal8",     "beleid_all",           "legal-\nisation",      "g",   1,        0,     0,     .6,   # CFA of 8 (legalizers)
+  "legal_ln",   "beleid_legal",         "alc. &\nnicotine",      "g",   1,        0,     0,     1,    # full model only
+  
+  ## legalizer core
+  "own_choice", "beliefs_soci_1",       "own\nchoice",          "g",   1,      -1,   -.9,    -.6,
+  "crim",       "beliefs_crim_1",       "prohib ->\ncrime",     "g",   1,        0,   -.6,    -.3,
+  "harm",       "beliefs_harm_3",       "prohib ->\nharm",     "g",   1,       1,   -.3,    -.6,
+  
+  ## prohibition core
+  "drugs_bad",  "beliefs_soci_3",       "drugs\nare\nbad",      "g",   1,      -1,    .3,    -.6,
+  "deterrence", "beliefs_heal_1",       "prohib ->\ndeter",    "g",   1,        0,    .6,    -.3,
+  "law_order",  "law_and_order",        "Law\nand\norder",      "g",   1,       1,    .9,    -.6,
+  
+  ## route a: nuancing beliefs
+  "vulnerable", "beliefs_heal_3",       "leg ->\nvulnerable",  "g",   1,      -.4,   -.9,   -1,
+  "companies",  "beliefs_soci_4",       "companies",           "g",  1,        .4,  -.45,    -1, 
+  
+
+  "harm_red",   "beliefs_heal_4",       "harm\nreduction",      "g",   1,      -.4,    .45,    -1,
+  "hc",         "beliefs_heal_2",       "health\ncare",         "g",   1,       .4,    .9,   -1,
+  
+  ## full model extras
+  "international", "beliefs_soci_2",    "inter-\nnational",     "g",   1,        0,   -.45,   1,
+  "double_std", "beliefs_harm_2",       "double\nstandards",    "g",   1,        0,    .45,   1,
+  
+  ## route b leg
+  "soft_use",   "gebruik_cannabis",     "use soft",             "g",   1,       -1,    .6,     1, 
+  "soft_happy", "emo_soft_blij",        "happy\nsoft",          "c",   2,        1,   0,        1,
+  
+  ## route b1 prohib
+  "angry",      "emo_leg_boos",         "angry\nlegal.",        "c",   2,       -1,    .6,     1, 
+  "snitchen",     "gedrag_beleid_p2_1",   "tattle",                   "g",   1,        1,   0,        1, 
+  
+  ## route b legalizer extensions (same spot; never in one network)
+  "experiment", "gedrag_beleid_4",      "experi-\nments",       "g",   1,       -.5,    -.6,     .25,
+  "curious",    "gedrag_beleid_p2_3",   "curious",              "g",   1,       -.5,    -.6,     .25,
+
+  ## involvement; knowledge has two rows (same item) because the legalizer and prohibition
+  ## networks need different free spots
+  "knowledge",     "betrokkenheid_2",   "know-\nledge",         "g",   1,       -.45,   0,      -.95,
+  "knowledge_pro", "betrokkenheid_2",   "know-\nledge",         "g",   1,        0,     0,      -.95,
+  "environment",   "betrokkenheid_1",   "environ-\nment",       "g",   1,        .2,    0,      -1,
+  "vote",          "betrokkenheid_3",   "vote\nintention",      "g",   1,        0,     0,      -.95,
+
+  ## route b2 prohib
+  "afraid",      "emo_soft_bang_bezorgd",    "scared\nsoft",          "c",   2,       -1,    .6,     1, 
+  "stigma",      "gedrag_beleid_p1_1",      "stigma",                   "g",   1,        1,   0,        1,
+  
+) |> as.data.frame()
+rownames(registry) <- registry$node
+```
+
+```{r draw_weights}
+# push apart nodes that sit too close to read (keeps the overall spring structure), then scale to -1..1
+spread <- function(L, min_dist = .5) {
+  for (it in 1:300) for (a in 1:(nrow(L) - 1)) for (b in (a + 1):nrow(L)) {
+    d <- L[a, ] - L[b, ]; r <- sqrt(sum(d^2))
+    if (r < min_dist) { L[a, ] <- L[a, ] + (min_dist - r) / 2 * d / r; L[b, ] <- L[b, ] - (min_dist - r) / 2 * d / r }
+  }
+  apply(L, 2, \(v) 2 * (v - min(v)) / diff(range(v)) - 1)
+}
+
+# write each edge weight on its edge, at the spot where the label box stays clear of
+# all node circles and all other weight labels (qgraph's own labels ignore both)
+draw_weights <- function(q, min = .005, cex = .95) {
+  L <- q$layout; E <- q$Edgelist; keep <- abs(E$weight) >= min
+  from <- E$from[keep]; to <- E$to[keep]; txt <- sprintf("%.2f", E$weight[keep])
+  if (!length(txt)) return(invisible())
+  # node radius on the canvas (qgraph's own formula, so it matches the drawn circles)
+  vs <- q$graphAttributes$Nodes$width * sqrt(sum(par("pin")^2)) / sqrt(98)
+  rx <- sapply(vs, \(v) qgraph:::Cent2Edge(0, 0, pi / 2, v, v, "circle")[1])
+  ry <- sapply(vs, \(v) qgraph:::Cent2Edge(0, 0, 0, v, v, "circle")[2])
+  par(mar = q$plotOptions$mar)
+  w <- strwidth(txt, cex = cex) * 1.15; h <- strheight("0", cex = cex) * 1.8
+  ts <- seq(.08, .92, by = .02)
+  cand <- lapply(seq_along(txt), \(k) {
+    d <- L[to[k], ] - L[from[k], ]; u <- d / sqrt(sum(d^2))
+    a <- L[from[k], ] + u * c(rx[from[k]], ry[from[k]])       # start at the node border
+    b <- L[to[k], ] - u * c(rx[to[k]], ry[to[k]])
+    t(sapply(ts, \(t) a + t * (b - a)))
+  })
+  # clearance of a label box (centre p, size wk x hk): > 0 means no overlap
+  node_clear <- \(p, wk, hk) min(sqrt((pmax(abs(L[, 1] - p[1]) - wk / 2, 0) / rx)^2 +
+                                      (pmax(abs(L[, 2] - p[2]) - hk / 2, 0) / ry)^2) - 1)
+  box_clear <- \(p, wk, hk, P, W) if (!nrow(P)) Inf else
+    min(pmax((abs(P[, 1] - p[1]) - (W + wk) / 2) / wk, (abs(P[, 2] - p[2]) - h) / h))
+  pick <- rep(ceiling(length(ts) / 2), length(txt))
+  for (pass in 1:8) for (k in order(-abs(E$weight[keep]))) {
+    others <- setdiff(seq_along(txt), k)
+    P <- do.call(rbind, lapply(others, \(m) cand[[m]][pick[m], ])); if (is.null(P)) P <- matrix(0, 0, 2)
+    score <- apply(cand[[k]], 1, \(p) min(node_clear(p, w[k], h), box_clear(p, w[k], h, P, w[others])))
+    pick[k] <- which.max(score - 1e-3 * abs(ts - .5))           # ties: prefer the middle of the edge
+  }
+  P <- t(sapply(seq_along(txt), \(k) cand[[k]][pick[k], ]))
+  rect(P[, 1] - w / 2, P[, 2] - h / 2, P[, 1] + w / 2, P[, 2] + h / 2, col = "white", border = NA)
+  text(P[, 1], P[, 2], txt, cex = cex)
+}
+```
+
+# The core belief systems
+
+## H1 legalizers
+
+### H1 legalizers
+
+```{r H1_leg}
+H1_leg <- c("legal8", "own_choice", "crim", "harm")
+H1_leg_edges <- tribble(
+  ~from,        ~to,          ~sign,
+  "legal8",      "own_choice",  1,
+  "legal8",      "crim",        1,
+  "legal8",      "harm",        1,
+  "own_choice", "crim",        1,
+  "crim",       "harm",        1
+)
+
+nodes <- registry[H1_leg, ]
+
+edges <- H1_leg_edges
+
+qgraph(cbind(match(edges$from, H1_leg), match(edges$to, H1_leg), edges$sign), nNodes = length(H1_leg),
+       directed = FALSE, layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       lty = 2, fade = FALSE, maximum = 1, esize = 4, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = "H1 legalizers: hypothesised")
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+### H1 legalizers estimated
+
+```{r H1_leg_est}
+nodes <- registry[H1_leg, ]
+
+set.seed(2026)
+H1_leg_fit <- mgm::mgm(as.matrix(na.omit(pilot[nodes$var])), type = nodes$type, level = nodes$level,
+                       binarySign = TRUE, pbar = FALSE, signInfo = FALSE)
+
+W <- H1_leg_fit$pairwise$wadj * H1_leg_fit$pairwise$signs
+# predictability: R2 for continuous nodes, accuracy beyond the majority class (nCC) for binary nodes
+r2 <- predict(H1_leg_fit, na.omit(pilot[nodes$var]), errorCon = "R2", errorCat = "nCC")$errors
+pie <- pmax(0, ifelse(nodes$type == "g", r2$R2, r2$nCC), na.rm = TRUE)
+q <- qgraph(W, pie = pie, pieColor = "grey55",
+       layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       maximum = .5, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = sprintf("H1 legalizers: estimated, n = %d, R\u00b2 legal. = %.2f", nrow(na.omit(pilot[nodes$var])), pie[nodes$node %in% c("legal", "legal8")]))
+draw_weights(q)  # edge weights, placed clear of nodes and each other
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+## H1 prohibition
+
+
+
+### H1 prohibition
+
+```{r H1_pro}
+H1_pro <- c("legal", "drugs_bad", "deterrence", "law_order")
+H1_pro_edges <- tribble(
+  ~from,        ~to,          ~sign,
+  "legal",      "drugs_bad",  -1,
+  "legal",      "deterrence", -1,
+  "legal",      "law_order",  -1,
+  "drugs_bad",  "deterrence",  1,
+  "deterrence", "law_order",   1
+)
+
+nodes <- registry[H1_pro, ]
+edges <- H1_pro_edges
+qgraph(cbind(match(edges$from, H1_pro), match(edges$to, H1_pro), edges$sign), nNodes = length(H1_pro),
+       directed = FALSE, layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       lty = 2, fade = FALSE, maximum = 1, esize = 4, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = "H1 prohibition: hypothesised")
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+
+### H1 prohibition estimated
+
+```{r H1_pro_est}
+nodes <- registry[H1_pro, ]
+set.seed(2026)
+H1_pro_fit <- mgm::mgm(as.matrix(na.omit(pilot[nodes$var])), type = nodes$type, level = nodes$level,
+                       binarySign = TRUE, pbar = FALSE, signInfo = FALSE)
+W <- H1_pro_fit$pairwise$wadj * H1_pro_fit$pairwise$signs
+# predictability: R2 for continuous nodes, accuracy beyond the majority class (nCC) for binary nodes
+r2 <- predict(H1_pro_fit, na.omit(pilot[nodes$var]), errorCon = "R2", errorCat = "nCC")$errors
+pie <- pmax(0, ifelse(nodes$type == "g", r2$R2, r2$nCC), na.rm = TRUE)
+q <- qgraph(W, pie = pie, pieColor = "grey55",
+       layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       maximum = .5, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = sprintf("H1 prohibition: estimated, n = %d, R\u00b2 legal. = %.2f", nrow(na.omit(pilot[nodes$var])), pie[nodes$node %in% c("legal", "legal8")]))
+draw_weights(q)  # edge weights, placed clear of nodes and each other
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+
+
+
+# Route a: nuance and expertise
+
+## Legalizers route a: nuance and expertise
+
+### H2_a legalizers
+
+```{r H2a_leg}
+H2a_leg <- c(H1_leg, "vulnerable")
+H2a_leg_edges <- bind_rows(H1_leg_edges, tribble(
+  ~from,        ~to,          ~sign,
+  "legal8",      "vulnerable", -1,
+  "own_choice", "vulnerable", -1,
+  "harm", "vulnerable", -1,
+))
+
+nodes <- registry[H2a_leg, ]
+edges <- H2a_leg_edges
+qgraph(cbind(match(edges$from, H2a_leg), match(edges$to, H2a_leg), edges$sign), nNodes = length(H2a_leg),
+       directed = FALSE, layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       lty = 2, fade = FALSE, maximum = 1, esize = 4, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = "H2_a legalizers: hypothesised")
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+
+
+### H2_a legalizers estimated
+
+```{r H2a_leg_est}
+nodes <- registry[H2a_leg, ]
+set.seed(2026)
+H2a_leg_fit <- mgm::mgm(as.matrix(na.omit(pilot[nodes$var])), type = nodes$type, level = nodes$level,
+                        binarySign = TRUE, pbar = FALSE, signInfo = FALSE)
+W <- H2a_leg_fit$pairwise$wadj * H2a_leg_fit$pairwise$signs
+# predictability: R2 for continuous nodes, accuracy beyond the majority class (nCC) for binary nodes
+r2 <- predict(H2a_leg_fit, na.omit(pilot[nodes$var]), errorCon = "R2", errorCat = "nCC")$errors
+pie <- pmax(0, ifelse(nodes$type == "g", r2$R2, r2$nCC), na.rm = TRUE)
+q <- qgraph(W, pie = pie, pieColor = "grey55",
+       layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       maximum = .5, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = sprintf("H2_a legalizers: estimated, n = %d, R\u00b2 legal. = %.2f", nrow(na.omit(pilot[nodes$var])), pie[nodes$node %in% c("legal", "legal8")]))
+draw_weights(q)  # edge weights, placed clear of nodes and each other
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+
+### H3_a legalizers
+
+```{r H3a_leg}
+H3a_leg <- c(H2a_leg, "companies")
+H3a_leg_edges <- bind_rows(H2a_leg_edges, tribble(
+  ~from,        ~to,          ~sign,
+  "companies",    "harm", -1,
+  "companies", "crim", -1,
+  "companies", "vulnerable", -1,
+  "companies", "own_choice", -1,
+))
+
+nodes <- registry[H3a_leg, ]
+edges <- H3a_leg_edges
+qgraph(cbind(match(edges$from, H3a_leg), match(edges$to, H3a_leg), edges$sign), nNodes = length(H3a_leg),
+       directed = FALSE, layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       lty = 2, fade = FALSE, maximum = 1, esize = 4, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = "H3_a legalizers: hypothesised")
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+
+We need a new node!
+
+### H3_a legalizers estimated
+
+```{r H3a_leg_est}
+nodes <- registry[H3a_leg, ]
+set.seed(2026)
+H3a_leg_fit <- mgm::mgm(as.matrix(na.omit(pilot[nodes$var])), type = nodes$type, level = nodes$level,
+                        binarySign = TRUE, pbar = FALSE, signInfo = FALSE)
+W <- H3a_leg_fit$pairwise$wadj * H3a_leg_fit$pairwise$signs
+# predictability: R2 for continuous nodes, accuracy beyond the majority class (nCC) for binary nodes
+r2 <- predict(H3a_leg_fit, na.omit(pilot[nodes$var]), errorCon = "R2", errorCat = "nCC")$errors
+pie <- pmax(0, ifelse(nodes$type == "g", r2$R2, r2$nCC), na.rm = TRUE)
+q <- qgraph(W, pie = pie, pieColor = "grey55",
+       layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       maximum = .5, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = sprintf("H3_a legalizers: estimated, n = %d, R\u00b2 legal. = %.2f", nrow(na.omit(pilot[nodes$var])), pie[nodes$node %in% c("legal", "legal8")]))
+draw_weights(q)  # edge weights, placed clear of nodes and each other
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+
+
+## Prohibition a route: nuance & expertise
+
+## Prohibition core
+
+```{r H1_pro_repeat}
+H1_pro <- c("legal", "drugs_bad", "deterrence", "law_order")
+H1_pro_edges <- tribble(
+  ~from,        ~to,          ~sign,
+  "legal",      "drugs_bad",  -1,
+  "legal",      "deterrence", -1,
+  "legal",      "law_order",  -1,
+  "drugs_bad",  "deterrence",  1,
+  "deterrence", "law_order",   1
+)
+
+nodes <- registry[H1_pro, ]
+edges <- H1_pro_edges
+qgraph(cbind(match(edges$from, H1_pro), match(edges$to, H1_pro), edges$sign), nNodes = length(H1_pro),
+       directed = FALSE, layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       lty = 2, fade = FALSE, maximum = 1, esize = 4, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = "H1 prohibition: hypothesised")
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+### H2_a prohibition
+
+```{r H2a_pro}
+H2a_pro <- c(H1_pro, "harm_red")
+H2a_pro_edges <- bind_rows(H1_pro_edges, tribble(
+  ~from,        ~to,          ~sign,
+  "legal",      "harm_red",    1,
+    "law_order",      "harm_red",    -1,
+    "drugs_bad",      "harm_red",    -1,
+))
+
+
+nodes <- registry[H2a_pro, ]
+edges <- H2a_pro_edges
+qgraph(cbind(match(edges$from, H2a_pro), match(edges$to, H2a_pro), edges$sign), nNodes = length(H2a_pro),
+       directed = FALSE, layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       lty = 2, fade = FALSE, maximum = 1, esize = 4, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = "H2_a prohibition: hypothesised")
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+### H2_a prohibition estimated
+
+```{r H2a_pro_est}
+nodes <- registry[H2a_pro, ]
+set.seed(2026)
+H2a_pro_fit <- mgm::mgm(as.matrix(na.omit(pilot[nodes$var])), type = nodes$type, level = nodes$level,
+                        binarySign = TRUE, pbar = FALSE, signInfo = FALSE)
+W <- H2a_pro_fit$pairwise$wadj * H2a_pro_fit$pairwise$signs
+# predictability: R2 for continuous nodes, accuracy beyond the majority class (nCC) for binary nodes
+r2 <- predict(H2a_pro_fit, na.omit(pilot[nodes$var]), errorCon = "R2", errorCat = "nCC")$errors
+pie <- pmax(0, ifelse(nodes$type == "g", r2$R2, r2$nCC), na.rm = TRUE)
+q <- qgraph(W, pie = pie, pieColor = "grey55",
+       layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       maximum = .5, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = sprintf("H2_a prohibition: estimated, n = %d, R\u00b2 legal. = %.2f", nrow(na.omit(pilot[nodes$var])), pie[nodes$node %in% c("legal", "legal8")]))
+draw_weights(q)  # edge weights, placed clear of nodes and each other
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+
+### H3_a prohibition
+
+```{r H3a_pro}
+H3a_pro <- c(H2a_pro, "hc")
+H3a_pro_edges <- bind_rows(H2a_pro_edges, tribble(
+  ~from,        ~to,          ~sign,
+  "legal",      "hc",          1,
+  "law_order",  "hc",         -1,
+  "deterrence", "hc",         -1,
+  "drugs_bad",  "hc",         -1
+))
+
+nodes <- registry[H3a_pro, ]
+edges <- H3a_pro_edges
+qgraph(cbind(match(edges$from, H3a_pro), match(edges$to, H3a_pro), edges$sign), nNodes = length(H3a_pro),
+       directed = FALSE, layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       lty = 2, fade = FALSE, maximum = 1, esize = 4, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = "H3_a prohibition: hypothesised")
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+
+
+### H3_a prohibition estimated
+
+```{r H3a_pro_est}
+nodes <- registry[H3a_pro, ]
+set.seed(2026)
+H3a_pro_fit <- mgm::mgm(as.matrix(na.omit(pilot[nodes$var])), type = nodes$type, level = nodes$level,
+                        binarySign = TRUE, pbar = FALSE, signInfo = FALSE)
+W <- H3a_pro_fit$pairwise$wadj * H3a_pro_fit$pairwise$signs
+# predictability: R2 for continuous nodes, accuracy beyond the majority class (nCC) for binary nodes
+r2 <- predict(H3a_pro_fit, na.omit(pilot[nodes$var]), errorCon = "R2", errorCat = "nCC")$errors
+pie <- pmax(0, ifelse(nodes$type == "g", r2$R2, r2$nCC), na.rm = TRUE)
+q <- qgraph(W, pie = pie, pieColor = "grey55",
+       layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       maximum = .5, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = sprintf("H3_a prohibition: estimated, n = %d, R\u00b2 legal. = %.2f", nrow(na.omit(pilot[nodes$var])), pie[nodes$node %in% c("legal", "legal8")]))
+draw_weights(q)  # edge weights, placed clear of nodes and each other
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+
+
+
+
+# Full model: route a
+
+## H_full_a
+
+```{r H_full_a}
+# legalisation = the CFA of 6 here; alcohol and nicotine enter as their own node
+H_full_a <- c(union(replace(H3a_leg, H3a_leg == "legal8", "legal"), H3a_pro), "legal_ln", "international", "double_std")
+H_full_a_edges <- bind_rows(H3a_leg_edges, H3a_pro_edges) |>
+  mutate(from = replace(from, from == "legal8", "legal"), to = replace(to, to == "legal8", "legal")) |>
+  distinct()
+
+nodes <- registry[H_full_a, ]
+edges <- H_full_a_edges
+qgraph(cbind(match(edges$from, H_full_a), match(edges$to, H_full_a), edges$sign), nNodes = length(H_full_a),
+       directed = FALSE, layout = as.matrix(nodes[c("x_full", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = .8,
+       lty = 2, fade = FALSE, maximum = 1, esize = 4, vsize = 9, title = "H_full_a: hypothesised")
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+
+
+## H_full_a estimated
+
+```{r H_full_a_est}
+nodes <- registry[H_full_a, ]
+set.seed(2026)
+H_full_a_fit <- mgm::mgm(as.matrix(na.omit(pilot[nodes$var])), type = nodes$type, level = nodes$level,
+                         binarySign = TRUE, pbar = FALSE, signInfo = FALSE)
+
+W <- H_full_a_fit$pairwise$wadj * H_full_a_fit$pairwise$signs
+# predictability: R2 for continuous nodes, accuracy beyond the majority class (nCC) for binary nodes
+r2 <- predict(H_full_a_fit, na.omit(pilot[nodes$var]), errorCon = "R2", errorCat = "nCC")$errors
+pie <- pmax(0, ifelse(nodes$type == "g", r2$R2, r2$nCC), na.rm = TRUE)
+spring <- qgraph(W, layout = "spring", repulsion = 6, DoNotPlot = TRUE)$layout
+# nodes with (almost) no edges drift far away and squeeze the rest: pull outliers back to the cluster's edge
+ctr <- apply(spring, 2, median)
+d <- sqrt(rowSums(sweep(spring, 2, ctr)^2))
+lim <- 1.2 * quantile(d, .75)
+spring <- sweep(sweep(spring, 2, ctr) * pmin(1, lim / d), 2, ctr, "+")
+spring <- spread(apply(spring, 2, \(v) 2 * (v - min(v)) / diff(range(v)) - 1))   # readable spacing, scaled to -1..1
+q <- qgraph(W, pie = pie, pieColor = "grey55",
+       layout = spring, rescale = FALSE, mar = c(3.5, 3, 4.5, 3), labels = nodes$label, label.scale = FALSE, label.cex = .8,
+       maximum = .5, vsize = 9, title = sprintf("H_full_a: estimated, n = %d\nR\u00b2 legal. = %.2f, alc./nic. = %.2f", nrow(na.omit(pilot[nodes$var])), pie[nodes$node == "legal"], pie[nodes$node == "legal_ln"]))
+draw_weights(q, min = .2, cex = .8)  # edge weights, placed clear of nodes and each other
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+
+
+# Route b: personal experience
+
+## Legalizes route b: personal experience
+
+### H2_b legalizers: curious
+
+```{r H2b_leg}
+H2b_leg <- c(H1_leg, "curious", "knowledge")
+H2b_leg_edges <- bind_rows(H1_leg_edges, tribble(
+  ~from,        ~to,          ~sign,
+  "curious",    "legal8",        1,
+  "curious",    "own_choice",   1,
+  "knowledge",  "own_choice",   1,
+  "knowledge",  "curious",      1,
+  "knowledge",  "legal8",        1
+))
+
+nodes <- registry[H2b_leg, ]
+edges <- H2b_leg_edges
+qgraph(cbind(match(edges$from, H2b_leg), match(edges$to, H2b_leg), edges$sign), nNodes = length(H2b_leg),
+       directed = FALSE, layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       lty = 2, fade = FALSE, maximum = 1, esize = 4, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = "H2_b legalizers: hypothesised")
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+
+### H2_b legalizers: curious estimated
+
+```{r H2b_leg_est}
+nodes <- registry[H2b_leg, ]
+set.seed(2026)
+H2b_leg_fit <- mgm::mgm(as.matrix(na.omit(pilot[nodes$var])), type = nodes$type, level = nodes$level,
+                        binarySign = TRUE, pbar = FALSE, signInfo = FALSE)
+W <- H2b_leg_fit$pairwise$wadj * H2b_leg_fit$pairwise$signs
+# predictability: R2 for continuous nodes, accuracy beyond the majority class (nCC) for binary nodes
+r2 <- predict(H2b_leg_fit, na.omit(pilot[nodes$var]), errorCon = "R2", errorCat = "nCC")$errors
+pie <- pmax(0, ifelse(nodes$type == "g", r2$R2, r2$nCC), na.rm = TRUE)
+q <- qgraph(W, pie = pie, pieColor = "grey55",
+       layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       maximum = .5, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = sprintf("H2_b legalizers: estimated, n = %d, R\u00b2 legal. = %.2f", nrow(na.omit(pilot[nodes$var])), pie[nodes$node %in% c("legal", "legal8")]))
+draw_weights(q)  # edge weights, placed clear of nodes and each other
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+
+
+### H3_b1 legalizers: likes to experiment
+
+```{r H3b1_leg}
+H3b1_leg <- c(H2b_leg, "experiment")
+H3b1_leg_edges <- bind_rows(H2b_leg_edges, tribble(
+  ~from,        ~to,          ~sign,
+  "experiment", "soft_use",     1,
+  "experiment", "legal8",        1,
+  "experiment", "own_choice",   1
+))
+
+nodes <- registry[H3b1_leg, ]
+edges <- H3b1_leg_edges
+qgraph(cbind(match(edges$from, H3b1_leg), match(edges$to, H3b1_leg), edges$sign), nNodes = length(H3b1_leg),
+       directed = FALSE, layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       lty = 2, fade = FALSE, maximum = 1, esize = 4, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = "H3_b1 legalizers: hypothesised")
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+
+### H3_b1 legalizers: likes to experiment estimated
+
+```{r H3b1_leg_est, eval = FALSE}
+# not estimable: gedrag_beleid_4 is pilot 1 only, beliefs_harm_3 (prohib -> harm) pilot 2 only
+nodes <- registry[H3b1_leg, ]
+set.seed(2026)
+H3b1_leg_fit <- mgm::mgm(as.matrix(na.omit(pilot[nodes$var])), type = nodes$type, level = nodes$level,
+                        binarySign = TRUE, pbar = FALSE, signInfo = FALSE)
+W <- H3b1_leg_fit$pairwise$wadj * H3b1_leg_fit$pairwise$signs
+# predictability: R2 for continuous nodes, accuracy beyond the majority class (nCC) for binary nodes
+r2 <- predict(H3b1_leg_fit, na.omit(pilot[nodes$var]), errorCon = "R2", errorCat = "nCC")$errors
+pie <- pmax(0, ifelse(nodes$type == "g", r2$R2, r2$nCC), na.rm = TRUE)
+q <- qgraph(W, pie = pie, pieColor = "grey55",
+       layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       maximum = .5, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = sprintf("H3_b1 legalizers: estimated, n = %d, R\u00b2 legal. = %.2f", nrow(na.omit(pilot[nodes$var])), pie[nodes$node %in% c("legal", "legal8")]))
+draw_weights(q)  # edge weights, placed clear of nodes and each other
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+
+
+### H3_b legalizers: personal experience
+
+```{r H3b_leg}
+H3b_leg <- c(H2b_leg, "soft_use", "soft_happy", "environment")
+H3b_leg_edges <- bind_rows(H2b_leg_edges, tribble(
+  ~from,        ~to,          ~sign,
+  "curious",    "soft_use",     1,
+  "soft_use",   "own_choice",   1,
+  "soft_use",   "legal8",        1,
+  "soft_use",   "harm",         1,
+  "soft_happy", "soft_use",     1,
+  "soft_happy", "legal8",        1,
+  "soft_happy", "harm",         1,
+  "environment", "knowledge",   1,
+  "knowledge",  "soft_use",     1
+))
+
+nodes <- registry[H3b_leg, ]
+edges <- H3b_leg_edges
+qgraph(cbind(match(edges$from, H3b_leg), match(edges$to, H3b_leg), edges$sign), nNodes = length(H3b_leg),
+       directed = FALSE, layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       lty = 2, fade = FALSE, maximum = 1, esize = 4, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = "H3_b legalizers: hypothesised")
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+
+### H3_b legalizers: personal experience estimated
+
+```{r H3b_leg_est}
+nodes <- registry[H3b_leg, ]
+set.seed(2026)
+H3b_leg_fit <- mgm::mgm(as.matrix(na.omit(pilot[nodes$var])), type = nodes$type, level = nodes$level,
+                        binarySign = TRUE, pbar = FALSE, signInfo = FALSE)
+W <- H3b_leg_fit$pairwise$wadj * H3b_leg_fit$pairwise$signs
+# predictability: R2 for continuous nodes, accuracy beyond the majority class (nCC) for binary nodes
+r2 <- predict(H3b_leg_fit, na.omit(pilot[nodes$var]), errorCon = "R2", errorCat = "nCC")$errors
+pie <- pmax(0, ifelse(nodes$type == "g", r2$R2, r2$nCC), na.rm = TRUE)
+q <- qgraph(W, pie = pie, pieColor = "grey55",
+       layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       maximum = .5, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = sprintf("H3_b legalizers: estimated, n = %d, R\u00b2 legal. = %.2f", nrow(na.omit(pilot[nodes$var])), pie[nodes$node %in% c("legal", "legal8")]))
+draw_weights(q)  # edge weights, placed clear of nodes and each other
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+
+
+## Prohibition route b: personal experience
+
+
+### H2_b1 prohibition
+
+```{r H2b1_pro}
+H2b1_pro <- c(H1_pro, "angry", "snitchen", "vote")
+H2b1_pro_edges <- bind_rows(H1_pro_edges, tribble(
+  ~from,        ~to,          ~sign,
+  "angry",      "snitchen",     1,
+  "drugs_bad",  "snitchen",     1,
+  "angry",      "legal",     -1,
+  "angry",      "drugs_bad",      1,
+  "angry",      "law_order",     1,
+  "snitchen",   "law_order",      1,
+  "vote",       "angry",        1,
+  "vote",       "snitchen",     1,
+  "vote",       "drugs_bad",    1,
+  "vote",       "law_order",    1
+))
+
+nodes <- registry[H2b1_pro, ]
+edges <- H2b1_pro_edges
+qgraph(cbind(match(edges$from, H2b1_pro), match(edges$to, H2b1_pro), edges$sign), nNodes = length(H2b1_pro),
+       directed = FALSE, layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       lty = 2, fade = FALSE, maximum = 1, esize = 4, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = "H2_b1 prohibition: hypothesised")
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+### H2_b1 prohibition estimated
+
+```{r H2b1_pro_est}
+nodes <- registry[H2b1_pro, ]
+set.seed(2026)
+H2b1_pro_fit <- mgm::mgm(as.matrix(na.omit(pilot[nodes$var])), type = nodes$type, level = nodes$level,
+                        binarySign = TRUE, pbar = FALSE, signInfo = FALSE)
+W <- H2b1_pro_fit$pairwise$wadj * H2b1_pro_fit$pairwise$signs
+# predictability: R2 for continuous nodes, accuracy beyond the majority class (nCC) for binary nodes
+r2 <- predict(H2b1_pro_fit, na.omit(pilot[nodes$var]), errorCon = "R2", errorCat = "nCC")$errors
+pie <- pmax(0, ifelse(nodes$type == "g", r2$R2, r2$nCC), na.rm = TRUE)
+q <- qgraph(W, pie = pie, pieColor = "grey55",
+       layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       maximum = .5, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = sprintf("H2_b1 prohibition: estimated, n = %d, R\u00b2 legal. = %.2f", nrow(na.omit(pilot[nodes$var])), pie[nodes$node %in% c("legal", "legal8")]))
+draw_weights(q)  # edge weights, placed clear of nodes and each other
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+
+
+### H2_b2 prohibition
+
+```{r H2b2_pro}
+H2b2_pro <- c(H1_pro, "afraid", "stigma", "knowledge_pro")
+H2b2_pro_edges <- bind_rows(H1_pro_edges, tribble(
+  ~from,        ~to,          ~sign,
+  "stigma",      "afraid",     1,
+  "stigma",      "drugs_bad",      1,
+  "afraid",      "deterrence",     1,
+  "afraid",      "legal",      -1,
+  "knowledge_pro", "stigma",   -1,
+  "knowledge_pro", "afraid",    1
+))
+
+nodes <- registry[H2b2_pro, ]
+edges <- H2b2_pro_edges
+qgraph(cbind(match(edges$from, H2b2_pro), match(edges$to, H2b2_pro), edges$sign), nNodes = length(H2b2_pro),
+       directed = FALSE, layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       lty = 2, fade = FALSE, maximum = 1, esize = 4, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = "H2_b2 prohibition: hypothesised")
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+
+
+### H2_b2 prohibition estimated
+
+```{r H2b2_pro_est}
+nodes <- registry[H2b2_pro, ]
+set.seed(2026)
+H2b2_pro_fit <- mgm::mgm(as.matrix(na.omit(pilot[nodes$var])), type = nodes$type, level = nodes$level,
+                        binarySign = TRUE, pbar = FALSE, signInfo = FALSE)
+W <- H2b2_pro_fit$pairwise$wadj * H2b2_pro_fit$pairwise$signs
+# predictability: R2 for continuous nodes, accuracy beyond the majority class (nCC) for binary nodes
+r2 <- predict(H2b2_pro_fit, na.omit(pilot[nodes$var]), errorCon = "R2", errorCat = "nCC")$errors
+pie <- pmax(0, ifelse(nodes$type == "g", r2$R2, r2$nCC), na.rm = TRUE)
+q <- qgraph(W, pie = pie, pieColor = "grey55",
+       layout = as.matrix(nodes[c("x", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = 1,
+       maximum = .5, vsize = 14, mar = c(3.5, 3, 4.5, 3), title = sprintf("H2_b2 prohibition: estimated, n = %d, R\u00b2 legal. = %.2f", nrow(na.omit(pilot[nodes$var])), pie[nodes$node %in% c("legal", "legal8")]))
+draw_weights(q)  # edge weights, placed clear of nodes and each other
+text(grconvertX(.98, "ndc"), grconvertY(.975, "ndc"), paste(nrow(nodes), "nodes"), adj = c(1, 1), xpd = NA)  # node count, top right
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<!-- ## H_full -->
+
+<!-- #### H_full -->
+
+<!-- ```{r H_full} -->
+<!-- H_full <- union(H1_leg, H1_pro) -->
+<!-- H_full_edges <- bind_rows(H1_leg_edges, H1_pro_edges) -->
+
+<!-- nodes <- registry[H_full, ] -->
+<!-- edges <- H_full_edges -->
+<!-- qgraph(cbind(match(edges$from, H_full), match(edges$to, H_full), edges$sign), nNodes = length(H_full), -->
+<!--        directed = FALSE, layout = as.matrix(nodes[c("x_full", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = .95, -->
+<!--        lty = 2, fade = FALSE, maximum = 1, esize = 4, vsize = 7, title = "H_full: hypothesised") -->
+<!-- ``` -->
+
+
+
+<!-- #### H_full estimated -->
+
+<!-- ```{r H_full_est} -->
+<!-- nodes <- registry[H_full, ] -->
+<!-- set.seed(2026) -->
+<!-- H_full_fit <- mgm::mgm(as.matrix(na.omit(pilot[nodes$var])), type = nodes$type, level = nodes$level, -->
+<!--                        binarySign = TRUE, pbar = FALSE, signInfo = FALSE) -->
+<!-- qgraph(H_full_fit$pairwise$wadj * H_full_fit$pairwise$signs, -->
+<!--        layout = as.matrix(nodes[c("x_full", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = .95, -->
+<!--        maximum = .5, vsize = 7, title = sprintf("H_full: estimated, n = %d, R\u00b2 legal. = %.2f", nrow(na.omit(pilot[nodes$var])), pie[nodes$node == "legal"])) -->
+<!-- ``` -->
+
+
+
+<!-- #### H_full_a -->
+
+<!-- ```{r H_full_a} -->
+<!-- H_full_a <- union(H2a_leg, H2a_pro) -->
+<!-- H_full_a_edges <- distinct(bind_rows(H2a_leg_edges, H2a_pro_edges)) -->
+
+<!-- nodes <- registry[H_full_a, ] -->
+<!-- edges <- H_full_a_edges -->
+<!-- qgraph(cbind(match(edges$from, H_full_a), match(edges$to, H_full_a), edges$sign), nNodes = length(H_full_a), -->
+<!--        directed = FALSE, layout = as.matrix(nodes[c("x_full", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = .95, -->
+<!--        lty = 2, fade = FALSE, maximum = 1, esize = 4, vsize = 9, title = "H_full_a: hypothesised") -->
+<!-- ``` -->
+
+
+
+<!-- #### H_full_a estimated -->
+
+<!-- ```{r H_full_a_est} -->
+<!-- nodes <- registry[H_full_a, ] -->
+<!-- set.seed(2026) -->
+<!-- H_full_a_fit <- mgm::mgm(as.matrix(na.omit(pilot[nodes$var])), type = nodes$type, level = nodes$level, -->
+<!--                          binarySign = TRUE, pbar = FALSE, signInfo = FALSE) -->
+<!-- qgraph(H_full_a_fit$pairwise$wadj * H_full_a_fit$pairwise$signs, -->
+<!--        layout = as.matrix(nodes[c("x_full", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = .95, -->
+<!--        maximum = .5, vsize = 9, title = sprintf("H_full_a: estimated, n = %d, R\u00b2 legal. = %.2f", nrow(na.omit(pilot[nodes$var])), pie[nodes$node == "legal"])) -->
+<!-- ``` -->
+
+
+
+<!-- #### H_full_b -->
+
+<!-- ```{r H_full_b} -->
+<!-- H_full_b <- union(H2b_leg, H2b_pro) -->
+<!-- H_full_b_edges <- distinct(bind_rows(H2b_leg_edges, H2b_pro_edges)) -->
+
+<!-- nodes <- registry[H_full_b, ] -->
+<!-- edges <- H_full_b_edges -->
+<!-- qgraph(cbind(match(edges$from, H_full_b), match(edges$to, H_full_b), edges$sign), nNodes = length(H_full_b), -->
+<!--        directed = FALSE, layout = as.matrix(nodes[c("x_full", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = .95, -->
+<!--        lty = 2, fade = FALSE, maximum = 1, esize = 4, vsize = 7, title = "H_full_b: hypothesised") -->
+<!-- ``` -->
+
+
+
+<!-- #### H_full_b estimated -->
+
+<!-- ```{r H_full_b_est} -->
+<!-- nodes <- registry[H_full_b, ] -->
+<!-- set.seed(2026) -->
+<!-- H_full_b_fit <- mgm::mgm(as.matrix(na.omit(pilot[nodes$var])), type = nodes$type, level = nodes$level, -->
+<!--                          binarySign = TRUE, pbar = FALSE, signInfo = FALSE) -->
+<!-- qgraph(H_full_b_fit$pairwise$wadj * H_full_b_fit$pairwise$signs, -->
+<!--        layout = as.matrix(nodes[c("x_full", "y")]), rescale = FALSE, labels = nodes$label, label.scale = FALSE, label.cex = .95, -->
+<!--        maximum = .5, vsize = 7, title = sprintf("H_full_b: estimated, n = %d, R\u00b2 legal. = %.2f", nrow(na.omit(pilot[nodes$var])), pie[nodes$node == "legal"])) -->
+<!-- ``` -->
+
+

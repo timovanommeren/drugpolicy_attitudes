@@ -1,0 +1,67 @@
+"item","label","block","asked","t_max","q_max","d_max","span","max_r","rest_r","z_t_max","z_q_max","z_d_max","z_span","z_max_r","z_rest_r","slider_z","survey_z","carried_by","inside"
+"gebruik_alcohol","own use: Alcohol","own use","both pilots",7.176,0.323,0.203,28.646,0.486,0.424,10.47,0.44,2.21,5.93,7.67,9.71,10.47,9.71,"max |t|",FALSE
+"gedrag_beleid_p1_1_scored","Ik vermijd drugsgebruikers","behaviour","pilot 1 only",4.111,0.5,0.413,21.978,0.529,0.371,4.49,1,6.92,3.38,8.42,5.14,6.92,8.42,"max |Spearman rho|",FALSE
+"beliefs_8_scored","Het legaliseren van drugs zou corruptie onder politieagenten en overheidsfunctionarissen verminderen","beliefs","pilot 1 only",2.707,0.495,0.394,18.213,0.568,0.444,1.43,-0.85,6.76,0.03,8.89,6.87,6.76,8.89,"max |Spearman rho|",FALSE
+"emo_alc_blij","alcohol: blij","emotions","both pilots",4.767,0.401,0.193,10.89,0.486,0.064,5.9,1.89,2.41,2.48,7.54,0.36,5.9,7.54,"max |Spearman rho|",FALSE
+"beliefs_heal_1_scored","Als de verkoop van bepaalde drugs wordt toegestaan, zullen deze drugs meer gebruikt worden.","beliefs","both pilots",1.973,0.289,0.375,10.088,0.645,0.595,0.24,-0.57,5.8,-0.26,11.02,13.92,5.8,13.92,"|item-rest rho|",FALSE
+"emo_leg_boos","legalisering van drugs: boos","emotions","pilot 2 only",4.694,0.385,0.236,26.407,0.482,0.098,5.43,0.94,5.78,3.9,6.22,0.49,5.78,6.22,"max |Spearman rho|",FALSE
+"beliefs_heal_2_scored","Verslaafden zoeken eerder hulp als drugs niet verboden zijn.","beliefs","both pilots",1.165,0.215,0.352,5.71,0.568,0.602,-1.24,-1.5,5.77,-1.89,9.88,14.93,5.77,14.93,"|item-rest rho|",FALSE
+"beliefs_soci_3_scored","Drugsgebruik is slecht voor de normen en waarden van onze samenleving.","beliefs","both pilots",2.575,0.255,0.347,14.825,0.541,0.669,1.29,-1.18,5.18,0.33,8.88,15.43,5.18,15.43,"|item-rest rho|",FALSE
+"gebruik_mdma","own use: MDMA","own use","both pilots",2.283,0.299,0.288,10.196,0.7,0.693,0.93,-0.94,5.09,0.5,13.3,15.05,5.09,15.05,"|item-rest rho|",FALSE
+"gebruik_speed","own use: Speed","own use","both pilots",2.061,0.337,0.249,11.235,0.728,0.662,0.47,-0.55,5.06,-0.06,13.93,17.86,5.06,17.86,"|item-rest rho|",FALSE
+"gebruik_cannabis","own use: Cannabis","own use","both pilots",4.496,0.485,0.291,23.868,0.521,0.613,5.02,1.93,3.98,3.62,8.23,13.59,5.02,13.59,"|item-rest rho|",FALSE
+"emo_tab_boos","tabak: boos","emotions","both pilots",3.852,0.414,0.15,15.321,0.265,0.094,4.31,1.95,1.65,4.8,1.26,1.17,4.8,1.26,"max 90% range of b x",FALSE
+"gebruik_psychedelica","own use: Psychodelica","own use","both pilots",2.551,0.248,0.261,12.747,0.7,0.64,1.32,-1.39,4.72,0.74,12.77,15.71,4.72,15.71,"|item-rest rho|",FALSE
+"gebruik_nicotine_current","own use: Nicotineproducten","own use","both pilots",4.028,0.593,0.17,15.111,0.427,0.333,4.17,3.62,1.59,4.55,5.88,7.08,4.55,7.08,"|item-rest rho|",FALSE
+"beliefs_heal_3_scored","Jongeren komen makkelijker aan drugs als de verkoop wordt toegestaan.","beliefs","both pilots",1.346,0.139,0.303,5.781,0.575,0.586,-0.97,-2.25,4.51,-1.43,9.37,14.78,4.51,14.78,"|item-rest rho|",FALSE
+"beliefs_harm_1_scored","Wie cannabis gebruikt, gaat later ook harddrugs gebruiken.","beliefs","both pilots",4.136,0.293,0.31,17.074,0.5,0.349,4.4,-0.11,4.17,2.82,6.95,8.17,4.4,8.17,"|item-rest rho|",FALSE
+"emo_alc_boos","alcohol: boos","emotions","both pilots",4.265,0.293,0.13,15.361,0.237,0.167,4.38,0.2,2.43,1.8,0.44,2.85,4.38,2.85,"max |t|",FALSE
+"beliefs_crim_1_scored","Er zou in Nederland minder criminaliteit zijn als de verkoop van drugs wordt toegestaan","beliefs","both pilots",1.639,0.269,0.319,9.439,0.567,0.6,-0.42,-0.74,4.34,-1.08,9.61,15.47,4.34,15.47,"|item-rest rho|",FALSE
+"beliefs_crim_2_scored","Met meer politie zouden er minder problemen met drugs zijn","beliefs","both pilots",1.098,0.271,0.324,6.2,0.387,0.496,-1.42,-0.15,4.34,-1.21,4.6,11.06,4.34,11.06,"|item-rest rho|",FALSE
+"beliefs_heal_4_scored","Het is verstandig om heroine te geven aan mensen die eraan verslaafd zijn.","beliefs","both pilots",4.123,0.256,0.302,17.51,0.44,0.445,4.24,-0.6,4.25,1.84,6.04,9.61,4.25,9.61,"|item-rest rho|",FALSE
+"betrokkenheid_2","Over drugs of over het drugsbeleid weet ik meer dan de meeste mensen.","involvement","both pilots",2.913,0.477,0.304,18.227,0.514,0.617,2.07,1.13,4.21,1.71,8.29,14.69,4.21,14.69,"|item-rest rho|",FALSE
+"beliefs_harm_3_scored","Drugsgebruik is minder gevaarlijk als de verkoop wordt toegestaan","beliefs","pilot 2 only",2.283,0.534,0.307,13.197,0.567,0.626,1.01,0.12,4.17,0.13,9.36,10.91,4.17,10.91,"|item-rest rho|",FALSE
+"gedrag_beleid_4_scored","Ik experimenteer graag","behaviour","pilot 1 only",2.28,0.317,0.32,17.224,0.596,0.556,0.91,-1.12,3.98,0.5,10.76,7.46,3.98,10.76,"max |Spearman rho|",FALSE
+"beliefs_crim_3_scored","Hogere straffen hebben weinig invloed op hoeveel mensen drugs gebruiken.","beliefs","both pilots",3.324,0.193,0.276,14.643,0.369,0.41,2.89,-1.27,3.66,1.49,4.06,9.25,3.66,9.25,"|item-rest rho|",FALSE
+"emo_hard_hoop","harddrugs: hoop","emotions","pilot 1 only",3.496,0.231,0.092,24.736,0.379,0.134,3.65,-0.43,0.97,1.85,3.25,1.22,3.65,3.25,"max |t|",FALSE
+"emo_leg_blij","legalisering van drugs: blij","emotions","pilot 2 only",2.747,0.282,0.183,16.417,0.372,0.058,1.8,-0.22,3.58,0.96,3.81,-0.2,3.58,3.81,"max |Spearman rho|",FALSE
+"gebruik_heroine","own use: Heroine","own use","both pilots",2.679,0.233,0.121,0,0.231,0.17,1.62,-0.11,3.54,NA,0.07,3.25,3.54,3.25,"max |prob. of superiority - 0.5|",FALSE
+"gedrag_beleid_p2_3_scored","Als iemand een drug heeft gebruikt die ik niet ken, zou ik ernaar vragen.","behaviour","pilot 2 only",3.844,0.697,0.27,24.287,0.373,0.289,3.48,2.94,3.49,3.3,3.59,3.89,3.49,3.89,"|item-rest rho|",FALSE
+"beliefs_soci_1_scored","Mensen mogen zelf beslissen of ze ongezonde middelen gebruiken.","beliefs","both pilots",3.294,0.534,0.218,19.299,0.409,0.466,2.93,3.48,2.16,3.38,5.19,10.54,3.48,10.54,"|item-rest rho|",FALSE
+"beliefs_19_scored","Legalisering is gunstig voor de staatkas","beliefs","pilot 1 only",2.474,0.399,0.279,13.511,0.368,0.339,1.45,-1.54,3.45,-0.03,3.85,5.5,3.45,5.5,"|item-rest rho|",FALSE
+"beliefs_11_scored","Drugsbeleid moet naar een drugsvrije samenleving toe werken.","beliefs","pilot 1 only",1.655,0.473,0.291,8.078,0.479,0.453,-0.42,-0.84,3.38,-1.12,6.64,7.36,3.38,7.36,"|item-rest rho|",FALSE
+"beliefs_14_scored","Het legaliseren van drugs zou drugsgebruik normaliseren","beliefs","pilot 1 only",1.677,0.356,0.286,14.096,0.645,0.485,-0.37,-1.45,3.37,-0.15,12.11,8.12,3.37,12.11,"max |Spearman rho|",FALSE
+"emo_soft_boos","softdrugs: boos","emotions","both pilots",3.734,0.313,0.132,19.161,0.341,0.157,3.35,0.51,3.13,1.72,2.75,2.41,3.35,2.75,"max |t|",FALSE
+"gebruik_cocaine","own use: Cocaine / crack","own use","both pilots",3.147,0.443,0.22,11.354,0.728,0.688,2.48,0.79,3.32,0.66,13.83,16.02,3.32,16.02,"|item-rest rho|",FALSE
+"beliefs_18_scored","Sommige mensen gebruiken harddrugs zonder nadelige gevolgen","beliefs","pilot 1 only",2.896,0.496,0.275,15.205,0.529,0.26,1.98,-0.1,3.15,0.43,9.15,3.08,3.15,9.15,"max |Spearman rho|",FALSE
+"gedrag_beleid_p1_3_scored","Ik houd mij aan regels","behaviour","pilot 1 only",1.845,0.491,0.252,14.132,0.527,0.455,0.02,0.81,2.98,0.26,8.04,6.18,2.98,8.04,"max |Spearman rho|",FALSE
+"beliefs_harm_2_scored","Verboden harddrugs zijn ongezonder dan alcohol en tabak","beliefs","both pilots",2.959,0.395,0.239,18.762,0.437,0.44,2.04,1.19,2.95,2.15,5.97,9.75,2.95,9.75,"|item-rest rho|",FALSE
+"emo_wod_blij","war on drugs: blij","emotions","pilot 2 only",0.784,0.202,0.167,6.459,0.482,0.172,-1.91,-1.31,2.91,-1.68,5.84,2.02,2.91,5.84,"max |Spearman rho|",FALSE
+"emo_tab_blij","tabak: blij","emotions","both pilots",2.727,0.46,0.127,14.491,0.37,0.07,1.51,2.48,2.02,1.71,3.57,0.3,2.48,3.57,"max |Spearman rho|",FALSE
+"beliefs_12_scored","Het legaliseren van 'softdrugs' leidt uiteindelijk tot het legaliseren van harddrugs","beliefs","pilot 1 only",3.09,0.623,0.214,14.498,0.308,0.205,2.45,-0.35,1.55,0.98,2.39,2.48,2.45,2.48,"|item-rest rho|",TRUE
+"beliefs_soci_2_scored","We krijgen problemen met andere landen, als Nederland de verkoop van drugs toestaat.","beliefs","both pilots",1.879,0.236,0.227,10.882,0.394,0.422,0.04,-0.67,2.38,0.33,4.9,9.48,2.38,9.48,"|item-rest rho|",FALSE
+"emo_soft_blij","softdrugs: blij","emotions","both pilots",2.816,0.247,0.177,9.207,0.382,0.161,2.05,-0.35,2.25,1,4.82,2.91,2.25,4.82,"max |Spearman rho|",FALSE
+"emo_hard_blij","harddrugs: blij","emotions","both pilots",2.482,0.233,0.134,10.823,0.5,0.03,1.14,-0.7,2.02,0.76,6.16,-0.58,2.02,6.16,"max |Spearman rho|",FALSE
+"gedrag_beleid_p1_2_scored","Ik spreek rokers aan in niet-rookruimtes","behaviour","pilot 1 only",2.173,0.318,0.216,8.836,0.37,0.135,0.61,-0.43,1.99,-0.27,3.48,0.99,1.99,3.48,"max |Spearman rho|",FALSE
+"gedrag_beleid_p2_1_scored","Als ik zag dat iemand op een feest drugs verkocht, zou ik dat melden.","behaviour","pilot 2 only",2.874,0.409,0.2,17.953,0.391,0.322,1.8,0.31,1.11,1.81,4.32,4.79,1.81,4.79,"|item-rest rho|",FALSE
+"emo_leg_bang_bezorgd","legalisering van drugs: bang / bezorgd","emotions","pilot 2 only",2.665,0.247,0.186,12.567,0.339,0.041,1.75,-0.93,1.81,1.32,2.76,-0.6,1.81,2.76,"max |Spearman rho|",TRUE
+"emo_tab_hoop","tabak: hoop","emotions","pilot 1 only",2.596,0.274,0.063,0,0.223,0.13,1.6,0.67,0.63,NA,-0.26,1.21,1.6,1.21,"max |t|",TRUE
+"betrokkenheid_3","Het standpunt van een partij over drugs weegt mee bij mijn stemkeuze.","involvement","both pilots",1.081,0.257,0.195,5.637,0.514,0.451,-1.39,-0.76,1.54,-1.38,9.23,10.31,1.54,10.31,"|item-rest rho|",FALSE
+"emo_beleid_blij","drugsbeleid: blij","emotions","pilot 1 only",2.506,0.178,0.055,0,0.313,0.05,1.46,-0.74,0.27,NA,1.47,-0.55,1.46,1.47,"max |Spearman rho|",TRUE
+"gebruik_pijnstillers","own use: Zware pijnstiller","own use","both pilots",2.37,0.377,0.124,7.521,0.313,0.13,0.97,1.42,-0.01,0.49,2.87,1.94,1.42,2.87,"max |Spearman rho|",FALSE
+"betrokkenheid_1","In mijn omgeving heb ik te maken met drugs of met criminaliteit door drugs.","involvement","both pilots",1.206,0.237,0.199,6.572,0.507,0.435,-1.12,-1.16,1.23,-0.98,7.83,9.78,1.23,9.78,"|item-rest rho|",FALSE
+"emo_soft_bang_bezorgd","softdrugs: bang / bezorgd","emotions","both pilots",1.498,0.186,0.151,4.973,0.346,0.216,-0.77,-1.4,1.23,-1.05,3.72,4.73,1.23,4.73,"|item-rest rho|",FALSE
+"emo_beleid_bang_bezorgd","drugsbeleid: bang / bezorgd","emotions","pilot 1 only",2.498,0.256,0.132,9.906,0.291,0.001,1.13,-0.4,0.5,0.08,1.41,-1.26,1.13,1.41,"max |Spearman rho|",TRUE
+"emo_alc_hoop","alcohol: hoop","emotions","pilot 1 only",1.786,0.227,0.082,0,0.198,0.019,-0.13,-0.36,1.05,NA,-0.86,-1.08,1.05,-0.86,"max |prob. of superiority - 0.5|",TRUE
+"emo_tab_bang_bezorgd","tabak: bang / bezorgd","emotions","both pilots",2.381,0.227,0.126,8.149,0.318,0.256,0.92,-0.6,0.72,0.29,2.79,6.21,0.92,6.21,"|item-rest rho|",FALSE
+"emo_alc_bang_bezorgd","alcohol: bang / bezorgd","emotions","both pilots",1.427,0.187,0.13,4.417,0.231,0.262,-0.82,-1,0.77,-1.2,0.45,5.36,0.77,5.36,"|item-rest rho|",FALSE
+"emo_hard_bang_bezorgd","harddrugs: bang / bezorgd","emotions","both pilots",1.806,0.206,0.144,5.625,0.307,0.128,-0.06,-1.12,0.72,-0.54,2.72,1.78,0.72,2.72,"max |Spearman rho|",TRUE
+"beliefs_soci_4_scored","Als de verkoop van drugs wordt toegestaan, profiteren vooral grote bedrijven ervan.","beliefs","pilot 2 only",2.174,0.4,0.151,14.654,0.211,0.115,0.7,-0.71,-0.11,-0.06,-0.36,0.64,0.7,0.64,"max |t|",TRUE
+"emo_hard_boos","harddrugs: boos","emotions","both pilots",1.973,0.247,0.12,7.803,0.341,0.192,0.27,-0.64,0.6,-0.27,2.98,3.95,0.6,3.95,"|item-rest rho|",FALSE
+"emo_wod_boos","war on drugs: boos","emotions","pilot 2 only",2.092,0.265,0.118,10.912,0.214,0.072,0.52,-0.29,0.28,0.32,-0.31,0.1,0.52,0.1,"max |t|",TRUE
+"emo_wod_bang_bezorgd","war on drugs: bang / bezorgd","emotions","pilot 2 only",1.955,0.218,0.126,8.658,0.307,0.014,0.32,-1.19,-0.28,-0.18,2.13,-1.09,0.32,2.13,"max |Spearman rho|",TRUE
+"emo_beleid_hoop","drugsbeleid: hoop","emotions","pilot 1 only",1.792,0.211,0.138,6.371,0.245,0.009,-0.14,-1.19,0.06,-0.9,0.51,-1.24,0.06,0.51,"max |Spearman rho|",TRUE
+"emo_soft_hoop","softdrugs: hoop","emotions","pilot 1 only",1.335,0.157,0.078,8.442,0.379,0.166,-1.01,-1.68,0.05,-1.55,3.66,1.85,0.05,3.66,"max |Spearman rho|",FALSE
+"beliefs_13_scored","Echt vrije keuzes over persoonlijk drugsgebruik zijn zeldzaam","beliefs","pilot 1 only",1.37,0.468,0.154,10.037,0.299,0.168,-0.91,-0.65,0.02,-0.87,2.07,1.9,0.02,2.07,"max |Spearman rho|",TRUE
+"emo_beleid_boos","drugsbeleid: boos","emotions","pilot 1 only",1.806,0.236,0.1,9.019,0.378,0.232,-0.08,-0.38,-0.09,-0.61,3.09,2.8,-0.08,3.09,"max |Spearman rho|",FALSE
+"gedrag_beleid_p2_2_scored","Dat sommige drugs illegaal zijn is voor mij een reden om ze niet te gebruiken.","behaviour","pilot 2 only",1.691,0.244,0.136,8.176,0.283,0.18,-0.3,-1.38,-0.55,-0.49,1.71,1.81,-0.3,1.81,"|item-rest rho|",TRUE

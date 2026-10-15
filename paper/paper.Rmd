@@ -1,0 +1,38 @@
+---
+title: "Attitudes towards drug policy"
+subtitle: "Evidence from two pilots"
+author: "Timo van Ommeren"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    df_print: kable
+    code_folding: hide
+---
+
+```{r paper-setup, include=FALSE}
+# The one place the data, the packages and the knitr options are set up. Each
+# child sources the same file when it is knitted on its own.
+source(here::here("paper", "R", "setup.R"), local = knitr::knit_global())
+```
+
+[TODO: abstract]
+
+```{r paper-introduction, results="asis", echo=FALSE}
+cat(section("introduction.md"), sep = "\n")
+```
+
+```{r paper-methods, results="asis", echo=FALSE}
+cat(section("methods.Rmd"), sep = "\n")
+```
+
+```{r paper-results, results="asis", echo=FALSE}
+cat(section("results.Rmd"), sep = "\n")
+```
+
+```{r paper-conclusion-discussion, results="asis", echo=FALSE}
+cat(section("conclusion_discussion.Rmd"), sep = "\n")
+```

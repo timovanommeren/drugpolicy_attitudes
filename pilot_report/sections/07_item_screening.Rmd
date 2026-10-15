@@ -1,0 +1,752 @@
+---
+title: "07 Item screening"
+subtitle: "Attitudes towards drug policy: pilot report"
+author: "Timo van Ommeren"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    df_print: kable
+    code_folding: hide
+---
+
+```{r setup-07, include=FALSE}
+# Runs standalone and as a child of pilot_report.Rmd.
+library(ggplot2)
+library(here)
+library(quantreg)
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, dpi = 110)
+source(here("pilot_report", "R", "pilot_report.R"))
+REPORT <- pilot_report_data()
+list2env(REPORT, environment())
+```
+
+```{r heading-07, echo=FALSE, results="asis"}
+if (isTRUE(knitr::opts_knit$get("child"))) cat("# 07 Item screening\n")
+```
+
+*Which items carry no evidence of belonging in the survey?*
+
+```{r screening-settings}
+# Permuted draws of each of the two schemes, and the seed.
+B <- 200
+SEED <- 20260916
+
+# The quantile statistic uses the identified quantiles among TAU5 only, under
+# this threshold (section 03); the appendix repeats it under two others.
+ID_CUT <- 0.05
+ID_CUTS_SENSITIVITY <- c(0.02, 0.10)
+B_SENSITIVITY <- c(50, 100, 200)
+
+# The bands are the central share of the permuted maxima.
+BAND_LEVEL <- 0.95
+
+# The rank statistic needs this many respondents on each side of a cut.
+MIN_SIDE <- 10
+
+CACHE_07 <- here("pilot_report", "cache", "07_item_screening.rds")
+CACHE_KEY_07 <- paste(tools::md5sum(here("Data", "export", "pilots_joined.csv")), B, SEED,
+                      ID_CUT, paste(ID_CUTS_SENSITIVITY, collapse = ","), MIN_SIDE, sep = "|")
+
+STATISTICS <- c(t_max  = "max |t|",
+                q_max  = "max |beta(tau)| std",
+                d_max  = "max |prob. of superiority - 0.5|",
+                span   = "max 90% range of b x",
+                max_r  = "max |Spearman rho|",
+                rest_r = "|item-rest rho|")
+SLIDER_STATS <- c("t_max", "q_max", "d_max", "span")
+SURVEY_STATS <- c("max_r", "rest_r")
+```
+
+## Model definition
+
+This document collects six statistics per item, each of which is a maximum of a
+quantity defined in an earlier section, and calibrates them against permutation
+nulls. Four relate the item to the sliders and two relate it to the other items.
+
+| Statistic | Section | Definition for item $j$ |
+|---|---|---|
+| max \|t\| | 02 | $\max_s \lvert t_{js} \rvert$, the $t$ of the item's coefficient in its own block model |
+| max \|beta(tau)\| std | 03 | $\max_{s}\max_{\tau \in T_s} \lvert \hat\beta_{js}(\tau) \rvert\, s_{x_j} / s_{y_s}$, over the identified quantiles $T_s$ among $\tau \in \{0.1, 0.3, 0.5, 0.7, 0.9\}$ |
+| max \|prob. of superiority - 0.5\| | 04 | $\max_{s}\max_{c} \lvert \widehat{\mathrm{PS}}_{jsc} - 0.5 \rvert$, over the `r length(CUTS)` cuts |
+| max 90% range of b x | 02 | $\max_s \lvert \hat\beta_{js} \rvert\, (x_{j,(0.95)} - x_{j,(0.05)})$, the item's least-squares term over its central 90% range, in slider points |
+| max \|Spearman rho\| | 06 | $\max_{l \ne j} \lvert \rho_S(x_j, x_l) \rvert$, over every other item of the survey |
+| \|item-rest rho\| | 06 | $\lvert r_{j,\text{rest}} \rvert$, the corrected item-rest correlation within the item's block |
+
+Block models are those of section 02, the behaviour block fitted within pilot;
+the probability of superiority is computed on the respondents asked the item.
+
+Each raw statistic is a maximum over many comparisons, so its scale depends on
+the item's marginal distribution, its sample size and the number of comparisons.
+Raw values are therefore not compared between items. Each is converted to
+
+$$
+z_{jk} = \frac{T_{jk} - \bar T^{*}_{jk}}{\operatorname{sd}(T^{*}_{jk})},
+$$
+
+where $T_{jk}$ is statistic $k$ of item $j$ and $T^{*}_{jk}$ its values over the
+permuted draws of the scheme below (Good, 2005). The item's evidence against the
+slider is $z^{\text{slider}}_j = \max_{k \in \text{slider}} z_{jk}$, and against the
+rest of the survey $z^{\text{survey}}_j = \max_{k \in \text{survey}} z_{jk}$.
+
+## Assumptions
+
+The permutation reproduces everything about the item except the relation being
+tested, so that the permuted draws are what the statistic would reach for an item
+with no such relation. Two schemes are needed, because the six statistics are of
+two kinds.
+
+* **Slider statistics.** The null permutes the *slider*. In each of B = `r B`
+  draws, the answers to every slider are dealt out again at random among the
+  respondents of each model frame (and, for the probability of superiority, among
+  all respondents). This breaks every item's relation to the slider at once while
+  leaving the items, their collinearity and the pilot structure as they are, so
+  one draw gives a value for all `r length(ITEMS)` items and each item has its
+  own null distribution.
+* **Item-item statistics.** Permuting the slider leaves these unchanged, so the
+  null permutes the *item*: in each of B = `r B` draws, the item's answers are
+  dealt out again among the respondents of each pilot that asked it. This keeps
+  its marginal distribution, its sample size and its pilot means, and breaks only
+  its relation to the other items.
+
+The quantile statistic is computed over identified quantiles only, in the
+observed data and in every draw.
+
+```{r screening-statistics}
+units_of <- lapply(setNames(names(SUBSTANCES), names(SUBSTANCES)), function(s)
+  unlist(lapply(ITEM_BLOCKS, model_units, s = s, report = REPORT), recursive = FALSE))
+xrange <- vapply(ITEMS, function(j) diff(quantile(pilot[[j]], c(0.05, 0.95), na.rm = TRUE,
+                                                  names = FALSE)), numeric(1))
+tau_ok <- function(cut) lapply(POLICY, function(v) identified(pilot[[v]], TAU5, cut))
+
+# The three statistics read off the block models, for one set of slider vectors:
+# `ys[[s]][[k]]` replaces the outcome of the k-th model unit of slider s.
+model_stats <- function(ys, taus, quantile_only = FALSE) {
+  t_max <- q_max <- span <- setNames(rep(-Inf, length(ITEMS)), ITEMS)
+  for (s in names(SUBSTANCES)) for (k in seq_along(units_of[[s]])) {
+    u <- units_of[[s]][[k]]; fr <- u$frame; fr$y <- ys[[s]][[k]]
+    if (!quantile_only) {
+      co <- summary(lm(unit_formula(u), fr))$coefficients
+      js <- intersect(u$items, rownames(co))
+      t_max[js] <- pmax(t_max[js], abs(co[js, "t value"]))
+      span[js]  <- pmax(span[js], abs(co[js, "Estimate"]) * xrange[js])
+    }
+    if (length(taus[[s]])) {
+      cf <- as.matrix(coef(rq(unit_formula(u), taus[[s]], fr, method = "fn")))[u$items, , drop = FALSE]
+      sdx <- vapply(fr[u$items], sd, numeric(1))
+      q_max[u$items] <- pmax(q_max[u$items], apply(abs(cf), 1, max) * sdx / sd(fr$y))
+    }
+  }
+  out <- list(t_max = t_max, q_max = q_max, span = span)
+  lapply(out, function(v) replace(v, !is.finite(v), NA))
+}
+
+# The rank statistic from midranks (ps_ranksum), on everyone asked the item.
+rank_stat <- function(yfull) vapply(ITEMS, function(j) {
+  v <- unlist(lapply(names(SUBSTANCES), function(s) vapply(CUTS, function(c0)
+    abs(ps_ranksum(pilot[[j]], yfull[[s]] > c0, MIN_SIDE) - 0.5), numeric(1))))
+  if (all(is.na(v))) NA_real_ else max(v, na.rm = TRUE)
+}, numeric(1))
+
+item_matrix <- as.matrix(pilot[ITEMS])
+survey_stats <- function(M) {
+  R <- suppressWarnings(cor(M, use = "pairwise.complete.obs", method = "spearman"))
+  R[!is.finite(R)] <- NA; diag(R) <- NA
+  list(max_r = apply(abs(R), 2, max, na.rm = TRUE),
+       rest_r = vapply(ITEMS, function(j) {
+         js <- setdiff(BLOCKS[[block_of[[j]]]], j)
+         rest <- rowMeans(scale(M[, js, drop = FALSE]), na.rm = TRUE)
+         abs(suppressWarnings(cor(M[, j], rest, use = "pairwise.complete.obs",
+                                  method = "spearman")))
+       }, numeric(1)))
+}
+
+estimate_07 <- function() {
+  set.seed(SEED)
+  observed_y <- lapply(units_of, function(us) lapply(us, function(u) u$frame$y))
+  observed_full <- lapply(POLICY, function(v) pilot[[v]])
+  # The permuted sliders are drawn once and reused under every identification
+  # threshold, so the sensitivity analysis differs only in the threshold.
+  perm_y <- lapply(seq_len(B), function(i) lapply(units_of, function(us)
+    lapply(us, function(u) sample(u$frame$y))))
+  perm_full <- lapply(seq_len(B), function(i) lapply(POLICY, function(v) sample(pilot[[v]])))
+  perm_items <- lapply(seq_len(B), function(i) {
+    M <- item_matrix
+    for (j in ITEMS) for (p in 1:2) {
+      rows <- which(pilot$pilot == p & !is.na(M[, j]))
+      M[rows, j] <- M[rows, j][sample.int(length(rows))]
+    }
+    M
+  })
+
+  t0 <- Sys.time()
+  obs <- c(model_stats(observed_y, tau_ok(ID_CUT)), list(d_max = rank_stat(observed_full)),
+           survey_stats(item_matrix))
+  null_slider <- lapply(seq_len(B), function(i)
+    c(model_stats(perm_y[[i]], tau_ok(ID_CUT)), list(d_max = rank_stat(perm_full[[i]]))))
+  minutes_slider <- as.numeric(difftime(Sys.time(), t0, units = "mins"))
+  t0 <- Sys.time()
+  null_survey <- lapply(perm_items, survey_stats)
+  minutes_survey <- as.numeric(difftime(Sys.time(), t0, units = "mins"))
+
+  sensitivity <- lapply(setNames(ID_CUTS_SENSITIVITY, ID_CUTS_SENSITIVITY), function(cut)
+    list(observed = model_stats(observed_y, tau_ok(cut), quantile_only = TRUE)$q_max,
+         null = sapply(perm_y, function(y) model_stats(y, tau_ok(cut), quantile_only = TRUE)$q_max)))
+
+  draws <- function(nulls, k) sapply(nulls, function(d) d[[k]][ITEMS])
+  list(key = CACHE_KEY_07, observed = obs,
+       draws = c(lapply(setNames(SLIDER_STATS, SLIDER_STATS), draws, nulls = null_slider),
+                 lapply(setNames(SURVEY_STATS, SURVEY_STATS), draws, nulls = null_survey)),
+       sensitivity = sensitivity, minutes = c(slider = minutes_slider, survey = minutes_survey))
+}
+
+SC <- if (file.exists(CACHE_07)) readRDS(CACHE_07) else NULL
+if (is.null(SC) || !identical(SC$key, CACHE_KEY_07)) {
+  SC <- estimate_07()
+  dir.create(dirname(CACHE_07), showWarnings = FALSE)
+  saveRDS(SC, CACHE_07)
+}
+```
+
+```{r calibration}
+# z for every statistic, the two maxima, the statistic that carries each item,
+# and the bands, from any subset of the draws and any quantile statistic.
+calibrate <- function(draws = seq_len(B), q_observed = SC$observed$q_max,
+                      q_draws = SC$draws$q_max) {
+  observed <- SC$observed; observed$q_max <- q_observed
+  all_draws <- SC$draws; all_draws$q_max <- q_draws
+  zs <- lapply(setNames(names(STATISTICS), names(STATISTICS)), function(k)
+    perm_z(observed[[k]][ITEMS], all_draws[[k]][, draws, drop = FALSE]))
+  z <- sapply(zs, `[[`, "z")
+  # A statistic that is constant over the draws has no z; it is not scored.
+  z[!is.finite(z)] <- NA
+  rowmax <- function(m) apply(m, 1, function(v) if (all(is.na(v))) NA else max(v, na.rm = TRUE))
+  null_max <- function(keys) as.vector(Reduce(function(a, b) pmax(a, b, na.rm = TRUE),
+                                              lapply(keys, function(k) zs[[k]]$null_z)))
+  tail <- (1 - BAND_LEVEL) / 2
+  bands <- list(slider = quantile(null_max(SLIDER_STATS), c(tail, 1 - tail), na.rm = TRUE),
+                survey = quantile(null_max(SURVEY_STATS), c(tail, 1 - tail), na.rm = TRUE),
+                single = quantile(unlist(lapply(zs, `[[`, "null_z")), c(tail, 1 - tail),
+                                  na.rm = TRUE))
+  evidence <- data.frame(item = ITEMS, block = factor(block_of[ITEMS], ITEM_BLOCKS),
+                         asked = ASKED[ITEMS], sapply(observed[names(STATISTICS)], `[`, ITEMS),
+                         setNames(as.data.frame(z), paste0("z_", names(STATISTICS))),
+                         slider_z = rowmax(z[, SLIDER_STATS]),
+                         survey_z = rowmax(z[, SURVEY_STATS]), row.names = NULL)
+  evidence$carried_by <- factor(STATISTICS[apply(replace(z, is.na(z), -Inf), 1, which.max)],
+                                levels = STATISTICS)
+  evidence$inside <- evidence$slider_z <= bands$slider[2] & evidence$survey_z <= bands$survey[2]
+  list(evidence = evidence, bands = bands, zs = zs)
+}
+CAL <- calibrate()
+EVIDENCE <- CAL$evidence
+BANDS <- CAL$bands
+n_inside <- sum(EVIDENCE$inside)
+```
+
+A statistic that is constant over the draws has no $z$ and is not scored. An item with more than 95% of its answers on one value has a central 90% range
+of zero, so its `max 90% range of b x` is zero in the data and in every draw and
+cannot be scored; this holds for
+`r sum(apply(SC$draws$span, 1, function(v) all(v == 0, na.rm = TRUE)))` items.
+
+## Displays of the assumptions
+
+### Figure 7.3
+
+```{r nulls, fig.width=11, fig.height=6.5}
+nulls <- do.call(rbind, lapply(names(STATISTICS), function(k)
+  data.frame(statistic = factor(STATISTICS[[k]], levels = STATISTICS),
+             value = as.vector(SC$draws[[k]]))))
+observed_long <- do.call(rbind, lapply(names(STATISTICS), function(k)
+  data.frame(statistic = factor(STATISTICS[[k]], levels = STATISTICS),
+             value = SC$observed[[k]][ITEMS])))
+
+p73 <- ggplot(subset(nulls, !is.na(value)), aes(value)) +
+  geom_histogram(bins = 60, fill = "grey75", colour = NA) +
+  geom_rug(data = subset(observed_long, !is.na(value)), colour = WARM, linewidth = 0.35,
+           alpha = 0.7, length = unit(0.08, "npc")) +
+  facet_wrap(~ statistic, scales = "free", nrow = 2) +
+  labs(x = "value of the statistic", y = "permuted draws (all items)",
+       title = "Figure 7.3. What each statistic reaches when the relation is broken",
+       caption = paste(
+         "Grey histogram: the values of the statistic over all", B, "permuted draws and all",
+         length(ITEMS), "items, on the statistic's own scale rather than as z. Brown ticks at",
+         "the foot: the observed items. The distance between an item's tick and the mass of",
+         "its own draws is what z measures; the histogram pools the draws of all items, so",
+         "it shows the range of the null, not the null of any one item. The four slider",
+         "statistics are calibrated by permuting the slider and the two item-item",
+         "statistics by permuting the item, so the six panels are on different scales and",
+         "calibrated under different schemes.")) +
+  policy_theme
+png_wrap(p73, "fig_7_3_nulls.png")
+```
+
+## Results
+
+### Figure 7.1
+
+Each item is placed at $(z^{\text{survey}}_j, z^{\text{slider}}_j)$. The grey bands
+are the central `r 100 * BAND_LEVEL`% of the same two maxima computed on the
+permuted draws, that is of $\max_{k} z^{*}_{jk}$ over all items and draws:
+$z^{\text{slider}}$ from `r fmt(BANDS$slider[1])` to `r fmt(BANDS$slider[2])` and
+$z^{\text{survey}}$ from `r fmt(BANDS$survey[1])` to `r fmt(BANDS$survey[2])`. An item
+below the upper edge of a band reaches a value that an item with no relation
+reaches in the permuted draws. `r n_inside` of the `r length(ITEMS)` items fall
+inside both bands.
+
+```{r triage, fig.width=11, fig.height=8.5}
+SHAPES <- setNames(c(16, 17, 15, 18, 8, 13), STATISTICS)
+
+p71 <- ggplot(EVIDENCE, aes(survey_z, slider_z)) +
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = BANDS$slider[2], fill = "grey93") +
+  annotate("rect", xmin = -Inf, xmax = BANDS$survey[2], ymin = -Inf, ymax = Inf, fill = "grey93") +
+  geom_hline(yintercept = 0, colour = "grey45", linewidth = 0.3) +
+  geom_vline(xintercept = 0, colour = "grey45", linewidth = 0.3) +
+  geom_point(aes(colour = block, shape = carried_by), size = 2.1) +
+  ggrepel::geom_text_repel(data = subset(EVIDENCE, inside),
+                           aes(label = wrap(ITEM_WORDING[item], 34)), size = 2, lineheight = 0.9,
+                           colour = "grey25", segment.colour = "grey70", segment.size = 0.25,
+                           min.segment.length = 0, max.overlaps = Inf, seed = 1) +
+  annotate("text", x = -Inf, y = BANDS$slider[2], vjust = -0.6, hjust = -0.05, size = 2.6,
+           colour = "grey40", label = sprintf("central %.0f%% of the permuted draws", 100 * BAND_LEVEL)) +
+  scale_colour_manual(values = LINE_COLOURS, name = "block", drop = TRUE) +
+  scale_shape_manual(values = SHAPES, name = "strongest statistic", drop = FALSE) +
+  guides(colour = guide_legend(order = 1, override.aes = list(shape = 16, size = 2.4)),
+         shape = guide_legend(order = 2, override.aes = list(colour = "black", size = 2.4,
+                                                             shape = unname(SHAPES)))) +
+  labs(x = "largest z over the two item-item statistics",
+       y = "largest z over the four slider statistics",
+       title = "Figure 7.1. Item evidence against the slider and against the rest of the survey",
+       caption = paste(
+         "One point per item. Vertical axis: the largest z the item reaches over max |t|,",
+         "max |beta(tau)| standardised over the identified quantiles, max |probability of",
+         "superiority - 0.5| and max 90% range of b x. Horizontal axis: the larger z of max",
+         "|Spearman rho| and |item-rest rho|. Colour is the block the item was written for",
+         "and shape the statistic that carries it, the largest of its six z. The grey bands",
+         "run up to the upper limit of the central", sprintf("%.0f%%", 100 * BAND_LEVEL),
+         "of the same two maxima computed on the permuted draws, so an item inside a band",
+         "reaches a value an unrelated item reaches by chance. Every item inside both bands",
+         "is named by its wording.\n\n",
+         "Permutation. The four slider statistics are calibrated by permuting the slider: in",
+         "each of", B, "draws the answers to every slider are dealt out again at random",
+         "among the respondents, which breaks every item's relation to it at once while",
+         "leaving the items, their collinearity and the pilot structure as they are. The two",
+         "item-item statistics are unchanged by that permutation and are calibrated by",
+         "permuting the item instead: in each of", B, "draws its answers are dealt out again",
+         "among the respondents of each pilot that asked it, keeping its marginal",
+         "distribution, sample size and pilot means. In both schemes z = (observed - mean of",
+         "the item's draws) / (sd of the same).")) +
+  policy_theme +
+  theme(legend.position = "right", legend.title = element_text(size = 8),
+        legend.text = element_text(size = 7.5), legend.key.height = unit(0.8, "lines"))
+png_wrap(p71, "fig_7_1_triage.png")
+```
+
+### Figure 7.1, interactive
+
+The same `r length(ITEMS)` points with the same encoding. Hover over an item for
+its wording and all six statistics with their $z$.
+
+```{r triage-data, echo=FALSE, results="asis"}
+interactive <- EVIDENCE
+interactive$label <- unname(WORDING[interactive$item])
+interactive[] <- lapply(interactive, function(x) if (is.factor(x)) as.character(x) else x)
+cat('<script type="application/json" id="triage-data">',
+    jsonlite::toJSON(interactive, digits = 4, dataframe = "rows", na = "null"), '</script>\n',
+    '<script type="application/json" id="triage-meta">',
+    jsonlite::toJSON(list(bands = lapply(BANDS, as.vector), statistics = unname(STATISTICS),
+                          keys = names(STATISTICS), blocks = ITEM_BLOCKS,
+                          colours = as.list(LINE_COLOURS[ITEM_BLOCKS])), auto_unbox = TRUE),
+    '</script>\n', sep = "")
+```
+
+```{=html}
+<style>
+.ia{border:1px solid #ddd;border-radius:4px;padding:12px;margin:14px 0 22px;background:#fff}
+.ia-controls{font-size:13px;margin-bottom:8px}
+.ia-controls label{font-size:11px;color:#777;text-transform:uppercase;letter-spacing:.05em;margin-right:8px}
+.ia svg{width:100%;height:auto;display:block}
+.ia svg text{font-family:inherit;fill:#444}
+.ia .gl{stroke:#eee}.ia .ax{stroke:#999}.ia .band{fill:#eee}.ia .pt{cursor:pointer}
+.ia-legend{font-size:12px;color:#555;margin-top:6px}
+.ia-legend span{display:inline-flex;align-items:center;margin-right:12px}
+.ia-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}
+.ia-tip{position:fixed;pointer-events:none;opacity:0;background:#fff;border:1px solid #ccc;border-radius:4px;
+ padding:7px 9px;font-size:12px;max-width:360px;z-index:1000;box-shadow:0 4px 16px rgba(0,0,0,.15)}
+.ia-tip b{display:block;margin-bottom:3px}.ia-tip td{padding:0 8px 0 0}
+</style>
+<div class="ia">
+  <div class="ia-controls"><label for="triage-labels">show wording for</label>
+    <select id="triage-labels"><option value="inside">items inside both bands</option>
+      <option value="none">no item</option><option value="all">every item</option></select></div>
+  <div id="triage-plot"></div>
+  <div class="ia-legend" id="triage-legend-block"></div>
+  <div class="ia-legend" id="triage-legend-shape"></div>
+</div>
+<div class="ia-tip" id="triage-tip"></div>
+<script>
+(function () {
+  var D = JSON.parse(document.getElementById("triage-data").textContent),
+      M = JSON.parse(document.getElementById("triage-meta").textContent),
+      NS = "http://www.w3.org/2000/svg", tip = document.getElementById("triage-tip"),
+      sel = document.getElementById("triage-labels");
+  function el(n, a, t) { var e = document.createElementNS(NS, n);
+    for (var k in a) e.setAttribute(k, a[k]); if (t !== undefined) e.textContent = t; return e; }
+  function f(x) { return x === null ? "–" : Number(x).toFixed(2); }
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+  function wrap(s, w) { var out = [""]; String(s).split(/\s+/).forEach(function (x) {
+    var l = out[out.length - 1]; if (!l) out[out.length - 1] = x;
+    else if ((l + " " + x).length <= w) out[out.length - 1] = l + " " + x; else out.push(x); });
+    return out; }
+  function shape(i, x, y, r, col) {
+    var star = function (n, R) { var d = ""; for (var k = 0; k < n; k++) { var a = Math.PI * k / n;
+      d += "M" + (x - R * Math.cos(a)) + " " + (y - R * Math.sin(a)) + "L" + (x + R * Math.cos(a)) + " " + (y + R * Math.sin(a)); } return d; };
+    switch (i) {
+      case 0: return el("circle", {cx: x, cy: y, r: r, fill: col});
+      case 1: return el("polygon", {points: [x, y - r * 1.2, x - r * 1.1, y + r * .8, x + r * 1.1, y + r * .8].join(" "), fill: col});
+      case 2: return el("rect", {x: x - r * .9, y: y - r * .9, width: r * 1.8, height: r * 1.8, fill: col});
+      case 3: return el("polygon", {points: [x, y - r * 1.3, x + r * 1.1, y, x, y + r * 1.3, x - r * 1.1, y].join(" "), fill: col});
+      case 4: return el("path", {d: star(4, r * 1.3), stroke: col, "stroke-width": 1.4, fill: "none"});
+      default: return el("path", {d: "M" + (x + r) + " " + y + "A" + r + " " + r + " 0 1 1 " + (x - r) + " " + y +
+        "A" + r + " " + r + " 0 1 1 " + (x + r) + " " + y + star(2, r), stroke: col, "stroke-width": 1.3, fill: "none"});
+    }
+  }
+  function draw() {
+    var host = document.getElementById("triage-plot"); host.innerHTML = "";
+    var W = 900, H = 640, m = {t: 16, r: 20, b: 46, l: 56};
+    var xs = D.map(function (d) { return d.survey_z; }), ys = D.map(function (d) { return d.slider_z; });
+    var xd = [Math.min(-2, Math.floor(Math.min.apply(null, xs))), Math.ceil(Math.max.apply(null, xs)) + 1],
+        yd = [Math.min(-2, Math.floor(Math.min.apply(null, ys))), Math.ceil(Math.max.apply(null, ys)) + 1];
+    var sx = function (v) { return m.l + (v - xd[0]) / (xd[1] - xd[0]) * (W - m.l - m.r); },
+        sy = function (v) { return H - m.b - (v - yd[0]) / (yd[1] - yd[0]) * (H - m.t - m.b); };
+    var svg = el("svg", {viewBox: "0 0 " + W + " " + H, role: "img"});
+    svg.appendChild(el("rect", {x: m.l, y: sy(M.bands.slider[1]), width: W - m.l - m.r, height: H - m.b - sy(M.bands.slider[1]), "class": "band"}));
+    svg.appendChild(el("rect", {x: m.l, y: m.t, width: sx(M.bands.survey[1]) - m.l, height: H - m.t - m.b, "class": "band"}));
+    for (var i = xd[0]; i <= xd[1]; i++) { svg.appendChild(el("line", {x1: sx(i), x2: sx(i), y1: m.t, y2: H - m.b, "class": "gl"}));
+      svg.appendChild(el("text", {x: sx(i), y: H - m.b + 15, "text-anchor": "middle", "font-size": 10}, i)); }
+    for (i = yd[0]; i <= yd[1]; i++) { svg.appendChild(el("line", {x1: m.l, x2: W - m.r, y1: sy(i), y2: sy(i), "class": "gl"}));
+      svg.appendChild(el("text", {x: m.l - 8, y: sy(i) + 3, "text-anchor": "end", "font-size": 10}, i)); }
+    svg.appendChild(el("line", {x1: m.l, x2: W - m.r, y1: sy(0), y2: sy(0), "class": "ax"}));
+    svg.appendChild(el("line", {x1: sx(0), x2: sx(0), y1: m.t, y2: H - m.b, "class": "ax"}));
+    svg.appendChild(el("text", {x: (m.l + W - m.r) / 2, y: H - 8, "text-anchor": "middle", "font-size": 12}, "largest z over the two item-item statistics"));
+    svg.appendChild(el("text", {x: 14, y: (m.t + H - m.b) / 2, "text-anchor": "middle", "font-size": 12,
+      transform: "rotate(-90 14 " + (m.t + H - m.b) / 2 + ")"}, "largest z over the four slider statistics"));
+    var mode = sel.value;
+    D.forEach(function (d) {
+      var node = shape(M.statistics.indexOf(d.carried_by), sx(d.survey_z), sy(d.slider_z), 5, M.colours[d.block]);
+      node.setAttribute("class", "pt");
+      var rows = M.keys.map(function (k, i) { return "<tr><td>" + M.statistics[i] + "</td><td>" + f(d[k]) +
+        "</td><td>z " + f(d["z_" + k]) + "</td></tr>"; }).join("");
+      var html = "<b>" + esc(d.label) + "</b>" + d.block + " · " + d.asked + " · carried by " +
+        esc(d.carried_by) + "<table>" + rows + "</table>";
+      node.addEventListener("mousemove", function (ev) { tip.innerHTML = html; tip.style.opacity = 1;
+        tip.style.left = Math.min(ev.clientX + 14, window.innerWidth - 380) + "px"; tip.style.top = (ev.clientY + 14) + "px"; });
+      node.addEventListener("mouseleave", function () { tip.style.opacity = 0; });
+      svg.appendChild(node);
+      if (mode === "all" || (mode === "inside" && d.inside)) {
+        var t = el("text", {x: sx(d.survey_z) + 8, y: sy(d.slider_z) + 3, "font-size": 8});
+        wrap(d.label, 34).forEach(function (l, k) { t.appendChild(el("tspan", {x: sx(d.survey_z) + 8, dy: k ? 9 : 0}, l)); });
+        svg.appendChild(t);
+      }
+    });
+    host.appendChild(svg);
+  }
+  sel.addEventListener("change", draw);
+  document.getElementById("triage-legend-block").innerHTML = "block: " + M.blocks.map(function (b) {
+    return "<span><i style='background:" + M.colours[b] + "'></i>" + b + "</span>"; }).join("");
+  var ls = document.getElementById("triage-legend-shape"); ls.appendChild(document.createTextNode("strongest statistic: "));
+  M.statistics.forEach(function (s, i) { var sp = document.createElement("span"), mini = el("svg", {viewBox: "0 0 14 14", width: 14, height: 14});
+    mini.appendChild(shape(i, 7, 7, 4.2, "#222")); sp.appendChild(mini); sp.appendChild(document.createTextNode(" " + s)); ls.appendChild(sp); });
+  draw();
+})();
+</script>
+```
+
+### Figure 7.1b
+
+A simplified version of figure 7.1 on the raw statistics, without calibration.
+The vertical axis is the signed $t$ of the item's coefficient in its own block
+model at the slider where its $\lvert t \rvert$ is largest,
+$t_{js^*}$ with $s^* = \arg\max_s \lvert t_{js} \rvert$; the horizontal axis is the
+signed corrected item-rest correlation $r_{j,\text{rest}}$ of section 06. Both are
+the uncalibrated counterparts of one statistic on each axis of figure 7.1, with
+their sign kept.
+
+```{r triage-raw, fig.width=10, fig.height=7.5}
+# The signed t of every item in every block model of section 02.
+signed_t <- do.call(rbind, lapply(names(SUBSTANCES), function(s)
+  do.call(rbind, lapply(units_of[[s]], function(u) {
+    co <- summary(lm(unit_formula(u), u$frame))$coefficients
+    js <- intersect(u$items, rownames(co))
+    data.frame(item = js, slider = SUBSTANCES[[s]], t = co[js, "t value"])
+  }))))
+strongest <- do.call(rbind, lapply(split(signed_t, signed_t$item), function(d)
+  d[which.max(abs(d$t)), ]))
+
+rest_signed <- vapply(ITEMS, function(j) {
+  js <- setdiff(BLOCKS[[block_of[[j]]]], j)
+  rest <- rowMeans(scale(item_matrix[, js, drop = FALSE]), na.rm = TRUE)
+  suppressWarnings(cor(item_matrix[, j], rest, use = "pairwise.complete.obs",
+                       method = "spearman"))
+}, numeric(1))
+
+raw_plane <- data.frame(item = ITEMS, block = factor(block_of[ITEMS], ITEM_BLOCKS),
+                        t = strongest$t[match(ITEMS, strongest$item)],
+                        rest_r = rest_signed)
+
+p71b <- ggplot(raw_plane, aes(rest_r, t, colour = block)) +
+  geom_hline(yintercept = 0, colour = "grey45", linewidth = 0.3) +
+  geom_vline(xintercept = 0, colour = "grey45", linewidth = 0.3) +
+  geom_point(size = 2.1) +
+  scale_colour_manual(values = LINE_COLOURS, name = "block", drop = TRUE) +
+  labs(x = "corrected item-rest correlation (Spearman)",
+       y = "t of the item in its block model, at the slider where |t| is largest",
+       title = "Figure 7.1b. Item t against item-rest correlation",
+       caption = paste(
+         "One point per item. Vertical axis: the t statistic of the item's coefficient in",
+         "the least-squares model of its own block (section 02; the behaviour block within",
+         "pilot), taken at the one of the nine sliders where its absolute value is largest",
+         "and drawn with its sign, so a negative t is an item whose higher score goes with",
+         "a less permissive slider position. Horizontal axis: the Spearman correlation",
+         "between the item and the mean of the other standardised items of its block",
+         "(section 06), with its sign. Colour is the block. Neither statistic is calibrated:",
+         "unlike figure 7.1, the axes are on their own scales, and the maximum over nine",
+         "sliders is not adjusted for being a maximum.")) +
+  policy_theme +
+  theme(legend.position = "right")
+png_wrap(p71b, "fig_7_1b_triage_raw.png")
+```
+
+### Figure 7.1b, interactive
+
+The same `r length(ITEMS)` points. Hover over an item for its wording, the
+slider at which its $\lvert t \rvert$ is largest, its $t$ and its item-rest
+correlation.
+
+```{r triage-raw-data, echo=FALSE, results="asis"}
+raw_interactive <- raw_plane
+raw_interactive$block <- as.character(raw_interactive$block)
+raw_interactive$label <- unname(WORDING[raw_interactive$item])
+raw_interactive$asked <- unname(ASKED[raw_interactive$item])
+raw_interactive$slider <- strongest$slider[match(raw_interactive$item, strongest$item)]
+cat('<script type="application/json" id="triage-raw-data">',
+    jsonlite::toJSON(raw_interactive, digits = 4, dataframe = "rows", na = "null"), '</script>\n',
+    '<script type="application/json" id="triage-raw-meta">',
+    jsonlite::toJSON(list(blocks = ITEM_BLOCKS, colours = as.list(LINE_COLOURS[ITEM_BLOCKS])),
+                     auto_unbox = TRUE), '</script>\n', sep = "")
+```
+
+```{=html}
+<div class="ia">
+  <div class="ia-controls"><label for="triage-raw-labels">show wording for</label>
+    <select id="triage-raw-labels"><option value="none">no item</option>
+      <option value="all">every item</option></select></div>
+  <div id="triage-raw-plot"></div>
+  <div class="ia-legend" id="triage-raw-legend"></div>
+</div>
+<div class="ia-tip" id="triage-raw-tip"></div>
+<script>
+(function () {
+  var D = JSON.parse(document.getElementById("triage-raw-data").textContent),
+      M = JSON.parse(document.getElementById("triage-raw-meta").textContent),
+      NS = "http://www.w3.org/2000/svg", tip = document.getElementById("triage-raw-tip"),
+      sel = document.getElementById("triage-raw-labels");
+  function el(n, a, t) { var e = document.createElementNS(NS, n);
+    for (var k in a) e.setAttribute(k, a[k]); if (t !== undefined) e.textContent = t; return e; }
+  function f(x, d) { return x === null ? "\u2013" : Number(x).toFixed(d); }
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+  function wrap(s, w) { var out = [""]; String(s).split(/\s+/).forEach(function (x) {
+    var l = out[out.length - 1]; if (!l) out[out.length - 1] = x;
+    else if ((l + " " + x).length <= w) out[out.length - 1] = l + " " + x; else out.push(x); });
+    return out; }
+  function draw() {
+    var host = document.getElementById("triage-raw-plot"); host.innerHTML = "";
+    var W = 900, H = 620, m = {t: 16, r: 20, b: 46, l: 60};
+    var xs = D.map(function (d) { return d.rest_r; }), ys = D.map(function (d) { return d.t; });
+    var xd = [Math.min(0, Math.floor(Math.min.apply(null, xs) * 10) / 10) - 0.05,
+              Math.ceil(Math.max.apply(null, xs) * 10) / 10 + 0.05],
+        yd = [Math.min(0, Math.floor(Math.min.apply(null, ys))) - 0.5, Math.ceil(Math.max.apply(null, ys)) + 0.5];
+    var sx = function (v) { return m.l + (v - xd[0]) / (xd[1] - xd[0]) * (W - m.l - m.r); },
+        sy = function (v) { return H - m.b - (v - yd[0]) / (yd[1] - yd[0]) * (H - m.t - m.b); };
+    var svg = el("svg", {viewBox: "0 0 " + W + " " + H, role: "img",
+      "aria-label": "Item t against item-rest correlation"});
+    for (var v = Math.ceil(xd[0] * 10) / 10; v <= xd[1] + 1e-9; v += 0.1) {
+      svg.appendChild(el("line", {x1: sx(v), x2: sx(v), y1: m.t, y2: H - m.b, "class": "gl"}));
+      svg.appendChild(el("text", {x: sx(v), y: H - m.b + 15, "text-anchor": "middle", "font-size": 10}, f(v, 1)));
+    }
+    for (v = Math.ceil(yd[0]); v <= yd[1]; v++) {
+      svg.appendChild(el("line", {x1: m.l, x2: W - m.r, y1: sy(v), y2: sy(v), "class": "gl"}));
+      svg.appendChild(el("text", {x: m.l - 8, y: sy(v) + 3, "text-anchor": "end", "font-size": 10}, v));
+    }
+    svg.appendChild(el("line", {x1: m.l, x2: W - m.r, y1: sy(0), y2: sy(0), "class": "ax"}));
+    svg.appendChild(el("line", {x1: sx(0), x2: sx(0), y1: m.t, y2: H - m.b, "class": "ax"}));
+    svg.appendChild(el("text", {x: (m.l + W - m.r) / 2, y: H - 8, "text-anchor": "middle", "font-size": 12},
+      "corrected item-rest correlation (Spearman)"));
+    svg.appendChild(el("text", {x: 14, y: (m.t + H - m.b) / 2, "text-anchor": "middle", "font-size": 12,
+      transform: "rotate(-90 14 " + (m.t + H - m.b) / 2 + ")"}, "t of the item in its block model, at the slider where |t| is largest"));
+    D.forEach(function (d) {
+      var dot = el("circle", {cx: sx(d.rest_r), cy: sy(d.t), r: 5, fill: M.colours[d.block], "class": "pt"});
+      var html = "<b>" + esc(d.label) + "</b>" + d.block + " \u00b7 " + d.asked +
+        "<table><tr><td>t</td><td>" + f(d.t, 2) + "</td></tr><tr><td>at the slider</td><td>" + esc(d.slider) +
+        "</td></tr><tr><td>item-rest rho</td><td>" + f(d.rest_r, 2) + "</td></tr></table>";
+      dot.addEventListener("mousemove", function (ev) { tip.innerHTML = html; tip.style.opacity = 1;
+        tip.style.left = Math.min(ev.clientX + 14, window.innerWidth - 380) + "px"; tip.style.top = (ev.clientY + 14) + "px"; });
+      dot.addEventListener("mouseleave", function () { tip.style.opacity = 0; });
+      svg.appendChild(dot);
+      if (sel.value === "all") {
+        var t = el("text", {x: sx(d.rest_r) + 8, y: sy(d.t) + 3, "font-size": 8});
+        wrap(d.label, 34).forEach(function (l, k) { t.appendChild(el("tspan", {x: sx(d.rest_r) + 8, dy: k ? 9 : 0}, l)); });
+        svg.appendChild(t);
+      }
+    });
+    host.appendChild(svg);
+  }
+  sel.addEventListener("change", draw);
+  document.getElementById("triage-raw-legend").innerHTML = "block: " + M.blocks.map(function (b) {
+    return "<span><i style='background:" + M.colours[b] + "'></i>" + b + "</span>"; }).join("");
+  draw();
+})();
+</script>
+```
+
+### Figure 7.2
+
+```{r statistics-profile, fig.width=11, fig.height=15}
+order_items <- EVIDENCE$item[order(pmax(EVIDENCE$slider_z, EVIDENCE$survey_z, na.rm = TRUE))]
+profile <- do.call(rbind, lapply(names(STATISTICS), function(k) data.frame(
+  item = EVIDENCE$item, statistic = factor(STATISTICS[[k]], levels = STATISTICS),
+  z = EVIDENCE[[paste0("z_", k)]])))
+profile$label <- labeller(profile$item, ITEM_WORDING, 70, order_items)
+best <- data.frame(label = labeller(EVIDENCE$item, ITEM_WORDING, 70, order_items),
+                   best = pmax(EVIDENCE$slider_z, EVIDENCE$survey_z, na.rm = TRUE))
+Z_LIMITS <- c(-3, 12)
+inside_labels <- levels(profile$label) %in% wrap(ITEM_WORDING[EVIDENCE$item[EVIDENCE$inside]], 70)
+
+p72 <- ggplot(profile, aes(z, label)) +
+  annotate("rect", xmin = BANDS$single[1], xmax = BANDS$single[2], ymin = -Inf, ymax = Inf,
+           fill = "grey93") +
+  geom_vline(xintercept = 0, colour = "grey45", linewidth = 0.3) +
+  geom_segment(data = best, aes(x = pmin(0, best), xend = best, yend = label),
+               colour = "grey80", linewidth = 0.35) +
+  geom_point(aes(colour = statistic), size = 1.6, na.rm = TRUE) +
+  scale_colour_manual(values = setNames(viridisLite::rocket(6, begin = 0.12, end = 0.78),
+                                        STATISTICS), name = NULL) +
+  scale_x_continuous(limits = Z_LIMITS, breaks = seq(-2, 12, 2), oob = scales::squish) +
+  guides(colour = guide_legend(nrow = 2, override.aes = list(size = 2.6))) +
+  labs(x = "z against the permuted draws", y = NULL,
+       title = "Figure 7.2. The six statistics of every item",
+       caption = paste(
+         "One mark per statistic per item, coloured by statistic on a palette of its own",
+         "(rocket): the colours here are the six statistics, not the five blocks of figure",
+         "7.1, and no shapes are used. The grey bar runs from zero to the item's largest z,",
+         "and items are ordered by it. The grey band is the central",
+         sprintf("%.0f%%", 100 * BAND_LEVEL), "of the permuted draws of a single statistic,",
+         "pooled over the six. Items inside both bands of figure 7.1 are labelled in brown.",
+         "Values beyond", Z_LIMITS[2], "are drawn at the edge; a missing mark is a statistic",
+         "the item cannot be scored on.")) +
+  policy_theme +
+  theme(axis.text.y = element_text(size = 5.6, lineheight = 0.85,
+                                   colour = ifelse(inside_labels, WARM, "grey25")),
+        legend.position = "top", legend.text = element_text(size = 7.5),
+        panel.grid.major.y = element_line(linewidth = 0.15))
+png_wrap(p72, "fig_7_2_statistics.png")
+```
+
+### Table 7.1
+
+One row per item: wording, block, asked-group, the six raw statistics, their six
+$z$, the two maxima, the statistic that carries the item and whether it falls
+inside both bands, ordered by $z^{\text{slider}}$, descending.
+
+```{r evidence-table, results="asis"}
+evidence_table <- EVIDENCE[order(-EVIDENCE$slider_z),
+                           c("item", "block", "asked", names(STATISTICS),
+                             paste0("z_", names(STATISTICS)), "slider_z", "survey_z",
+                             "carried_by", "inside")]
+evidence_table <- data.frame(evidence_table[1], wording = unname(WORDING[evidence_table$item]),
+                             evidence_table[-1], check.names = FALSE)
+details(sprintf("<b>Table 7.1</b> (%d items, by slider z)", nrow(evidence_table)),
+        function() show_table(evidence_table, digits = 2))
+```
+
+## Appendix
+
+### The permutation schemes
+
+Both schemes use seed `r SEED`. The permuted sliders are drawn first: for draw
+$b = 1, \dots, B$ and every slider, one permutation of the outcome within each
+model frame (the six model units of section 03, the behaviour block once per
+pilot) and one of the full slider column for the probability of superiority. The
+item permutations follow: for every draw, every item and every pilot that asked
+it, one permutation of its answers among that pilot's respondents who answered
+it. The slider scheme took `r fmt(SC$minutes[["slider"]], 1)` minutes, dominated by
+the quantile refits; the item scheme `r fmt(SC$minutes[["survey"]], 1)` minutes.
+Both are cached keyed to the data, B, the seed and the identification threshold.
+
+### The bands
+
+For each draw $b$ and item $j$ the permuted statistics are standardised with the
+item's own permutation mean and standard deviation, $z^{*}_{jkb}$, and the maxima
+$\max_{k \in \text{slider}} z^{*}_{jkb}$ and $\max_{k \in \text{survey}} z^{*}_{jkb}$
+are formed exactly as for the observed item. Pooling these maxima over the
+`r length(ITEMS)` items and `r B` draws gives the null distribution of each
+axis of figure 7.1; its `r 100 * (1 - BAND_LEVEL) / 2`th and
+`r 100 * (1 - (1 - BAND_LEVEL) / 2)`th percentiles bound the band. The band of
+figure 7.2 is the same interval of the pooled single $z^{*}_{jkb}$. An item is
+*inside both bands* when $z^{\text{slider}}_j$ and $z^{\text{survey}}_j$ are both at
+or below the upper limit of their band.
+
+### Table 7.2
+
+The number of response levels of every item against its calibrated evidence:
+the check that the calibration has removed the dependence of the raw statistics
+on the response format.
+
+```{r levels-diagnostic, results="asis"}
+levels_used <- vapply(EVIDENCE$item, function(j) length(unique(na.omit(pilot[[j]]))), integer(1))
+diagnostic <- data.frame(EVIDENCE[c("item", "block")], levels = levels_used,
+                         slider_z = EVIDENCE$slider_z, survey_z = EVIDENCE$survey_z)
+by_levels <- do.call(rbind, lapply(split(diagnostic, cut(diagnostic$levels, c(1, 2, 4, 7, Inf),
+                                                         labels = c("2", "3-4", "5-7", "more than 7"))),
+  function(d) data.frame(items = nrow(d), `median slider z` = median(d$slider_z, na.rm = TRUE),
+                         `median survey z` = median(d$survey_z, na.rm = TRUE),
+                         `inside both bands` = sum(EVIDENCE$inside[match(d$item, EVIDENCE$item)]),
+                         check.names = FALSE)))
+by_levels <- data.frame(levels = rownames(by_levels), by_levels, check.names = FALSE)
+knitr::kable(by_levels, digits = 2, row.names = FALSE,
+             caption = sprintf("Table 7.2. Calibrated evidence by number of response levels (Spearman correlation of levels with slider z: %s).",
+                               fmt(cor(diagnostic$levels, diagnostic$slider_z, method = "spearman",
+                                       use = "complete.obs"))))
+details("<b>Table 7.2 per item</b>", function() show_table(diagnostic, digits = 2))
+```
+
+### Table 7.3
+
+Sensitivity of the bands and of the number of items inside both bands to the
+number of draws (the first $B'$ of the `r B` draws) and to the identification
+threshold of the quantile statistic (the same draws, the quantile statistic
+recomputed).
+
+```{r band-sensitivity}
+band_row <- function(cal, label) data.frame(
+  setting = label, `slider band` = sprintf("%s to %s", fmt(cal$bands$slider[1]), fmt(cal$bands$slider[2])),
+  `survey band` = sprintf("%s to %s", fmt(cal$bands$survey[1]), fmt(cal$bands$survey[2])),
+  `inside both` = sum(cal$evidence$inside, na.rm = TRUE), check.names = FALSE)
+sensitivity <- rbind(
+  do.call(rbind, lapply(B_SENSITIVITY, function(b)
+    band_row(calibrate(draws = seq_len(b)), sprintf("B = %d, threshold %.0f%%", b, 100 * ID_CUT)))),
+  do.call(rbind, lapply(names(SC$sensitivity), function(cut)
+    band_row(calibrate(q_observed = SC$sensitivity[[cut]]$observed,
+                       q_draws = SC$sensitivity[[cut]]$null),
+             sprintf("B = %d, threshold %.0f%%", B, 100 * as.numeric(cut))))))
+knitr::kable(sensitivity, row.names = FALSE,
+             caption = "Table 7.3. Bands and items inside both bands under other B and identification thresholds.")
+```
+
+## References
+
+Good, P. I. (2005). *Permutation, parametric, and bootstrap tests of hypotheses*
+(3rd ed.). Springer.

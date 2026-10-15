@@ -1,0 +1,412 @@
+---
+title: "02 Linear models and explained variance"
+subtitle: "Attitudes towards drug policy: pilot report"
+author: "Timo van Ommeren"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    df_print: kable
+    code_folding: hide
+---
+
+```{r setup-02, include=FALSE}
+# Runs standalone and as a child of pilot_report.Rmd.
+library(ggplot2)
+library(here)
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, dpi = 110)
+source(here("pilot_report", "R", "pilot_report.R"))
+REPORT <- pilot_report_data()
+list2env(REPORT, environment())
+```
+
+```{r heading-02, echo=FALSE, results="asis"}
+if (isTRUE(knitr::opts_knit$get("child"))) cat("# 02 Linear models and explained variance\n")
+```
+
+*How much of the variance in each slider do the item blocks explain?*
+
+## Model definition
+
+```{r linear-models}
+# Every model of this document, fitted once: one per slider per model unit, the
+# behaviour block contributing one unit per pilot.
+FITS <- do.call(rbind, lapply(names(SUBSTANCES), function(s)
+  do.call(rbind, lapply(BLOCK_LEVELS, function(b)
+    do.call(rbind, lapply(model_units(s, b, REPORT), function(u) {
+      fit <- lm(unit_formula(u), u$frame)
+      data.frame(substance = s, block = b, unit = u$label, k = length(u$items),
+                 n = nrow(u$frame), fit = I(list(fit)), unit_def = I(list(u)))
+    }))))))
+
+# Leave-one-out cross-validation. For a linear model the deleted residual is
+# e_i / (1 - h_ii) exactly (Allen 1974), so no refit and no random folds.
+loo_r2 <- function(fit) {
+  y <- model.response(model.frame(fit))
+  1 - sum((residuals(fit) / (1 - hatvalues(fit)))^2) / sum((y - mean(y))^2)
+}
+FITS$adjusted <- vapply(FITS$fit, function(f) summary(f)$adj.r.squared, numeric(1))
+FITS$loo      <- vapply(FITS$fit, loo_r2, numeric(1))
+FITS$slider   <- factor(unname(SUBSTANCES[FITS$substance]), levels = ORDER)
+FITS$unit     <- factor(FITS$unit, levels = UNIT_LEVELS)
+
+# What a pooled behaviour model would report, for the reason the block is not
+# fitted that way.
+pooled_behaviour <- function(s) {
+  items <- BLOCKS$behaviour
+  d <- data.frame(y = filled[[POLICY[[s]]]], pilot2 = filled$pilot2, filled[items])
+  summary(lm(reformulate(c("pilot2", items), "y"), d))$adj.r.squared
+}
+mdma <- subset(FITS, substance == "mdma")
+r2_mdma <- c(pooled = pooled_behaviour("mdma"),
+             p1 = mdma$adjusted[mdma$unit == "behaviour (pilot 1)"],
+             p2 = mdma$adjusted[mdma$unit == "behaviour (pilot 2)"])
+```
+
+For slider $s$ and block $b$ the model is
+
+$$
+y_{is} = \beta_0 + \gamma D_i + \sum_{j \in B_b} \beta_j \tilde x_{ij} + \varepsilon_i ,
+$$
+
+with $D_i$ the pilot indicator and $\tilde x_{ij}$ the item as defined in
+section 01: reverse-scored where the item is worded against liberalisation, and
+set to zero where the respondent's pilot did not ask it. It is fitted by
+ordinary least squares on $S_{sb}$, the respondents with $y_{is}$ and every
+$\tilde x_{ij}$, $j \in B_b$, observed; $n = \lvert S_{sb} \rvert$ and
+$k = \lvert B_b \rvert$. Own-use items enter as the numeric ladder 0–3 (nicotine
+as the dichotomized indicator), emotion items as 0/1 indicators and involvement
+items on their 0–100 scale. $B_b$ is one of the five blocks or *all together*,
+the `r length(ITEMS)` items at once.
+
+**The behaviour block is fitted within pilot.** No behaviour item was asked in
+both pilots (section 01, table 1.2). A pooled model would represent the block
+by two disjoint item sets, each zero outside its own pilot, and the item
+coefficients would absorb the difference between the pilots that $\gamma$ is
+there to carry: for MDMA the pooled adjusted $R^2$ is
+`r fmt(r2_mdma[["pooled"]])` against
+`r fmt(r2_mdma[["p1"]])` and `r fmt(r2_mdma[["p2"]])`
+within the two pilots. For $p \in \{1, 2\}$ the behaviour model is therefore
+
+$$
+y_{is} = \beta_0 + \sum_{j \in B_{\text{behaviour}} \cap A_p} \beta_j \tilde x_{ij} + \varepsilon_i ,
+\qquad i \in P_p ,
+$$
+
+without the indicator. With nine sliders and seven model units this is
+`r nrow(FITS)` models.
+
+**Explained variance.** Each model is summarised twice. In sample, by the
+adjusted $R^2$,
+
+$$
+\bar R^2 = 1 - \frac{\mathrm{RSS}/(n - q)}{\mathrm{TSS}/(n - 1)}, \qquad
+\mathrm{RSS} = \sum_i (y_{is} - \hat y_{is})^2, \quad
+\mathrm{TSS} = \sum_i (y_{is} - \bar y_s)^2,
+$$
+
+with $q$ the number of estimated coefficients. Out of sample, by leave-one-out
+cross-validation. For a linear model the residual of respondent $i$ under the
+model fitted without $i$ is exactly $e_i / (1 - h_{ii})$, with $h_{ii}$ the
+$i$-th diagonal element of the hat matrix $H = X(X^\top X)^{-1}X^\top$ (Allen,
+1974), so
+
+$$
+R^2_{\text{LOO}} = 1 - \frac{\mathrm{PRESS}}{\mathrm{TSS}}, \qquad
+\mathrm{PRESS} = \sum_i \left(\frac{e_i}{1 - h_{ii}}\right)^2 .
+$$
+
+$R^2_{\text{LOO}}$ is negative when the model predicts a left-out respondent
+worse than the sample mean does. Neither quantity involves random folds or a
+seed.
+
+## Assumptions
+
+1. The conditional mean of $y_{is}$ is linear in the items. For an ordered item
+   entered as a number this means equal steps between adjacent levels.
+2. The error variance does not depend on the fitted value.
+3. The fitted values are unconstrained, whereas $y_{is}$ cannot leave 0–100.
+
+The first is examined here. The second and third are examined in section 05,
+where their consequences for the fitted values are measured.
+
+## Displays of the assumptions
+
+### Figure 2.3
+
+For each substance, respondents are grouped by their own use of that substance
+and the mean of that substance's slider is computed per level $\ell$,
+$\bar y_{\ell} \pm 1.96\, s_\ell/\sqrt{n_\ell}$. The line is the fit of
+$y_{is} = \alpha + \delta x_{is} + \varepsilon_i$, which treats the ladder as
+numeric. The printed $p$ is the lack-of-fit $F$ test of that model against the
+saturated model $y_{is} = \alpha_{\ell(i)} + \varepsilon_i$, which gives every
+level its own mean,
+
+$$
+F = \frac{(\mathrm{RSS}_{\text{linear}} - \mathrm{RSS}_{\text{saturated}}) / (L - 2)}
+         {\mathrm{RSS}_{\text{saturated}} / (n - L)} ,
+$$
+
+on $L - 2$ and $n - L$ degrees of freedom with $L$ the number of levels
+observed (Weisberg, 2014). With $L = 2$ the two models coincide and
+there is no test; that is the case for nicotine, which enters as the dichotomized
+indicator.
+
+```{r use-linearity, fig.width=10, fig.height=8}
+USE_LEVELS <- c("never", "not in\npast year", "past year,\noccasionally",
+                "past year,\noften")
+
+use_linearity <- do.call(rbind, lapply(names(SUBSTANCES), function(s) {
+  d <- data.frame(x = pilot[[USE[[s]]]], y = pilot[[POLICY[[s]]]])
+  d <- d[complete.cases(d), ]
+  linear <- lm(y ~ x, d); saturated <- lm(y ~ factor(x), d)
+  levels_seen <- sort(unique(d$x))
+  data.frame(substance = factor(SUBSTANCES[[s]], levels = ORDER), item = USE[[s]],
+             x = levels_seen,
+             m  = tapply(d$y, d$x, mean),
+             se = tapply(d$y, d$x, function(v) sd(v) / sqrt(length(v))),
+             n  = as.vector(table(d$x)),
+             line = predict(linear, data.frame(x = levels_seen)),
+             L = length(levels_seen),
+             p = if (length(levels_seen) > 2) anova(linear, saturated)$`Pr(>F)`[2] else NA)
+}))
+use_linearity$note <- ifelse(is.na(use_linearity$p), "two levels: no test",
+                             sub("= <", "< ", sprintf("p = %s", format.pval(use_linearity$p, digits = 2,
+                                                           eps = 1e-4))))
+
+heroin <- subset(use_linearity, item == "gebruik_heroine")
+heroin_never <- heroin$n[heroin$x == 0] / sum(heroin$n)
+
+p23 <- ggplot(use_linearity, aes(x, m)) +
+  geom_line(aes(y = line), colour = WARM, linewidth = 0.6) +
+  geom_errorbar(aes(ymin = m - 1.96 * se, ymax = m + 1.96 * se), width = 0,
+                colour = "grey60", linewidth = 0.45) +
+  geom_point(colour = DARK, size = 1.8) +
+  geom_text(aes(label = n, y = m + 1.96 * ifelse(is.na(se), 0, se)), vjust = -0.6,
+            size = 2.3, colour = "grey45") +
+  geom_text(data = unique(use_linearity[c("substance", "note")]), inherit.aes = FALSE,
+            aes(x = Inf, y = -Inf, label = note), hjust = 1.05, vjust = -0.7,
+            size = 2.5, colour = "grey30") +
+  facet_wrap(~ substance, nrow = 3) +
+  scale_x_continuous(breaks = 0:3, labels = USE_LEVELS, limits = c(-0.3, 3.3)) +
+  scale_y_continuous(breaks = seq(0, 100, 20)) +
+  labs(x = "own use of the same substance",
+       y = "mean position on that substance's slider",
+       title = "Figure 2.3. Does the own-use ladder enter the model linearly?",
+       caption = paste(
+         "Points: the mean slider position of the respondents at each level of the",
+         "own-use item for the same substance, with 95% intervals from the standard",
+         "error of the mean and the number of respondents printed above each point.",
+         "Brown line: the least-squares fit that treats the ladder as a numeric 0-3",
+         "predictor, which is how the own-use items enter every model in this report",
+         "and which assumes equal steps between adjacent levels. The printed p is the",
+         "lack-of-fit F test of that fit against the saturated model that gives each",
+         "level its own mean. Nicotine is dichotomized, 0 for never or not in",
+         "the past year and 1 for use in the past year, and has two levels, so the two",
+         "models coincide and there is no test. For heroin",
+         sprintf("%.0f%%", 100 * heroin_never), "of respondents are at 'never', so",
+         "its test rests on", sum(heroin$n[heroin$x > 0]), "respondents.")) +
+  policy_theme +
+  theme(axis.text.x = element_text(size = 6.5, lineheight = 0.85))
+png_wrap(p23, "fig_2_3_use_linearity.png")
+```
+
+### Figure 2.2
+
+In-sample fitted values of the all-items model against the answers, one point
+per respondent per slider, against the diagonal $y = \hat y$. The axes are not
+cut at 0 or 100, so fitted values outside the range of the slider remain
+visible.
+
+```{r observed-fitted, fig.width=9.5, fig.height=8.5}
+all_items <- subset(FITS, unit == "all together")
+observed_fitted <- do.call(rbind, Map(function(slider, fit) data.frame(
+  slider = slider, y = model.response(model.frame(fit)), fit = fitted(fit)),
+  all_items$slider, all_items$fit))
+
+p22 <- ggplot(observed_fitted, aes(fit, y)) +
+  geom_hline(yintercept = c(0, 100), colour = "grey85", linewidth = 0.3) +
+  geom_vline(xintercept = c(0, 100), colour = "grey85", linewidth = 0.3) +
+  geom_abline(slope = 1, colour = "grey55", linewidth = 0.35) +
+  geom_point(colour = DARK, size = 0.7, alpha = 0.45) +
+  facet_wrap(~ slider, nrow = 3) +
+  scale_x_continuous(breaks = seq(-50, 150, 50)) +
+  scale_y_continuous(breaks = seq(0, 100, 50)) +
+  labs(x = "fitted value, in points of the slider", y = "answer, in points of the slider",
+       title = paste("Figure 2.2. Observed against fitted values, all", length(ITEMS), "items"),
+       caption = paste(
+         "One point per respondent per slider; the diagonal is a perfect fit. In-sample",
+         "fitted values of the least-squares model of the slider on the pilot indicator",
+         "and all", length(ITEMS), "items. The axes are not cut at 0 or at 100, so",
+         "fitted values outside the range the slider can take are visible rather than",
+         "clipped; the grey rules mark 0 and 100. Horizontal rows of points on the rules",
+         "at 0 and at 100 are the floor and ceiling masses of the answers; the vertical",
+         "spread at a given fitted value is what the model does not explain.")) +
+  policy_theme
+png_wrap(p22, "fig_2_2_observed_fitted.png")
+```
+
+## Results
+
+### Figure 2.1
+
+Filled marks are $\bar R^2$ and open marks $R^2_{\text{LOO}}$ of every model; the
+grey segment between them is the difference between the in-sample and the
+out-of-sample figure. Sliders are ordered by $\bar R^2$ of the all-items model
+within pilots, highest first, as in every figure of the report that shows all
+nine.
+
+```{r r2-by-block, fig.width=10, fig.height=8}
+r2_long <- rbind(
+  data.frame(FITS[c("slider", "unit")], what = "adjusted R2", value = FITS$adjusted),
+  data.frame(FITS[c("slider", "unit")], what = "leave-one-out R2", value = FITS$loo))
+all_r2 <- subset(FITS, unit == "all together")
+
+p21 <- ggplot(r2_long, aes(value, unit)) +
+  geom_vline(xintercept = 0, colour = "grey45", linewidth = 0.3) +
+  geom_line(aes(group = unit), colour = "grey78", linewidth = 0.5) +
+  geom_point(aes(colour = unit, shape = what), size = 1.9, stroke = 0.7) +
+  facet_wrap(~ slider, nrow = 3) +
+  scale_colour_manual(values = UNIT_COLOURS, guide = "none") +
+  scale_shape_manual(values = c(`adjusted R2` = 16, `leave-one-out R2` = 1), name = NULL) +
+  scale_y_discrete(limits = rev(UNIT_LEVELS)) +
+  labs(x = "share of the variance of the slider explained", y = NULL,
+       title = "Figure 2.1. Explained variance per block, in sample and out of sample",
+       caption = paste(
+         "Filled marks: the adjusted R-squared of the least-squares model of the slider",
+         "on the items of the block and the pilot indicator, fitted on the respondents",
+         "with complete data on that block. Open marks: the R-squared of the same model",
+         "under leave-one-out cross-validation, 1 - PRESS/TSS, computed from the deleted",
+         "residuals e_i / (1 - h_ii), which for a linear model are exact; it falls below",
+         "zero when the model predicts a left-out respondent worse than the mean does.",
+         "The grey segment joins the two values of one model. The all-together model",
+         "carries all", length(ITEMS), "items on", min(all_r2$n), "to", max(all_r2$n),
+         "respondents. The behaviour block is two rows because no behaviour item was",
+         "asked in both pilots, so it is fitted within pilot, on that pilot's own items",
+         "and without the indicator (model definition).")) +
+  policy_theme + theme(legend.position = "top")
+png_wrap(p21, "fig_2_1_r2_by_block.png")
+```
+
+For the all-items model $\bar R^2$ ranges from
+`r fmt(min(all_r2$adjusted))`
+(`r all_r2$slider[which.min(all_r2$adjusted)]`) to
+`r fmt(max(all_r2$adjusted))`
+(`r all_r2$slider[which.max(all_r2$adjusted)]`), and $R^2_{\text{LOO}}$ from
+`r fmt(min(all_r2$loo))` to `r fmt(max(all_r2$loo))`.
+
+```{r r2-table, results="asis"}
+r2_table <- FITS[order(FITS$slider, FITS$unit),
+                 c("slider", "unit", "k", "n", "adjusted", "loo")]
+names(r2_table)[5:6] <- c("adjusted R&sup2;", "LOO R&sup2;")
+details("<b>Figure 2.1 in numbers</b>", function() show_table(r2_table, digits = 3))
+```
+
+### Table 2.1
+
+Every coefficient of every model: estimate, standard error, $t$ and $p$, ordered
+by $\lvert t \rvert$ descending within block and slider. The `n` column is the
+number of respondents of that model: about half the sample for the two
+behaviour units, the whole sample otherwise.
+
+```{r ols-coefficients, results="asis"}
+coefficients <- do.call(rbind, lapply(seq_len(nrow(FITS)), function(r) {
+  co <- summary(FITS$fit[[r]])$coefficients
+  d <- data.frame(block = FITS$unit[r], slider = FITS$slider[r], n = FITS$n[r],
+                  term = rownames(co), wording = unname(WORDING[rownames(co)]),
+                  estimate = co[, 1], se = co[, 2], t = co[, 3], p = co[, 4],
+                  row.names = NULL)
+  d$wording[is.na(d$wording)] <- ""
+  d[order(-abs(d$t)), ]
+}))
+
+for (b in UNIT_LEVELS)
+  details(sprintf("<b>Table 2.1</b> (%s, %d coefficients, by |t| within slider)", b,
+                  sum(coefficients$block == b)),
+          function() {
+            d <- coefficients[coefficients$block == b, -1]
+            d$p <- format.pval(d$p, digits = 2, eps = 1e-4)
+            show_table(d, digits = 3)
+          })
+```
+
+## Appendix
+
+### Cross-validation
+
+Leave-one-out cross-validation is computed from the deleted residuals of the
+fitted model and is exact: it has no folds, no random assignment and no seed.
+Where the design is singular after one respondent is removed, $h_{ii} = 1$ and
+the deleted residual is undefined; `r sum(!is.finite(FITS$loo))` of the
+`r nrow(FITS)` models have such a respondent.
+
+### Variance inflation
+
+The variance inflation factor of item $j$ in its model is
+$\mathrm{VIF}_j = 1 / (1 - R_j^2)$, with $R_j^2$ the $R^2$ of the regression of
+$\tilde x_{j}$ on the other predictors of the model, the pilot indicator
+included (Marquardt, 1970). It is the factor by which collinearity inflates the
+sampling variance of $\hat\beta_j$. The design matrix of a model changes across
+sliders only through respondents who left a slider unanswered, so the table
+gives the largest value over the nine sliders.
+
+```{r variance-inflation, results="asis"}
+vif <- function(fit) {
+  X <- model.matrix(fit)[, -1, drop = FALSE]
+  if (ncol(X) < 2) return(setNames(rep(1, ncol(X)), colnames(X)))
+  vapply(colnames(X), function(j) {
+    r2 <- summary(lm(X[, j] ~ X[, colnames(X) != j]))$r.squared
+    1 / (1 - r2)
+  }, numeric(1))
+}
+vifs <- do.call(rbind, lapply(seq_len(nrow(FITS)), function(r) {
+  v <- vif(FITS$fit[[r]])
+  data.frame(unit = FITS$unit[r], term = names(v), vif = v, row.names = NULL)
+}))
+vifs <- aggregate(vif ~ unit + term, vifs, max)
+vifs$wording <- unname(ifelse(vifs$term %in% ITEMS, WORDING[vifs$term], ""))
+vif_summary <- aggregate(vif ~ unit, subset(vifs, term != "pilot2"),
+                         function(v) c(median = median(v), max = max(v)))
+vif_summary <- data.frame(unit = vif_summary$unit, vif_summary$vif)
+knitr::kable(vif_summary, digits = 2,
+             caption = "Median and largest VIF of the items of each model unit.")
+for (b in UNIT_LEVELS)
+  details(sprintf("<b>VIF per item</b> (%s)", b),
+          function() show_table(vifs[vifs$unit == b, c("term", "wording", "vif")][
+            order(-vifs$vif[vifs$unit == b]), ], digits = 2))
+```
+
+### The own-use ladder as a table
+
+The comparison of figure 2.3 with the coefficients of the saturated model, whose
+level means are the intercept plus the coefficient of each level against
+*never*.
+
+```{r use-linearity-table, results="asis"}
+saturated <- do.call(rbind, lapply(names(SUBSTANCES), function(s) {
+  d <- data.frame(x = pilot[[USE[[s]]]], y = pilot[[POLICY[[s]]]])
+  d <- d[complete.cases(d), ]
+  co <- summary(lm(y ~ factor(x), d))$coefficients
+  row <- subset(use_linearity, item == USE[[s]])
+  data.frame(slider = SUBSTANCES[[s]], item = USE[[s]], n = nrow(d), levels = row$L[1],
+             term = sub("factor\\(x\\)", "level ", rownames(co)),
+             estimate = co[, 1], se = co[, 2],
+             `linear slope` = coef(lm(y ~ x, d))[["x"]],
+             `lack-of-fit p` = format.pval(row$p[1], digits = 2, eps = 1e-4),
+             check.names = FALSE, row.names = NULL)
+}))
+details("<b>Saturated fits of figure 2.3</b>", function() show_table(saturated, digits = 2))
+```
+
+## References
+
+Allen, D. M. (1974). The relationship between variable selection and data
+augmentation and a method for prediction. *Technometrics, 16*(1), 125–127.
+
+Marquardt, D. W. (1970). Generalized inverses, ridge regression, biased linear
+estimation, and nonlinear estimation. *Technometrics, 12*(3), 591–612.
+
+Weisberg, S. (2014). *Applied linear regression* (4th ed.). Wiley.

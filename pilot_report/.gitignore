@@ -1,0 +1,6 @@
+# Knitted output, the figure files the documents write, and the caches of the
+# slow fits. All are rebuilt by knitting.
+*.html
+*_files/
+figures/
+cache/

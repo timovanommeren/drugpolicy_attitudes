@@ -1,0 +1,134 @@
+---
+title: "Do more involved respondents answer in the middle?"
+subtitle: "Pooled pilots (n = 241); involvement = mean of the three involvement items"
+date: "`r format(Sys.Date(), '%e %B %Y')`"
+output:
+  pdf_document:
+    latex_engine: pdflatex
+geometry: margin=1.8cm
+fontsize: 10pt
+header-includes:
+  - \usepackage{booktabs,longtable,array}
+---
+
+```{r setup, include = FALSE}
+# Render from the repository root:
+#   rmarkdown::render("paper/involvement_quadratic.Rmd", output_dir = "out")
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+library(here); library(ggplot2)
+
+d  <- readRDS(here("Data", "pilots_analysis.rds"))
+d$inv    <- d$betrokkenheid_mean
+d$pilot2 <- as.numeric(d$pilot == 2)
+cb <- read.csv(here("methods_results_pilots", "data", "codebook.csv"))
+lb <- read.csv(here("paper", "item_labels.csv"), na.strings = "")
+lb <- lb[!is.na(lb$variable), ]                       # new items have no pilot data
+lb$wording <- ifelse(is.na(lb$wording), cb$label[match(lb$variable, cb$variable)], lb$wording)
+sliders <- c(Alcohol = "beleid_alcohol", Nicotine = "beleid_nicotine", Cannabis = "beleid_cannabis",
+             Psychedelics = "beleid_psychedelica", MDMA = "beleid_mdma", Cocaine = "beleid_cocaine",
+             Speed = "beleid_speed", Heroin = "beleid_heroine", Painkillers = "beleid_pijnstillers")
+
+num   <- \(x) sub("^(-?)0\\.", "\\1.", sprintf("%.2f", x))
+pv    <- \(p) ifelse(p < .001, "$<$.001", sub("^0", "", sprintf("%.3f", p)))
+stars <- \(p) strrep("*", (p < .05) + (p < .01) + (p < .001))
+esc   <- \(x) gsub("([&%$#_])", "\\\\\\1", x)
+
+# Involvement regressed on the response, linear and quadratic, on the same rows;
+# pilot dummy when both pilots answered. The response is centred on the scale
+# midpoint, so the linear term is the slope AT the middle.
+compare <- \(v, mid, rng) {
+  g   <- d[complete.cases(d[c(v, "inv")]), ]
+  g$x <- g[[v]] - mid
+  cv  <- if (length(unique(g$pilot2)) > 1) " + pilot2" else ""
+  m1 <- lm(as.formula(paste("inv ~ x", cv)), g)
+  m2 <- lm(as.formula(paste("inv ~ x + I(x^2)", cv)), g)
+  q  <- summary(m2)$coefficients["I(x^2)", ]
+  # Extremity vs involvement: Spearman, partialled for pilot when both answered
+  # (pilot 1 is more involved AND answers differently, which would otherwise count).
+  rk <- \(z) if (nzchar(cv)) resid(lm(rank(z) ~ g$pilot2)) else rank(z)
+  ex <- cor.test(rk(abs(g$x)), rk(g$inv))
+  grid <- data.frame(x = seq(rng[1], rng[2], length.out = 101) - mid, pilot2 = mean(g$pilot2))
+  list(stats = data.frame(variable = v, n = nobs(m1),
+                          dr2 = summary(m2)$r.squared - summary(m1)$r.squared, daic = AIC(m2) - AIC(m1),
+                          b2 = q[["Estimate"]], p = q[["Pr(>|t|)"]],
+                          vertex = mid - coef(m2)[["x"]] / (2 * q[["Estimate"]]),
+                          r_ext = ex$estimate, p_ext = ex$p.value),
+       fit = rbind(data.frame(grid, resp = grid$x + mid, model = "linear", inv = predict(m1, grid)),
+                   data.frame(grid, resp = grid$x + mid, model = "quadratic", inv = predict(m2, grid))))
+}
+res_i <- lapply(lb$variable, compare, mid = 4, rng = c(1, 7))
+res_s <- lapply(sliders, compare, mid = 50, rng = c(0, 100))
+st_i  <- cbind(lb[c("label", "wording")], do.call(rbind, lapply(res_i, `[[`, "stats")))
+st_s  <- cbind(label = names(sliders), do.call(rbind, lapply(res_s, `[[`, "stats")))
+st_i$p_bh <- p.adjust(st_i$p, "BH"); st_s$p_bh <- p.adjust(st_s$p, "BH")
+
+better <- \(st) st$p_bh < .05 & st$daic < -2
+shape  <- \(st) ifelse(st$b2 < 0, "$\\cap$ middle", "$\\cup$ extremes")
+row <- \(st, text = TRUE, lo, hi) paste0(st$label, " & ", if (text) paste0(esc(st$wording), " & ") else "",
+  st$n, " & ", sprintf("%.3f", st$dr2), " & ", sprintf("%.1f", st$daic), " & ", pv(st$p), " & ", pv(st$p_bh), " & ",
+  ifelse(better(st), paste0("\\textbf{", shape(st), "}"), shape(st)), " & ",
+  ifelse(st$vertex >= lo & st$vertex <= hi, sprintf("%.*f", ifelse(hi > 10, 0, 1), st$vertex), "--"), " & ",
+  num(st$r_ext), "$^{", stars(st$p_ext), "}$ \\\\")
+head_cols <- "$n$ & $\\Delta R^2$ & $\\Delta$AIC & $p$ & $p_{\\text{BH}}$ & shape & top & $r_{\\text{ext}}$ \\\\ \\midrule"
+
+plot_fits <- \(res, labs, ncol, xlab, xlim, jit) {
+  pts <- do.call(rbind, lapply(names(labs), \(k) data.frame(panel = k, resp = d[[labs[[k]]]], inv = d$inv,
+                                                          pilot = factor(d$pilot, labels = c("Pilot 1", "Pilot 2")))))
+  pts <- pts[complete.cases(pts), ]
+  fit <- do.call(rbind, lapply(seq_along(res), \(i) cbind(panel = names(labs)[i], res[[i]]$fit)))
+  pts$panel <- factor(pts$panel, names(labs)); fit$panel <- factor(fit$panel, names(labs))
+  ggplot(pts, aes(resp, inv)) +
+    geom_jitter(aes(colour = pilot), width = jit, height = 0, size = .9, alpha = .55, stroke = 0) +
+    geom_line(data = fit, aes(linetype = model), colour = "grey15", linewidth = .6) +
+    facet_wrap(~ panel, ncol = ncol) +
+    scale_colour_manual(values = c("Pilot 1" = "#2a78d6", "Pilot 2" = "#eb6834"), name = NULL) +
+    guides(colour = guide_legend(override.aes = list(size = 2.5, alpha = 1))) +
+    scale_linetype_manual(values = c(linear = "dashed", quadratic = "solid"), name = NULL) +
+    scale_y_continuous(limits = c(0, 100), breaks = c(0, 50, 100)) +
+    coord_cartesian(xlim = xlim) + labs(x = xlab, y = "Involvement (mean of three items, 0-100)") +
+    theme_minimal(base_size = 9) +
+    theme(legend.position = "top", panel.grid.minor = element_blank(), panel.grid.major = element_line(colour = "grey92"),
+          strip.text = element_text(face = "bold", hjust = 0))
+}
+```
+
+**Question.** Do more involved respondents give *middle* answers, on the items and on the policy sliders? If so, involvement should peak at the middle of the response scale and be lower at both ends: an inverted U ($\cap$). The involvement–polarisation hypothesis predicts the opposite, a U ($\cup$): the most involved at the extremes.
+
+**Method.** Involvement is regressed on the response, once linearly and once with a squared term: $\text{inv} = \beta_0 + \beta_1 x + \beta_2 x^2 + \varepsilon$, with $x$ the response centred on the scale midpoint (4 for the 1–7 items, 50 for the sliders) and a pilot dummy when both pilots answered the question. Items are unscored. $\beta_2 < 0$ means the middle is most involved ($\cap$), $\beta_2 > 0$ the extremes ($\cup$). The quadratic counts as better when $\beta_2$ survives Benjamini–Hochberg correction ($p_{\text{BH}} < .05$) *and* lowers AIC by more than 2. *top* is where the fitted curve peaks or bottoms out, if that lies on the scale. As a direct check, $r_{\text{ext}}$ is the Spearman correlation between involvement and the *extremity* of the answer, its distance from the midpoint, partialled for pilot where both pilots answered: negative means the involved answer closer to the middle.
+
+**Result.** The quadratic fits better for `r sum(better(st_i))` of the 28 items (`r paste(st_i$label[better(st_i)], collapse = ", ")`), `r if (all(st_i$b2[better(st_i)] > 0)) "all of them U-shaped" else sprintf("%d U-shaped", sum(better(st_i) & st_i$b2 > 0))`, and for `r sum(better(st_s))` of the nine sliders. Across all items, $\beta_2$ is negative (middle most involved) for `r sum(st_i$b2 < 0)` of 28 and extremity correlates negatively with involvement for `r sum(st_i$r_ext < 0)` of 28 (`r sum(st_i$r_ext < 0 & st_i$p_ext < .05)` significantly, against `r sum(st_i$r_ext > 0 & st_i$p_ext < .05)` significantly positive). For the sliders the numbers are `r sum(st_s$b2 < 0)` and `r sum(st_s$r_ext < 0)` of nine (`r sum(st_s$r_ext < 0 & st_s$p_ext < .05)` and `r sum(st_s$r_ext > 0 & st_s$p_ext < .05)`).
+
+**Reading.** On the items the answer is the opposite of *more involved, more middle*: where the curve is detectable at all, it is a U. The least involved respondents cluster on the middle of the agree–disagree scale and the most involved at its ends, which is what the involvement–polarisation hypothesis predicts. The clearest cases are the two law-and-order items (*i*, *ii*), avoiding drug users (*xiii*) and corruption (*iv*). The one item that goes the other way is J (asking about an unknown drug).
+
+On the sliders involvement rises with permissiveness in a straight line (see the slider report) and there is no curvature. The partialled extremity correlations are small and negative. For the illicit sliders that does not mean the involved choose the middle: nearly all extreme answers there are 0, full prohibition, so a lower extremity mostly means *not choosing prohibition*.
+
+```{r tab_items, results = "asis"}
+cat("\\footnotesize\\begin{longtable}{l>{\\raggedright\\arraybackslash}p{5.6cm}rrrrrlrr}\\toprule",
+    paste("& Item &", head_cols), "\\endhead\\bottomrule\\endfoot", row(st_i, lo = 1, hi = 7), "\\end{longtable}", sep = "\n")
+```
+
+```{r tab_sliders, results = "asis"}
+cat("\\footnotesize\\begin{center}\\begin{tabular}{lrrrrrlrr}\\toprule",
+    paste("Slider &", head_cols), row(st_s, text = FALSE, lo = 0, hi = 100), "\\bottomrule\\end{tabular}\\end{center}", sep = "\n")
+```
+
+\normalsize\small $\Delta R^2$ and $\Delta$AIC are quadratic minus linear (negative $\Delta$AIC favours the quadratic); $p$ is for $\beta_2$; bold marks a better-fitting quadratic. Stars on $r_{\text{ext}}$: * $p < .05$, ** $p < .01$, *** $p < .001$, unadjusted. \normalsize
+
+```{r plots_items, fig.width = 7.2, fig.height = 9.4, results = "asis"}
+labs_i <- setNames(as.list(lb$variable), lb$label)
+for (ch in split(seq_along(labs_i), ceiling(seq_along(labs_i) / 16))) {
+  cat("\\newpage\n")
+  print(plot_fits(res_i[ch], labs_i[ch], ncol = 4, xlab = "Response to the item (1-7, unscored)", xlim = c(1, 7), jit = .18) +
+          scale_x_continuous(breaks = 1:7))
+  cat("\n\n")
+}
+```
+
+\newpage
+
+```{r plots_sliders, fig.width = 7.2, fig.height = 7.6}
+plot_fits(res_s, as.list(sliders), ncol = 3, xlab = "Policy slider (0-100)", xlim = c(0, 100), jit = 0) +
+  scale_x_continuous(breaks = c(0, 50, 100))
+```
+
+\small Dashed: linear fit; solid: quadratic fit; both at the sample's mix of pilots. Panel letters refer to the item table; the wordings are in the table above.

@@ -1,0 +1,41 @@
+---
+title: "Pilot report"
+subtitle: "Attitudes towards drug policy: pilot report"
+author: "Timo van Ommeren"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    df_print: kable
+    code_folding: hide
+---
+
+```{r setup-master, include=FALSE}
+# The seven documents of the pilot report, each of which also knits on its own
+# from pilot_report/sections/. Every child reads the same dataset and caches.
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, dpi = 110)
+```
+
+```{r section-01, child = "sections/01_data_and_items.Rmd"}
+```
+
+```{r section-02, child = "sections/02_linear_variance.Rmd"}
+```
+
+```{r section-03, child = "sections/03_quantile_coverage.Rmd"}
+```
+
+```{r section-04, child = "sections/04_rank_agreement.Rmd"}
+```
+
+```{r section-05, child = "sections/05_fitted_reach.Rmd"}
+```
+
+```{r section-06, child = "sections/06_scale_structure.Rmd"}
+```
+
+```{r section-07, child = "sections/07_item_screening.Rmd"}
+```

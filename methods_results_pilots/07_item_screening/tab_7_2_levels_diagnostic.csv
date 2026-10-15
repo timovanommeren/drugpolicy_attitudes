@@ -1,0 +1,67 @@
+"item","block","levels","binary","slider_z","survey_z"
+"beliefs_crim_1_scored","beliefs",7,FALSE,4.34302577748665,15.4710479210004
+"beliefs_heal_1_scored","beliefs",7,FALSE,5.80100946221976,13.9228204891917
+"beliefs_harm_1_scored","beliefs",7,FALSE,4.40248766343115,8.17254589945444
+"beliefs_soci_1_scored","beliefs",7,FALSE,3.47740492098409,10.5385779540891
+"beliefs_soci_2_scored","beliefs",7,FALSE,2.38304755785871,9.48046522547592
+"beliefs_crim_2_scored","beliefs",7,FALSE,4.33959007554904,11.061542315734
+"beliefs_harm_2_scored","beliefs",7,FALSE,2.9493641221946,9.74739899077252
+"beliefs_8_scored","beliefs",7,FALSE,6.76326175366945,8.8881923930675
+"beliefs_soci_3_scored","beliefs",7,FALSE,5.18294848651486,15.4277259743393
+"beliefs_heal_2_scored","beliefs",7,FALSE,5.76755057326718,14.934763316258
+"beliefs_11_scored","beliefs",7,FALSE,3.37835155066896,7.35912842085873
+"beliefs_12_scored","beliefs",7,FALSE,2.44713110020806,2.48192929209465
+"beliefs_13_scored","beliefs",7,FALSE,0.0244427163474928,2.07168177852155
+"beliefs_14_scored","beliefs",7,FALSE,3.36991868459175,12.1115482927381
+"beliefs_heal_3_scored","beliefs",7,FALSE,4.51219853578733,14.7815455777151
+"beliefs_crim_3_scored","beliefs",7,FALSE,3.65838564040764,9.24895195333013
+"beliefs_heal_4_scored","beliefs",7,FALSE,4.25058757314,9.61048893468903
+"beliefs_18_scored","beliefs",7,FALSE,3.14624312982284,9.15359531449642
+"beliefs_19_scored","beliefs",7,FALSE,3.45185654730951,5.49954335189343
+"beliefs_soci_4_scored","beliefs",7,FALSE,0.696746850909545,0.643330940562063
+"beliefs_harm_3_scored","beliefs",7,FALSE,4.1745669957088,10.9084342667237
+"gedrag_beleid_p1_1_scored","behaviour",7,FALSE,6.92254206412934,8.42282608098383
+"gedrag_beleid_p1_2_scored","behaviour",7,FALSE,1.99116457604172,3.47591730371365
+"gedrag_beleid_p1_3_scored","behaviour",6,FALSE,2.98389267856814,8.03895690356287
+"gedrag_beleid_4_scored","behaviour",7,FALSE,3.98104800656281,10.7597350403036
+"gedrag_beleid_p2_1_scored","behaviour",7,FALSE,1.8066693537118,4.7870844228976
+"gedrag_beleid_p2_2_scored","behaviour",7,FALSE,-0.30260008535557,1.81060242596692
+"gedrag_beleid_p2_3_scored","behaviour",7,FALSE,3.49000878921594,3.89005845662178
+"gebruik_alcohol","own use",4,FALSE,10.4740469021202,9.70964388603273
+"gebruik_nicotine_current","own use",2,TRUE,4.54889459558155,7.07976209713874
+"gebruik_cannabis","own use",4,FALSE,5.01971216930056,13.588805144337
+"gebruik_psychedelica","own use",4,FALSE,4.72012554169016,15.7081889462725
+"gebruik_mdma","own use",4,FALSE,5.08985184615192,15.0494151635209
+"gebruik_cocaine","own use",4,FALSE,3.3161900247574,16.0163453320548
+"gebruik_speed","own use",4,FALSE,5.06420031651129,17.8588358332019
+"gebruik_heroine","own use",3,FALSE,3.54259477983448,3.25334850181978
+"gebruik_pijnstillers","own use",4,FALSE,1.42165413616396,2.87320004098427
+"betrokkenheid_1","involvement",72,FALSE,1.22720892354517,9.77956738779624
+"betrokkenheid_2","involvement",81,FALSE,4.20960179932515,14.6906945771178
+"betrokkenheid_3","involvement",77,FALSE,1.53523916762967,10.3115729923256
+"emo_alc_boos","emotions",2,TRUE,4.37660265215206,2.8477926359285
+"emo_alc_bang_bezorgd","emotions",2,TRUE,0.769443780824061,5.35888927923877
+"emo_alc_hoop","emotions",2,TRUE,1.05475847466912,-0.859841957324624
+"emo_alc_blij","emotions",2,TRUE,5.89991304345417,7.54203255414176
+"emo_tab_boos","emotions",2,TRUE,4.79605103958629,1.25839570409195
+"emo_tab_bang_bezorgd","emotions",2,TRUE,0.915532439331377,6.20789753072092
+"emo_tab_hoop","emotions",2,TRUE,1.60479301749359,1.2108303614731
+"emo_tab_blij","emotions",2,TRUE,2.47575567076535,3.56810902917688
+"emo_soft_boos","emotions",2,TRUE,3.34599225227771,2.74889259647672
+"emo_soft_bang_bezorgd","emotions",2,TRUE,1.23475624461258,4.72921197989336
+"emo_soft_hoop","emotions",2,TRUE,0.0495433324556874,3.65817505662334
+"emo_soft_blij","emotions",2,TRUE,2.2479455842595,4.81639755611259
+"emo_hard_boos","emotions",2,TRUE,0.600941544795515,3.94903212302114
+"emo_hard_bang_bezorgd","emotions",2,TRUE,0.722478419320486,2.72033763870858
+"emo_hard_hoop","emotions",2,TRUE,3.6545857771245,3.2517307215155
+"emo_hard_blij","emotions",2,TRUE,2.01773472883346,6.16265311151336
+"emo_beleid_boos","emotions",2,TRUE,-0.078213832516908,3.09066121920404
+"emo_beleid_bang_bezorgd","emotions",2,TRUE,1.12701033082338,1.41499472701009
+"emo_beleid_hoop","emotions",2,TRUE,0.063586663816668,0.510773684027141
+"emo_beleid_blij","emotions",2,TRUE,1.45743513534985,1.47393624906618
+"emo_wod_boos","emotions",2,TRUE,0.517883275977029,0.0970548136426511
+"emo_wod_bang_bezorgd","emotions",2,TRUE,0.32291938781576,2.13106295172776
+"emo_wod_blij","emotions",2,TRUE,2.90782198754419,5.84499128140463
+"emo_leg_boos","emotions",2,TRUE,5.77934477460203,6.21681373307504
+"emo_leg_bang_bezorgd","emotions",2,TRUE,1.8063784411046,2.76478521892094
+"emo_leg_blij","emotions",2,TRUE,3.57516523347328,3.81048699584663

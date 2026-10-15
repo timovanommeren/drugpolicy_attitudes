@@ -1,0 +1,10 @@
+"substance","n","fits_below_0","fits_above_100","rss","rss_clamped","gain_pct"
+"Alcohol",238,0,1,32840,32817,0.07
+"Nicotine",237,0,0,93916,93916,0
+"Cannabis",238,0,0,51604,51604,0
+"Psychedelics",235,11,0,50748,50077,1.32
+"MDMA",234,15,0,55505,54973,0.96
+"Cocaine / crack",235,26,0,41397,39696,4.11
+"Speed",232,20,0,50230,49341,1.77
+"Heroin",233,27,0,40285,39137,2.85
+"Painkillers / sleeping pills",238,0,0,28738,28738,0

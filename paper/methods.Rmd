@@ -1,0 +1,413 @@
+---
+title: "Methods"
+subtitle: "Attitudes towards drug policy"
+author: "Timo van Ommeren"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    df_print: kable
+    code_folding: hide
+---
+
+```{r m-setup, include=FALSE}
+# paper.Rmd has already done this; sourced here only when this file is knitted
+# on its own.
+if (!exists("REPORT"))
+  source(here::here("paper", "R", "setup.R"), local = knitr::knit_global())
+```
+
+# Methods
+
+## Study design
+
+An observational, cross-sectional study. (should we pre-register?https://www.cos.io/initiatives/prereg)
+
+## Development of survey
+
+### Item creation
+
+**The outcomes.** The substance sliders were created based on (Transform). For each of nine substances $s$, $y_{is} \in [0, 100]$ is the
+position respondent $i$ gave on the policy slider. A number of intermediate policy options between total ban and total regulation were defined. The final version had 7 total options. The wording of all policy options was subsequently simplified to B1 Dutch. The slider carries seven labelled anchors at equal spacing, $a_k = 100(k-1)/6$ for $k = 1, \dots, 7$, from a full ban ($a_1 = 0$) to free sale ($a_7 = 100$); any value between them can be given.
+
+`[TODO: starting/default position of the slider]`.
+
+Each policy slider also offers a *no opinion* option. It is exported as an empty
+cell and treated as missing throughout; how often it was chosen, per substance
+per pilot, is in the results (table R4).
+
+Painkillers and sleeping pills were asked as a check on the scale rather than as
+a substance of interest, and are analysed on the same footing as the other eight
+substances everywhere in this paper.
+
+**The predictors.** The predictors were created based on the CAN model of attitudes (Dalege). Consequently, the `r length(ITEMS)` attitude items fall into five blocks: `r n_block[["beliefs"]]` beliefs, `r n_block[["behaviour"]]` behaviour, `r n_block[["own use"]]` own use, `r n_block[["involvement"]]` involvement and `r n_block[["emotions"]]` emotions. Item $j$ of respondent $i$ is $x_{ij}$. The canonical behaviour block was split into own use and behaviour, since beyond own use we wanted to include behaviours specific to drug policy and not drug use (i.e., rule-following and policing of peers)
+
+* Belief and behaviour items are seven-point agreement scales. An item worded
+  against legalisation is reverse-scored, $\tilde x_{ij} = 8 - x_{ij}$, and
+  every other item is left as it is, $\tilde x_{ij} = x_{ij}$, so that a higher
+  value always favours legalisation (table M1).
+* Own use is a four-level frequency ladder, $x_{ij} \in \{0, 1, 2, 3\}$: never;
+  not in the past year; occasionally in the past year; often in the past year.
+  Nicotine use enters as a dummy, $\tilde x_{ij} = \mathbb{1}[x_{ij} \ge 2]$,
+  because the nicotine slider steps once between those two groups rather than
+  moving along the ladder. The dichotomization was chosen after inspecting the
+  data, not in advance (appendix A).
+* Each emotion item is a tick box, $x_{ij} \in \{0, 1\}$, for one of four
+  feelings (angry, afraid, hopeful, happy) about one of seven targets.
+* The involvement items are 0–100 sliders.
+
+**Demographics.** Age, gender, education and vote intention. Education was asked
+only in pilot 2.
+
+#### Reverse scoring
+
+Belief and behaviour items were given a direction, *Pro* or *Anti*
+regulation, in the item pool from which they were drawn. Items labelled
+*Anti* are reverse-scored. Table M1 lists every belief and behaviour item with
+the direction used. For pilot 1 the direction used departed from the item pool
+where the pool gave none or where its label was judged a labelling error; the
+reason recorded for each is in the last column. Pilot 2 took the pool's labels
+as given, the pool having been corrected in the same way.
+
+```{r m-reverse-scoring, results="asis"}
+# item_metadata.csv documents the pilot-1 departures from the item pool, under
+# pilot 1's own item names.
+meta <- read.csv(here("item_metadata.csv"), fileEncoding = "UTF-8-BOM")
+meta <- meta[meta$direction_itempool != meta$direction_used |
+               is.na(meta$direction_itempool) | meta$direction_itempool == "", ]
+
+scored_items <- ITEMS[block_of[ITEMS] %in% c("beliefs", "behaviour")]
+base <- sub("_scored$", "", scored_items)
+cb <- CODEBOOK[match(base, CODEBOOK$variable), ]
+reverse <- data.frame(item = base, block = block_of[scored_items],
+                      asked = ASKED[scored_items], wording = cb$label,
+                      direction = cb$richting,
+                      `reverse-scored` = ifelse(cb$richting == "Anti", "yes", "no"),
+                      check.names = FALSE, row.names = NULL)
+departure <- match(cb$naam_pilot_1, meta$variable)
+reverse$`item pool` <- ifelse(is.na(departure), "as used",
+                              ifelse(meta$direction_itempool[departure] == "", "none",
+                                     meta$direction_itempool[departure]))
+reverse$`reason for departure` <- ifelse(is.na(departure), "", meta$note[departure])
+
+n_none <- sum(reverse$`item pool` == "none")
+n_changed <- sum(!reverse$`item pool` %in% c("none", "as used"))
+details(sprintf(paste("<b>Table M1.</b> Belief and behaviour items, direction",
+                      "and reverse scoring (%d items, %d reverse-scored)"),
+                nrow(reverse), sum(reverse$`reverse-scored` == "yes")),
+        function() show_table(reverse))
+```
+
+Of the `r nrow(reverse)` items, `r sum(reverse[["reverse-scored"]] == "yes")`
+are reverse-scored. The direction was supplied where the item pool gave none for
+`r n_none` items and replaced where it gave one for `r n_changed`.
+
+## Procedure
+
+### Pilots
+
+We conducted two pilots. A convenience sample (n=`r n_pilot[["1"]]`) and a quota-based sample recruited through Prolific (n=`r n_pilot[["2"]]`). The survey was improved based on the results of both pilots. The two pilots therefore slightly differed in their contents. How the two pilots are analysed together is described under *Pooling the two pilots*.
+
+`[TODO: sampling of pilot 2 — which quotas were set, and on what]`
+
+`[TODO: sample size — one-sentence rationale for n per pilot]`
+
+### Administration
+
+The survey was administered in Qualtrics. It was asked in Dutch; the item
+wording shown in this paper is an English translation.
+
+```{r m-completion-time}
+# Time on the questionnaire, from the duration the export carries. Median rather
+# than mean: a response left open in a browser tab has no upper bound.
+completion <- vapply(split(pilot$duration_min, pilot$pilot), median, numeric(1),
+                     na.rm = TRUE)
+```
+
+The median completion time was `r round(completion[["1"]], 1)` minutes in pilot 1
+and `r round(completion[["2"]], 1)` minutes in pilot 2.
+
+- `[TODO: fieldwork dates per pilot]`
+- `[TODO: recruitment and payment]`
+- `[TODO: consent and ethics approval]`
+- `[TODO: item order / randomisation]`
+- `[TODO: attention checks]`
+
+## Data cleaning
+
+### The two questionnaires
+
+$A_1$ and $A_2$ are the sets of items put to the
+two pilots. Of the `r length(ITEMS)` items, `r n_asked[["both pilots"]]` are in
+both, `r n_asked[["pilot 1 only"]]` only in $A_1$ and
+`r n_asked[["pilot 2 only"]]` only in $A_2$ (table M2). How items one pilot
+did not ask enter the pooled analyses is described under *Pooling the two
+pilots*.
+
+```{r m-questionnaires, results="asis"}
+# Which pilot asked which item, read off ASKED rather than recounted.
+questionnaires <- data.frame(item = ITEMS, block = block_of[ITEMS],
+                             wording = WORDING[ITEMS], asked = ASKED[ITEMS],
+                             row.names = NULL)
+questionnaires <- questionnaires[order(factor(questionnaires$asked, names(n_asked)),
+                                       questionnaires$block), ]
+details(sprintf(paste("<b>Table M2.</b> Items by questionnaire (%s both pilots,",
+                      "%s pilot 1 only, %s pilot 2 only)"),
+                n_asked[["both pilots"]], n_asked[["pilot 1 only"]],
+                n_asked[["pilot 2 only"]]),
+        function() show_table(questionnaires))
+```
+
+### Exclusions
+
+```{r m-exclusions}
+# The counts are those of the data layers that built the cleaned export, read
+# from the layers themselves rather than recomputed, so the rules are applied in
+# one place only. Each layer builds an object called `pilot` and cannot share a
+# session with the other, so each runs in a fresh R process. The raw exports are
+# not in the repository; without them the cached counts are used.
+LAYERS <- c(`pilot 1` = "pilot_data.R", `pilot 2` = "pilot2_data.R")
+RAW_INPUTS <- c(list.files(here("Data", c("pilot_convience", "pilot_prolific")),
+                           full.names = TRUE),
+                here("Data", "excluded_prolific_ids.txt"), here("R", LAYERS))
+CACHE_01 <- here("pilot_report", "cache", "01_exclusions.rds")
+key_01 <- paste(tools::md5sum(RAW_INPUTS[file.exists(RAW_INPUTS)]), collapse = "|")
+
+layer_counts <- function(layer) callr::r(function(root, layer) {
+  setwd(root)
+  suppressMessages(source(file.path(root, "R", layer)))
+  list(export = if (exists("is_prolific")) length(is_prolific) else n_before,
+       sample = if (exists("is_prolific")) sum(is_prolific) else n_before,
+       by_id = if (exists("n_excluded")) n_excluded else 0L,
+       genuine_in = n_before, genuine = n_genuine, complete = n_pilot)
+}, args = list(root = here(), layer = layer))
+
+cached_01 <- if (file.exists(CACHE_01)) readRDS(CACHE_01) else NULL
+if (!all(file.exists(RAW_INPUTS)) && !is.null(cached_01)) {
+  EXCLUSIONS <- cached_01$counts
+} else if (is.null(cached_01) || !identical(cached_01$key, key_01)) {
+  EXCLUSIONS <- lapply(LAYERS, layer_counts)
+  dir.create(dirname(CACHE_01), showWarnings = FALSE)
+  saveRDS(list(key = key_01, counts = EXCLUSIONS), CACHE_01)
+} else EXCLUSIONS <- cached_01$counts
+stopifnot(EXCLUSIONS[["pilot 1"]]$complete == n_pilot[["1"]],
+          EXCLUSIONS[["pilot 2"]]$complete == n_pilot[["2"]])
+
+p1 <- EXCLUSIONS[["pilot 1"]]; p2 <- EXCLUSIONS[["pilot 2"]]
+flow <- data.frame(
+  step = c("responses in the export", "not recruited through Prolific",
+           "excluded by Prolific identifier", "preview and test responses",
+           "missing answer to a required question", "analysed"),
+  `pilot 1` = c(p1$export, NA, NA, p1$genuine_in - p1$genuine,
+                p1$genuine - p1$complete, p1$complete),
+  `pilot 2` = c(p2$export, p2$export - p2$sample, p2$by_id, p2$genuine_in - p2$genuine,
+                p2$genuine - p2$complete, p2$complete),
+  check.names = FALSE)
+```
+
+The cleaned dataset was built by the data layers `R/pilot_data.R` and `R/pilot2_data.R`, which apply the
+exclusion rules below in this order; table M3 gives the number of responses
+each removed.
+
+1. **Sample (pilot 2).** The export of the second instrument also holds
+   responses that did not arrive through the Prolific panel link; only responses
+   carrying a Prolific identifier were kept
+   (`r p2$sample` of `r p2$export`). Responses whose Prolific identifier was
+   listed for exclusion by hand were then removed (`r p2$by_id`). The list is not
+   in the repository, because a Prolific identifier identifies a participant.
+   Pilot 1 is a separate export of a convenience sample and has neither step.
+2. **Response type.** Responses Qualtrics recorded while the survey was being
+   previewed or tested were removed (`r p1$genuine_in - p1$genuine` in pilot 1,
+   `r p2$genuine_in - p2$genuine` in pilot 2).
+3. **Listwise deletion.** Respondents with a missing answer to any required
+   question were removed (`r p1$genuine - p1$complete` of `r p1$genuine` in
+   pilot 1, `r p2$genuine - p2$complete` of `r p2$genuine` in pilot 2). The
+   required questions are the consent item, every belief, behaviour, emotion and
+   involvement item, and the demographic questions. The policy sliders offer a
+   *no opinion* option that is exported as an empty cell (table R4), and the
+   own-use items may be left open, so neither is required; this is why a model in
+   the results can have fewer respondents than its pilot.
+
+```{r m-exclusion-flow}
+options(knitr.kable.NA = "")
+knitr::kable(flow, row.names = FALSE,
+             caption = "Table M3. Responses removed at each step, by pilot (a blank is a step that does not apply).")
+```
+
+
+## Statistical analysis
+
+The aim is to predict a respondent's position on the policy slider of each
+substance from their attitudes towards drugs and drug policy, and to find out
+which blocks of attitude items, and which items within a block, carry that
+prediction.
+
+### Pooling the two pilots
+
+Panel $p \in \{1, 2, c\}$ has respondents $P_1$ (pilot 1), $P_2$ (pilot 2) and
+$P_c = P_1 \cup P_2$. The pilot indicator is $D_i = 1$ if respondent $i$ belongs
+to $P_2$ and $D_i = 0$ otherwise. $A_p$ is the set of items put to panel $p$,
+with $A_c = A_1 \cup A_2$.
+
+Every analysis is run on each pilot separately and on both pooled. In the pooled
+panel an item that the pilot of respondent $i$ did not ask is set to zero
+(dummy-variable adjustment),
+
+$$
+\tilde x_{ij} =
+\begin{cases}
+  \tilde x_{ij} & j \in A_{\text{pilot}(i)} \\
+  0 & j \notin A_{\text{pilot}(i)},
+\end{cases}
+$$
+
+and $D_i$ enters both the full and the null model of every pooled regression.
+For the respondents of the pilot that did not ask item $j$, $\tilde x_{ij}$ is
+then a constant, which $D_i$ absorbs: the value chosen for the fill-in changes
+no item's coefficient and no explained variance, and the coefficient of item $j$
+is estimated only from the pilot that asked it. A missing answer to an item the
+respondent's pilot did ask stays missing. In a single-pilot panel every item was
+asked and nothing is filled in.
+
+No behaviour item was asked in both pilots. A pooled behaviour model therefore
+represents the block by two disjoint item sets joined only by $D_i$, and its item
+coefficients can absorb the between-pilot difference in the slider. For the item
+statistics of figure R7 the behaviour block is fitted within each pilot, on that
+pilot's own items and without $D_i$.
+
+### Variance explained per block
+
+Block $b$ of panel $p$ holds the items $B_{pb} \subseteq A_p$, scored as
+described under *Item creation*; *all together* is
+$B_{p,\text{all}} = \bigcup_b B_{pb}$, and $k = \lvert B_{pb} \rvert$. Each model
+is fitted on its own complete cases $S_{psb}$: the respondents in $P_p$ with
+$y_{is}$ and every $\tilde x_{ij}$, $j \in B_{pb}$, observed, so
+$n = \lvert S_{psb} \rvert$. A frame shared across substances and blocks would
+drop everyone who skipped any slider from every model.
+
+For every panel, substance and block, a full model and a null model are fitted by
+OLS on the same rows:
+
+$$
+\begin{aligned}
+p = 1, 2: &\quad y_{is} = \beta_0 + \textstyle\sum_{j \in B_{pb}} \beta_j \tilde x_{ij} + \varepsilon_i
+  &&\text{null: } y_{is} = \beta_0 + \varepsilon_i \\
+p = c: &\quad y_{is} = \beta_0 + \gamma D_i + \textstyle\sum_{j \in B_{cb}} \beta_j \tilde x_{ij} + \varepsilon_i
+  &&\text{null: } y_{is} = \beta_0 + \gamma D_i + \varepsilon_i
+\end{aligned}
+$$
+
+The explained variance of a block is the share of the null model's residual
+variance that the block removes, corrected for the size of the block:
+
+$$
+\bar R^2_{psb} = 1 - \frac{\mathrm{RSS}_{\text{full}} \,/\, (n - q_{\text{full}})}
+                         {\mathrm{RSS}_{\text{null}} \,/\, (n - q_{\text{null}})}
+$$
+
+with $q$ the number of estimated parameters. In a single-pilot panel,
+$q_{\text{full}} = k + 1$, $q_{\text{null}} = 1$ and
+$\mathrm{RSS}_{\text{null}} = \sum_i (y_{is} - \bar y_s)^2$: this is the ordinary
+adjusted $R^2$. In the pooled panel, $q_{\text{full}} = k + 2$,
+$q_{\text{null}} = 2$ and
+$\mathrm{RSS}_{\text{null}} = \sum_i (y_{is} - \bar y_{s,\text{pilot}(i)})^2$, the
+variance within pilots: this is the adjusted partial $R^2$ of the block given
+$D$. In all three panels the denominator is therefore variance within one sample.
+$D_i$ is kept in the null model because the pilot alone accounts for a large
+share of the variance of the illicit-substance sliders; without it, a block
+would be credited with that difference wherever its items also differ between
+the two samples. A negative $\bar R^2_{psb}$ means the block fits worse than the
+null model once its size is accounted for.
+
+### Contribution of individual items
+
+In every block model of the pooled panel, each item is left out once and the
+model is refitted on the same respondents, against the same null model. The
+change in adjusted $R^2$ is what the item contributes for that substance, and it
+is summed over the nine substances:
+
+$$
+\Delta_{js} = \bar R^2_{cs,\,b \setminus j} - \bar R^2_{csb}, \qquad
+\Delta_j = \sum_s \Delta_{js}
+$$
+
+for item $j$ in block $b$. A negative $\Delta_j$ means the block explains less
+without the item: it is worth more than the correction for its size costs. The
+change follows exactly from the item's $t$ statistic in the full model,
+
+$$
+\Delta_{js} = \frac{(1 - \bar R^2_{csb})\,(1 - t_{js}^2)}{n - q_{\text{full}} + 1},
+$$
+
+so $\Delta_{js} < 0$ precisely when $\lvert t_{js} \rvert > 1$. Within a model
+this ranks items by $\lvert t \rvert$ rather than by effect size. Because $t$
+grows with $n$, an item asked in one pilot only, estimated on about half the
+respondents, has a smaller $t$, and a smaller drop, for the same effect.
+
+Each item is compared only with the other items of its own block. What it adds
+beyond the other blocks is a different question, and the *all together* model is
+not used here. Summing over substances favours items that bear on many sliders
+over items about one substance, such as own use of cannabis or the emotions
+about soft drugs; the per-substance values $\Delta_{js}$ are reported alongside
+the sum.
+
+### Item coefficients against item-rest correlation
+
+Each item is placed on two axes. The first is the mean $t$ of the item's
+coefficient in its own block model over the nine substances,
+
+$$
+\bar t_j = \frac{1}{9} \sum_s c_s\, t_{js}, \qquad
+c_s = \begin{cases} -1 & s \in \{\text{alcohol}, \text{nicotine}\} \\
+                    \phantom{-}1 & \text{otherwise.} \end{cases}
+$$
+
+The sign of alcohol and nicotine is reversed because the predictors of the two
+legal substances are expected to point the other way from those of the illicit
+ones; without it, an item that works in the expected direction on every slider
+would average towards zero. Painkillers are not reversed and enter the mean like
+any other substance. The block models are those of the pooled panel,
+except that the behaviour block is fitted within each pilot (see *Pooling the
+two pilots*).
+
+The second is the signed corrected item-rest correlation $r_{j,\text{rest}}$:
+the Spearman correlation between the item and the mean of the other standardised
+items of its block, the item itself left out. For the behaviour block the rest
+score of a respondent consists of their own pilot's items only. It is computed
+for every block except emotions.
+`[TODO: why item-rest is informative for these blocks]`
+Neither axis is calibrated against a null distribution.
+
+### Redundancy screen
+
+To flag near-duplicate items, which inflate edges and distort centrality once a
+network is estimated (Burger et al., 2022), Spearman correlations were computed
+between every pair of items within each block, and then across all blocks
+together, with the policy sliders included as a block of their own. Pairs with
+$\lvert r \rvert \ge 0.5$ are flagged. The screen uses the belief and behaviour
+items before reverse scoring, since reversing an item does not change whether a
+pair is redundant, and the nicotine use item on its four-level ladder. Emotion
+items are left out of the cross-block screen, because between two tick boxes the
+correlation is a phi coefficient, for which the same threshold has a different
+interpretation.
+
+### Software
+
+```{r m-software}
+versions <- vapply(PACKAGES, function(p) as.character(packageVersion(p)), character(1))
+```
+
+All analyses were run in `r R.version.string`, with
+`r paste(sprintf("%s %s", names(versions), versions), collapse = ", ")`.
+The full session is in appendix B.
+
+### References
+
+- Burger et al. (2022). `[TODO: full reference]`
+- Dalege. The Causal Attitude Network (CAN) model. `[TODO: full reference]`
+- Transform. `[TODO: full reference]`
+
+`[TODO: merge this list with the one in the discussion once the paper is written]`

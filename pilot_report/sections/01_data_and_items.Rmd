@@ -1,0 +1,490 @@
+---
+title: "01 Data and items"
+subtitle: "Attitudes towards drug policy: pilot report"
+author: "Timo van Ommeren"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    df_print: kable
+    code_folding: hide
+---
+
+```{r setup-01, include=FALSE}
+# Runs standalone and as a child of pilot_report.Rmd.
+library(ggplot2)
+library(here)
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, dpi = 110)
+source(here("pilot_report", "R", "pilot_report.R"))
+REPORT <- pilot_report_data()
+list2env(REPORT, environment())
+```
+
+```{r heading-01, echo=FALSE, results="asis"}
+if (isTRUE(knitr::opts_knit$get("child"))) cat("# 01 Data and items\n")
+```
+
+*Who answered, and what did they answer?*
+
+## Model definition
+
+```{r data-and-items}
+# The four demographic questions, in the order of the questionnaire.
+DEMOGRAPHICS <- c(leeftijd = "age", geslacht = "gender", opleiding = "education",
+                  stemgedrag = "vote intention")
+
+n_block <- lengths(BLOCKS[ITEM_BLOCKS])
+n_pilot <- table(pilot$pilot)
+n_asked <- table(ASKED)
+
+# The answer labels of a categorical question in the order the codebook numbers
+# them, "1 = ...; 2 = ...", rather than alphabetically.
+codebook_levels <- function(v) {
+  values <- CODEBOOK$values[CODEBOOK$variable == v]
+  sub("^[0-9]+ = ", "", strsplit(values, "; ")[[1]])
+}
+```
+
+No model is fitted in this document. It defines the variables the six later
+documents condition on.
+
+The respondents are the `r nrow(pilot)` people of two pilots: $P_1$, the
+`r n_pilot[["1"]]` respondents of pilot 1, a convenience sample, and $P_2$, the
+`r n_pilot[["2"]]` respondents of pilot 2, recruited through Prolific. The pilot
+indicator is $D_i = 1$ if respondent $i$ belongs to $P_2$ and $D_i = 0$ otherwise.
+
+**The outcomes.** For each of nine substances $s$, $y_{is} \in [0, 100]$ is the
+position respondent $i$ gave on the policy slider. The slider carries seven
+labelled anchors at equal spacing, $a_k = 100(k-1)/6$ for $k = 1, \dots, 7$,
+from a full ban ($a_1 = 0$) to free sale ($a_7 = 100$); any value between them
+can be given.
+
+**The predictors.** The `r length(ITEMS)` attitude items fall into five blocks:
+`r n_block[["beliefs"]]` beliefs, `r n_block[["behaviour"]]` behaviour,
+`r n_block[["own use"]]` own use, `r n_block[["involvement"]]` involvement and
+`r n_block[["emotions"]]` emotions. Item $j$ of respondent $i$ is $x_{ij}$.
+
+* Belief and behaviour items are seven-point agreement scales. An item worded
+  against liberalisation is reverse-scored, $\tilde x_{ij} = 8 - x_{ij}$, and
+  every other item is left as it is, $\tilde x_{ij} = x_{ij}$, so that a higher
+  value always favours liberalisation (appendix, table 1.4).
+* Own use is a four-level frequency ladder, $x_{ij} \in \{0, 1, 2, 3\}$: never;
+  not in the past year; occasionally in the past year; often in the past year.
+  Nicotine use is dichotomized, $\tilde x_{ij} = \mathbb{1}[x_{ij} \ge 2]$,
+  because the nicotine slider steps once between those two groups rather than
+  moving along the ladder.
+* Each emotion item is a tick box, $x_{ij} \in \{0, 1\}$, for one of four
+  feelings (angry, afraid, hopeful, happy) about one of seven targets.
+* The involvement items are 0–100 sliders.
+
+**The two questionnaires.** $A_1$ and $A_2$ are the sets of items put to the
+two pilots. Of the `r length(ITEMS)` items, `r n_asked[["both pilots"]]` are in
+both, `r n_asked[["pilot 1 only"]]` only in $A_1$ and
+`r n_asked[["pilot 2 only"]]` only in $A_2$ (table 1.2). An item $j \notin
+A_{\text{pilot}(i)}$ is set to zero for respondent $i$,
+
+$$
+\tilde x_{ij} =
+\begin{cases}
+  \tilde x_{ij} & j \in A_{\text{pilot}(i)} \\
+  0 & j \notin A_{\text{pilot}(i)},
+\end{cases}
+$$
+
+and the pilot indicator $D_i$, which every pooled model carries, absorbs the
+constant this introduces (appendix). A missing answer to an item the
+respondent's pilot did ask stays missing.
+
+**Demographics.** Age, gender, education and vote intention. Education was asked
+only in pilot 2.
+
+## Assumptions
+
+Two assumptions are made here and carried by every later document.
+
+1. The two pilots can be pooled with a single additive indicator: apart from a
+   shift in the intercept, an item relates to a slider in the same way in both
+   samples.
+2. An item's answer categories are ordered as coded, so that after reverse
+   scoring a higher category is a position more favourable to liberalisation.
+
+Both are examined descriptively in this document. The ordering assumption
+becomes a testable restriction in section 02, figure 2.3.
+
+## Displays of the assumptions
+
+### Figure 1.2
+
+Group means of each slider by age, gender, education and vote intention, with
+95% intervals $\bar y_g \pm 1.96\, s_g / \sqrt{n_g}$. Within each demographic
+variable the groups are ordered by their mean over the nine sliders rather than
+by the order of the answer options, so that a monotone ladder of answer options
+that does not go with a monotone ladder of policy positions shows as a
+reordering. Groups with fewer than `r MIN_GROUP` respondents are omitted. The
+means are unadjusted for the pilot and for one another: the figure is the
+descriptive counterpart of the pilot indicator, not a test of it.
+
+```{r slider-by-group, fig.width=15, fig.height=9}
+demo <- pilot[names(DEMOGRAPHICS)]
+demo[] <- lapply(demo, function(x) { x[x == ""] <- NA; ascii(x) })
+
+by_group <- do.call(rbind, lapply(names(DEMOGRAPHICS), function(v)
+  do.call(rbind, lapply(names(SUBSTANCES), function(s) {
+    y <- pilot[[POLICY[[s]]]]; g <- demo[[v]]
+    ok <- !is.na(y) & !is.na(g)
+    groups <- split(y[ok], g[ok])
+    groups <- groups[lengths(groups) >= MIN_GROUP]
+    data.frame(variable = factor(DEMOGRAPHICS[[v]], levels = DEMOGRAPHICS),
+               group = names(groups),
+               substance = factor(SUBSTANCES[[s]], levels = ORDER),
+               m  = vapply(groups, mean, numeric(1)),
+               se = vapply(groups, function(x) sd(x) / sqrt(length(x)), numeric(1)),
+               n  = lengths(groups))
+  }))))
+
+# "Anders" is a level of both gender and vote intention, so a row is keyed by
+# the variable as well as the group.
+by_group$key <- paste0(by_group$variable, "|", by_group$group)
+position <- tapply(by_group$m, by_group$key, mean)
+key_levels <- unlist(lapply(DEMOGRAPHICS, function(v) {
+  k <- grep(paste0("^", v, "\\|"), names(position), value = TRUE)
+  k[order(position[k])]
+}))
+by_group$key <- factor(by_group$key, levels = key_levels)
+
+p12 <- ggplot(by_group, aes(m, key)) +
+  geom_vline(xintercept = anchors$pos, colour = "grey92", linewidth = 0.3) +
+  geom_errorbarh(aes(xmin = m - 1.96 * se, xmax = m + 1.96 * se), height = 0,
+                 colour = "grey60", linewidth = 0.4) +
+  geom_point(colour = DARK, size = 1.4) +
+  facet_grid(variable ~ substance, scales = "free_y", space = "free_y",
+             labeller = ggplot2::labeller(substance = function(x) wrap(x, 16))) +
+  scale_x_continuous(breaks = anchors$pos,
+                     labels = c("ban", "", "", "sale,\nno profit", "", "", "free\nsale"),
+                     limits = c(-5, 105)) +
+  scale_y_discrete(labels = function(x) wrap(sub("^[^|]*\\|", "", x), 30)) +
+  labs(x = "position on the policy slider", y = NULL,
+       title = "Figure 1.2. Where each group of respondents put the slider",
+       caption = paste(
+         "Group means of the policy slider with 95% intervals from the standard error",
+         "of the mean, both pilots pooled, for all nine sliders. Within each demographic",
+         "variable the groups are ordered by their mean position over the nine sliders,",
+         "most restrictive at the bottom, rather than by the order of the answer options,",
+         "so that a monotone ladder of options that does not translate into a monotone",
+         "policy position is visible as a reordering. Groups with fewer than", MIN_GROUP,
+         "respondents are omitted; education was asked only in pilot 2. Vertical rules",
+         "mark the seven labelled anchors of the slider. No adjustment is made for the",
+         "pilot or for the other demographic variables: these are unadjusted group",
+         "means.")) +
+  policy_theme +
+  theme(axis.text.y = element_text(size = 6.5, lineheight = 0.85),
+        axis.text.x = element_text(size = 6),
+        strip.text.y = element_text(angle = 0, hjust = 0, size = 8),
+        strip.text.x = element_text(size = 7.5),
+        panel.grid.major.y = element_blank(), panel.spacing.x = unit(0.8, "lines"))
+png_wrap(p12, "fig_1_2_slider_by_group.png")
+```
+
+### Table 1.2
+
+Items by the pilots that asked them and by block, with the number of
+respondents in each asked-group.
+
+```{r asked-groups}
+asked_groups <- as.data.frame.matrix(table(ASKED, factor(block_of[ITEMS], ITEM_BLOCKS)))
+respondents <- c(`both pilots` = nrow(pilot), `pilot 1 only` = n_pilot[["1"]],
+                 `pilot 2 only` = n_pilot[["2"]])
+asked_groups <- data.frame(`asked by` = rownames(asked_groups),
+                           respondents = respondents[rownames(asked_groups)],
+                           asked_groups, total = rowSums(asked_groups),
+                           check.names = FALSE, row.names = NULL)
+knitr::kable(asked_groups, caption = "Table 1.2. Items by asked-group and block.")
+```
+
+No behaviour item was asked in both pilots
+(`r asked_groups[asked_groups[["asked by"]] == "both pilots", "behaviour"]` of
+`r n_block[["behaviour"]]`). Sections 02, 03, 05, 06 and 07 inherit this: the
+behaviour block is fitted and analysed within pilot, and section 03 builds no
+behaviour composite.
+
+## Results
+
+### Figure 1.1
+
+One horizontal bar per item, segmented into the item's own ordered answer
+categories, with segment width the share of the respondents who were asked the
+item. Belief and behaviour items are shown after reverse scoring. Items are
+ordered within a block by the mean position of their answers on their own
+scale, $\sum_c p_{jc}\,(c - c_{\min})/(c_{\max} - c_{\min})$ with $p_{jc}$ the
+share in category $c$.
+
+```{r item-responses, fig.width=10, fig.height=16}
+# The involvement items are 0-100 sliders. They keep their own resolution,
+# rounded to two points, and are drawn without a rule between segments, so their
+# bar is a gradient rather than a set of bins.
+is_slider <- function(j) grepl("^betrokkenheid", j)
+
+responses <- do.call(rbind, lapply(ITEMS, function(j) {
+  v <- pilot[[j]][!is.na(pilot[[j]])]
+  if (is_slider(j)) v <- 2 * round(v / 2)
+  tab <- table(v); level <- as.numeric(names(tab))
+  data.frame(item = j, block = factor(block_of[[j]], ITEM_BLOCKS), level = level,
+             share = as.numeric(tab) / length(v), slider = is_slider(j),
+             pos = (level - min(level)) / diff(range(level)))
+}))
+mean_pos <- tapply(responses$share * responses$pos, responses$item, sum)
+responses$label <- labeller(responses$item, ITEM_WORDING, 70,
+                            ITEMS[order(block_of[ITEMS], mean_pos[ITEMS])])
+
+p11 <- ggplot(responses, aes(share, label, fill = pos, group = level)) +
+  geom_col(data = subset(responses, !slider), width = 0.75, colour = "white",
+           linewidth = 0.25, position = position_stack(reverse = TRUE)) +
+  geom_col(data = subset(responses, slider), width = 0.75, colour = NA,
+           position = position_stack(reverse = TRUE)) +
+  facet_grid(block ~ ., scales = "free_y", space = "free_y") +
+  scale_fill_gradientn(colours = viridisLite::mako(9, begin = 0.12, end = 0.92),
+                       name = "position on the item's own scale",
+                       breaks = c(0, 0.5, 1), labels = c("lowest", "middle", "highest"),
+                       guide = guide_colourbar(title.position = "top")) +
+  scale_x_continuous(labels = scales::percent_format(accuracy = 1),
+                     expand = expansion(0)) +
+  labs(x = "share of the respondents who were asked the item", y = NULL,
+       title = "Figure 1.1. Response distribution of every predictor",
+       caption = paste(
+         "Each bar is one item and its segments are that item's own ordered answer",
+         "categories, shaded from the lowest to the highest. Belief and behaviour items",
+         "are shown after reverse scoring, so the highest category always favours",
+         "liberalisation. Own-use items are the four-level frequency ladder, except",
+         "nicotine, which is dichotomized as past-year use against not, and emotion items are the two states",
+         "of a tick box. The three involvement items are 0-100 sliders drawn at",
+         "two-point resolution with no rule between segments, so their bar is a",
+         "gradient from the lowest answer given to the highest. Shares are over the",
+         "respondents who were asked the item:", nrow(pilot), "for an item both pilots",
+         "carried,", n_pilot[["1"]], "or", n_pilot[["2"]], "otherwise. Items are",
+         "ordered within a block by the mean position of their answers on their own",
+         "scale.")) +
+  policy_theme +
+  theme(axis.text.y = element_text(size = 5.6, lineheight = 0.85),
+        legend.position = "top", legend.key.height = unit(0.4, "lines"),
+        strip.text.y = element_text(angle = 0, hjust = 0, size = 8),
+        panel.grid = element_blank())
+png_wrap(p11, "fig_1_1_item_responses.png")
+```
+
+### Table 1.1
+
+Each item is first rescaled to $[0, 1]$ on its own observed range,
+$u_{ij} = (\tilde x_{ij} - \min_i \tilde x_{ij}) / (\max_i \tilde x_{ij} - \min_i \tilde x_{ij})$,
+so that a tick box, a four-level ladder and a 0–100 slider can be read in one
+column. Over the $n_j$ respondents asked item $j$, the table gives the mean
+$\bar u_j$, the standard deviation $s_j$, and the standardised third and fourth
+moments
+
+$$
+b_{1j} = \frac{n_j^{-1} \sum_i (u_{ij} - \bar u_j)^3}{s_j^3}, \qquad
+b_{2j} = \frac{n_j^{-1} \sum_i (u_{ij} - \bar u_j)^4}{s_j^4},
+$$
+
+the estimators $b_1$ and $b_2$ of Joanes and Gill (1998); $b_2$ is not reduced
+by 3, so a normal variable has $b_2 \approx 3$. The table also gives the number
+of response levels used and the share of answers outside the modal category.
+Rows are ordered by $s_j$, ascending, within block: the first item of a block is
+the one whose answers are most concentrated.
+
+```{r item-moments, results="asis"}
+moment <- function(u, k) mean((u - mean(u))^k) / sd(u)^k
+moments <- do.call(rbind, lapply(ITEMS, function(j) {
+  v <- pilot[[j]][!is.na(pilot[[j]])]
+  u <- (v - min(v)) / diff(range(v))
+  data.frame(item = j, wording = WORDING[[j]], block = factor(block_of[[j]], ITEM_BLOCKS),
+             asked = ASKED[[j]], n = length(v), levels = length(unique(v)),
+             mean = mean(u), sd = sd(u), b1 = moment(u, 3), b2 = moment(u, 4),
+             `off mode` = 1 - max(table(v)) / length(v), check.names = FALSE)
+}))
+moments <- moments[order(moments$block, moments$sd), ]
+
+for (b in ITEM_BLOCKS)
+  details(sprintf("<b>Table 1.1</b> (%s: %d items, ascending by sd)", b, n_block[[b]]),
+          function() show_table(subset(moments, block == b, -block), digits = 3))
+```
+
+## Appendix
+
+### Table 1.3
+
+Sample characteristics by pilot, as counts and column percentages.
+
+```{r sample-characteristics}
+sample_table <- do.call(rbind, lapply(names(DEMOGRAPHICS), function(v) {
+  answer <- factor(ifelse(pilot[[v]] == "", NA, pilot[[v]]), levels = codebook_levels(v))
+  tab <- table(answer, pilot$pilot)
+  pct <- function(x) sprintf("%d (%.0f%%)", x, 100 * x / sum(x))
+  out <- data.frame(variable = DEMOGRAPHICS[[v]], answer = rownames(tab),
+                    `pilot 1` = pct(tab[, "1"]), `pilot 2` = pct(tab[, "2"]),
+                    both = pct(rowSums(tab)), check.names = FALSE)
+  for (k in c("1", "2")) if (sum(tab[, k]) == 0) out[[paste("pilot", k)]] <- "not asked"
+  out[rowSums(tab) > 0, ]
+}))
+knitr::kable(sample_table, row.names = FALSE,
+             caption = "Table 1.3. Sample characteristics by pilot.")
+```
+
+### The dummy-variable adjustment
+
+Write the pooled model of a block $b$ for slider $s$ with item set
+$B_b = B_b^{\text{both}} \cup B_b^{1} \cup B_b^{2}$, where $B_b^{1}$ holds the
+items only pilot 1 asked and $B_b^{2}$ those only pilot 2 asked:
+
+$$
+y_{is} = \beta_0 + \gamma D_i + \sum_{j \in B_b^{\text{both}}} \beta_j \tilde x_{ij}
+       + \sum_{j \in B_b^{1}} \beta_j \tilde x_{ij}
+       + \sum_{j \in B_b^{2}} \beta_j \tilde x_{ij} + \varepsilon_i .
+$$
+
+For a respondent of pilot 1 ($D_i = 0$) every $\tilde x_{ij}$, $j \in B_b^{2}$,
+is zero, and for a respondent of pilot 2 ($D_i = 1$) every $\tilde x_{ij}$,
+$j \in B_b^{1}$, is. Filling in any other constant $c_j$ instead of zero adds
+$\sum_{j \in B_b^{2}} \beta_j c_j$ to the intercept of pilot 1 and
+$\sum_{j \in B_b^{1}} \beta_j c_j$ to that of pilot 2; because $\beta_0$ and
+$\gamma$ are free, both are absorbed and no $\beta_j$, fitted value or residual
+changes. The adjustment is therefore not an imputation. It estimates
+$\beta_j$ for a one-pilot item from that pilot's respondents only, and it
+assumes that the items both pilots asked have the same coefficients in both
+samples. In the general missing-data setting the indicator method is biased
+(Jones, 1996); here the missingness is by design and complete within pilot, and
+the pilot indicator is the missingness indicator for every one-pilot item at
+once. It cannot separate a one-pilot item from the pilot difference when a block
+has no item asked in both pilots, which is why the behaviour block is fitted
+within pilot (section 02).
+
+### Reverse scoring
+
+Belief and behaviour items were given a direction, *Pro* or *Anti*
+liberalisation, in the item pool from which they were drawn. Items labelled
+*Anti* are reverse-scored. Table 1.4 lists every belief and behaviour item with
+the direction used. For pilot 1 the direction used departed from the item pool
+where the pool gave none or where its label was judged a labelling error; the
+reason recorded for each is in the last column. Pilot 2 took the pool's labels
+as given, the pool having been corrected in the same way.
+
+```{r reverse-scoring, results="asis"}
+# item_metadata.csv documents the pilot-1 departures from the item pool, under
+# pilot 1's own item names.
+meta <- read.csv(here("item_metadata.csv"), fileEncoding = "UTF-8-BOM")
+meta <- meta[meta$direction_itempool != meta$direction_used |
+               is.na(meta$direction_itempool) | meta$direction_itempool == "", ]
+
+scored_items <- ITEMS[block_of[ITEMS] %in% c("beliefs", "behaviour")]
+base <- sub("_scored$", "", scored_items)
+cb <- CODEBOOK[match(base, CODEBOOK$variable), ]
+reverse <- data.frame(item = base, block = block_of[scored_items],
+                      asked = ASKED[scored_items], wording = cb$label,
+                      direction = cb$richting,
+                      `reverse-scored` = ifelse(cb$richting == "Anti", "yes", "no"),
+                      check.names = FALSE, row.names = NULL)
+departure <- match(cb$naam_pilot_1, meta$variable)
+reverse$`item pool` <- ifelse(is.na(departure), "as used",
+                              ifelse(meta$direction_itempool[departure] == "", "none",
+                                     meta$direction_itempool[departure]))
+reverse$`reason for departure` <- ifelse(is.na(departure), "", meta$note[departure])
+
+n_none <- sum(reverse$`item pool` == "none")
+n_changed <- sum(!reverse$`item pool` %in% c("none", "as used"))
+details(sprintf("<b>Table 1.4</b> (%d items, %d reverse-scored)", nrow(reverse),
+                sum(reverse$`reverse-scored` == "yes")),
+        function() show_table(reverse))
+```
+
+Of the `r nrow(reverse)` items, `r sum(reverse[["reverse-scored"]] == "yes")`
+are reverse-scored. The direction was supplied where the item pool gave none for
+`r n_none` items and replaced where it gave one for `r n_changed`.
+
+### Attention checks and exclusions
+
+```{r exclusions}
+# The counts are those of the data layers that built the cleaned export, read
+# from the layers themselves rather than recomputed, so the rules are applied in
+# one place only. Each layer builds an object called `pilot` and cannot share a
+# session with the other, so each runs in a fresh R process. The raw exports are
+# not in the repository; without them the cached counts are used.
+LAYERS <- c(`pilot 1` = "pilot_data.R", `pilot 2` = "pilot2_data.R")
+RAW_INPUTS <- c(list.files(here("Data", c("pilot_convience", "pilot_prolific")),
+                           full.names = TRUE),
+                here("Data", "excluded_prolific_ids.txt"), here("R", LAYERS))
+CACHE_01 <- here("pilot_report", "cache", "01_exclusions.rds")
+key_01 <- paste(tools::md5sum(RAW_INPUTS[file.exists(RAW_INPUTS)]), collapse = "|")
+
+layer_counts <- function(layer) callr::r(function(root, layer) {
+  setwd(root)
+  suppressMessages(source(file.path(root, "R", layer)))
+  list(export = if (exists("is_prolific")) length(is_prolific) else n_before,
+       sample = if (exists("is_prolific")) sum(is_prolific) else n_before,
+       by_id = if (exists("n_excluded")) n_excluded else 0L,
+       genuine_in = n_before, genuine = n_genuine, complete = n_pilot)
+}, args = list(root = here(), layer = layer))
+
+cached_01 <- if (file.exists(CACHE_01)) readRDS(CACHE_01) else NULL
+if (!all(file.exists(RAW_INPUTS)) && !is.null(cached_01)) {
+  EXCLUSIONS <- cached_01$counts
+} else if (is.null(cached_01) || !identical(cached_01$key, key_01)) {
+  EXCLUSIONS <- lapply(LAYERS, layer_counts)
+  dir.create(dirname(CACHE_01), showWarnings = FALSE)
+  saveRDS(list(key = key_01, counts = EXCLUSIONS), CACHE_01)
+} else EXCLUSIONS <- cached_01$counts
+stopifnot(EXCLUSIONS[["pilot 1"]]$complete == n_pilot[["1"]],
+          EXCLUSIONS[["pilot 2"]]$complete == n_pilot[["2"]])
+
+p1 <- EXCLUSIONS[["pilot 1"]]; p2 <- EXCLUSIONS[["pilot 2"]]
+flow <- data.frame(
+  step = c("responses in the export", "not recruited through Prolific",
+           "excluded by Prolific identifier", "preview and test responses",
+           "missing answer to a required question", "analysed"),
+  `pilot 1` = c(p1$export, NA, NA, p1$genuine_in - p1$genuine,
+                p1$genuine - p1$complete, p1$complete),
+  `pilot 2` = c(p2$export, p2$export - p2$sample, p2$by_id, p2$genuine_in - p2$genuine,
+                p2$genuine - p2$complete, p2$complete),
+  check.names = FALSE)
+```
+
+Neither questionnaire contained an attention-check item. The cleaned dataset was
+built by the data layers `R/pilot_data.R` and `R/pilot2_data.R`, which apply the
+exclusion rules below in this order; table 1.5 gives the number of responses
+each removed.
+
+1. **Sample (pilot 2).** The export of the second instrument also holds
+   responses that did not arrive through the Prolific panel link; only responses
+   carrying a Prolific identifier were kept
+   (`r p2$sample` of `r p2$export`). Responses whose Prolific identifier was
+   listed for exclusion by hand were then removed (`r p2$by_id`). The list is not
+   in the repository, because a Prolific identifier identifies a participant.
+   Pilot 1 is a separate export of a convenience sample and has neither step.
+2. **Response type.** Responses Qualtrics recorded while the survey was being
+   previewed or tested were removed (`r p1$genuine_in - p1$genuine` in pilot 1,
+   `r p2$genuine_in - p2$genuine` in pilot 2).
+3. **Listwise deletion.** Respondents with a missing answer to any required
+   question were removed (`r p1$genuine - p1$complete` of `r p1$genuine` in
+   pilot 1, `r p2$genuine - p2$complete` of `r p2$genuine` in pilot 2). The
+   required questions are the consent item, every belief, behaviour, emotion and
+   involvement item, and the demographic questions. The policy sliders offer a
+   *no opinion* option that is exported as an empty cell, and the own-use items
+   may be left open, so neither is required; this is why a model in the later
+   documents can have fewer respondents than its pilot.
+
+```{r exclusion-flow}
+options(knitr.kable.NA = "")
+knitr::kable(flow, row.names = FALSE,
+             caption = "Table 1.5. Responses removed at each step, by pilot (a blank is a step that does not apply).")
+```
+
+## References
+
+Joanes, D. N., & Gill, C. A. (1998). Comparing measures of sample skewness and
+kurtosis. *Journal of the Royal Statistical Society: Series D (The
+Statistician), 47*(1), 183–189.
+
+Jones, M. P. (1996). Indicator and stratification methods for missing
+explanatory variables in multiple linear regression. *Journal of the American
+Statistical Association, 91*(433), 222–230.

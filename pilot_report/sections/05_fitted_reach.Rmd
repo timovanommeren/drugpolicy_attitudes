@@ -1,0 +1,459 @@
+---
+title: "05 Reach of the fitted values"
+subtitle: "Attitudes towards drug policy: pilot report"
+author: "Timo van Ommeren"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    df_print: kable
+    code_folding: hide
+---
+
+```{r setup-05, include=FALSE}
+# Runs standalone and as a child of pilot_report.Rmd.
+library(ggplot2)
+library(here)
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, dpi = 110)
+source(here("pilot_report", "R", "pilot_report.R"))
+REPORT <- pilot_report_data()
+list2env(REPORT, environment())
+```
+
+```{r heading-05, echo=FALSE, results="asis"}
+if (isTRUE(knitr::opts_knit$get("child"))) cat("# 05 Reach of the fitted values\n")
+```
+
+*How wide an interval of the slider do the fitted values occupy?*
+
+```{r reach-settings}
+# The interval that summarises where a model places respondents.
+REACH <- c(0.05, 0.95)
+
+# Figure 5.3 compares the bounded-outcome models on one block; figure 5.4 on
+# the others.
+BOUNDED_BLOCK <- "beliefs"
+
+# Bandwidth of the reflected kernel densities of figures 5.3 and 5.4, in slider
+# points.
+BANDWIDTH <- 5
+
+# How close an answer has to be to a labelled anchor to count as on it.
+ANCHOR_WINDOW <- 1
+
+# Every least-squares model of section 02, refitted here from the same units.
+FITS <- do.call(rbind, lapply(names(SUBSTANCES), function(s)
+  do.call(rbind, lapply(BLOCK_LEVELS, function(b)
+    do.call(rbind, lapply(model_units(s, b, REPORT), function(u)
+      data.frame(substance = s, slider = factor(SUBSTANCES[[s]], levels = ORDER),
+                 unit = factor(u$label, levels = UNIT_LEVELS),
+                 fit = I(list(lm(unit_formula(u), u$frame))), def = I(list(u)))))))))
+```
+
+## Model definition
+
+No new model is fitted for the central display. The document takes the
+least-squares models of section 02 and asks a question $R^2$ does not answer:
+over how much of the policy scale do the fitted values
+
+$$
+\hat y_{is} = \hat\beta_0 + \hat\gamma D_i + \sum_{j \in B_b} \hat\beta_j \tilde x_{ij}
+$$
+
+range? A model can place a respondent only where its fitted values go. The
+quantity reported is the **reach**, the interval between the
+`r 100 * REACH[1]`th and `r 100 * REACH[2]`th percentiles of
+$\{\hat y_{is} : i \in S_{sb}\}$, and its width in slider points, set against the
+same interval of the answers $\{y_{is}\}$. Because
+$\operatorname{sd}(\hat y) = R\,\operatorname{sd}(y)$ for a least-squares fit
+with an intercept, the width of the fitted interval is bounded by the fit and by
+the spread of the items together.
+
+Three models that respect the bound of the outcome are fitted for comparison,
+each with the same predictors:
+
+* a **fractional logit**, the quasi-binomial generalised linear model for
+  $y_{is}/100$ with a logit link, whose fitted mean
+  $100\,\operatorname{logit}^{-1}(x_i^\top\hat\beta)$ lies in $(0, 100)$ (Papke &
+  Wooldridge, 1996);
+* a **censored normal model**, $y^*_{is} = x_i^\top\beta + \varepsilon_i$ with
+  $\varepsilon_i \sim N(0, \sigma^2)$ and $y_{is} = \min(100, \max(0, y^*_{is}))$
+  (Tobin, 1958), summarised as the expectation of the observed variable,
+  $$
+  E[y_{is} \mid x_i] = \mu_i\,[\Phi(b_i) - \Phi(a_i)] + \sigma[\phi(a_i) - \phi(b_i)] + 100\,[1 - \Phi(b_i)],
+  $$
+  with $\mu_i = x_i^\top\hat\beta$, $a_i = -\mu_i/\hat\sigma$ and
+  $b_i = (100 - \mu_i)/\hat\sigma$, rather than as the latent mean $\mu_i$;
+* a **proportional-odds model** (McCullagh, 1980) for the answer snapped to the
+  nearest of the seven labelled anchors, summarised as the probability-weighted
+  mean of the anchors, $\sum_k a_k\, \hat P(\text{anchor } k \mid x_i)$.
+
+## Assumptions
+
+The reach is a fair summary of where a model places respondents only if the
+fitted values are not piled at one end of the interval; figure 5.3 shows their
+whole distribution. The least-squares reach also inherits the two assumptions
+section 02 deferred: constant error variance, and no bound on the fitted values.
+
+## Displays of the assumptions
+
+### Figure 5.2
+
+The scale-location plot of the all-items model: $\sqrt{\lvert r_i \rvert}$, with
+$r_i = e_i / (\hat\sigma\sqrt{1 - h_{ii}})$ the standardised residual, against
+$\hat y_{is}$, with a loess smoother. The printed $p$ is the studentised
+Breusch–Pagan test (Breusch & Pagan, 1979; Koenker, 1981) of the squared
+residuals on the fitted value: with $u_i = e_i^2$, the statistic is $n R^2_u$ of
+the regression of $u_i$ on $\hat y_{is}$, referred to $\chi^2_1$. The horizontal
+axis is not cut at 0 or 100.
+
+```{r scale-location, fig.width=10, fig.height=8.5}
+# Koenker's studentised form of the Breusch-Pagan test against the fitted value:
+# n R^2 of the regression of the squared residuals on it, chi-squared on 1 df.
+bp_fitted <- function(fit) {
+  aux <- lm(residuals(fit)^2 ~ fitted(fit))
+  pchisq(length(residuals(fit)) * summary(aux)$r.squared, 1, lower.tail = FALSE)
+}
+
+all_items <- subset(FITS, unit == "all together")
+scale_location <- do.call(rbind, Map(function(slider, fit) data.frame(
+  slider = slider, fit = fitted(fit), r = sqrt(abs(rstandard(fit))),
+  off = fitted(fit) < 0 | fitted(fit) > 100), all_items$slider, all_items$fit))
+bp_notes <- data.frame(slider = all_items$slider,
+                       p = vapply(all_items$fit, bp_fitted, numeric(1)),
+                       off = vapply(all_items$fit, function(f) sum(fitted(f) < 0 | fitted(f) > 100),
+                                    integer(1)))
+bp_notes$note <- sprintf("BP p = %s; %d fitted outside 0-100",
+                         format.pval(bp_notes$p, digits = 2, eps = 1e-4), bp_notes$off)
+
+p52 <- ggplot(scale_location, aes(fit, r)) +
+  geom_vline(xintercept = c(0, 100), colour = "grey80", linewidth = 0.3) +
+  geom_point(aes(colour = off), size = 0.8, alpha = 0.55) +
+  geom_smooth(method = "loess", formula = y ~ x, se = FALSE, colour = WARM,
+              linewidth = 0.6, span = 1) +
+  geom_text(data = bp_notes, aes(x = -Inf, y = Inf, label = note), hjust = -0.04,
+            vjust = 1.4, size = 2.4, colour = "grey30") +
+  facet_wrap(~ slider, nrow = 3) +
+  scale_colour_manual(values = c(`FALSE` = DARK, `TRUE` = WARM), guide = "none") +
+  labs(x = "fitted value, in points of the slider",
+       y = "square root of the absolute standardised residual",
+       title = "Figure 5.2. Residual spread against the fitted value",
+       caption = paste(
+         "All-items model of section 02. One point per respondent; the brown curve is a",
+         "loess smoother with span 1. A flat curve is constant residual variance, which the",
+         "least-squares standard errors assume; a rising or falling curve is",
+         "heteroscedasticity. Brown points are respondents whose fitted value lies outside",
+         "0-100, and the horizontal axis is not cut at those bounds, so they remain",
+         "visible; the grey rules mark 0 and 100. The printed p is the studentised",
+         "Breusch-Pagan test of Koenker (1981) against the fitted value, which does not",
+         "assume normal errors. HC3 standard errors are given beside the nominal ones in",
+         "the appendix.")) +
+  policy_theme
+png_wrap(p52, "fig_5_2_scale_location.png")
+```
+
+### Table 5.1
+
+Per slider, for the all-items model: the number of fitted values below 0 and
+above 100, the residual sum of squares, the same after the fitted values are
+clamped to $[0, 100]$, $\sum_i (y_{is} - \min(100, \max(0, \hat y_{is})))^2$, and the
+percentage reduction. Clamping can only move a fitted value towards every
+possible answer, so the reduction is never negative; its size bounds what the
+unboundedness of the linear model costs in squared error.
+
+```{r clamped-rss}
+clamped <- do.call(rbind, Map(function(slider, fit) {
+  f <- fitted(fit); y <- model.response(model.frame(fit))
+  rss <- sum((y - f)^2); rss_clamped <- sum((y - pmin(pmax(f, 0), 100))^2)
+  data.frame(slider = slider, n = length(y), `below 0` = sum(f < 0),
+             `above 100` = sum(f > 100), RSS = rss, `RSS, clamped` = rss_clamped,
+             `reduction (%)` = 100 * (rss - rss_clamped) / rss, check.names = FALSE)
+}, all_items$slider, all_items$fit))
+clamped <- clamped[order(clamped$slider), ]
+knitr::kable(clamped, digits = c(0, 0, 0, 0, 0, 0, 2), row.names = FALSE,
+             caption = "Table 5.1. What confining the all-items fit to the scale changes.")
+```
+
+## Results
+
+### Figure 5.1
+
+```{r reach-by-block, fig.width=10, fig.height=9}
+reach <- do.call(rbind, lapply(seq_len(nrow(FITS)), function(r) {
+  q <- quantile(fitted(FITS$fit[[r]]), REACH, names = FALSE)
+  data.frame(slider = FITS$slider[r], unit = as.character(FITS$unit[r]), lo = q[1], hi = q[2])
+}))
+answers <- do.call(rbind, Map(function(slider, fit) {
+  q <- quantile(model.response(model.frame(fit)), REACH, names = FALSE)
+  data.frame(slider = slider, unit = "the answers", lo = q[1], hi = q[2])
+}, all_items$slider, all_items$fit))
+reach <- rbind(answers, reach)
+reach$unit <- factor(reach$unit, levels = c("the answers", UNIT_LEVELS))
+reach$width <- reach$hi - reach$lo
+REACH_COLOURS <- c(`the answers` = "grey75", UNIT_COLOURS)
+
+p51 <- ggplot(reach, aes(y = unit, colour = unit)) +
+  geom_vline(xintercept = anchors$pos, colour = "grey93", linewidth = 0.3) +
+  geom_segment(aes(x = lo, xend = hi, yend = unit), linewidth = 2.6, lineend = "round") +
+  geom_text(aes(x = hi + 3, label = sprintf("%.0f", width)), hjust = 0, size = 2.3,
+            colour = "grey35") +
+  facet_wrap(~ slider, nrow = 3) +
+  scale_colour_manual(values = REACH_COLOURS, guide = "none") +
+  scale_y_discrete(limits = rev(levels(reach$unit))) +
+  scale_x_continuous(breaks = anchors$pos,
+                     labels = c("ban", "", "medical\nuse only", "", "sale,\nno ads", "",
+                                "free\nsale"),
+                     expand = expansion(mult = c(0.04, 0.1))) +
+  expand_limits(x = c(min(0, reach$lo), max(100, reach$hi))) +
+  labs(x = "position on the policy slider", y = NULL,
+       title = "Figure 5.1. The interval the fitted values occupy, per block",
+       caption = paste(
+         "Each bar runs from the", paste0(100 * REACH[1], "th"), "to the",
+         paste0(100 * REACH[2], "th"), "percentile of the in-sample fitted values of one",
+         "least-squares model of section 02, over the respondents that model was fitted",
+         "on; its width in slider points is printed at its right end. The grey bar is the",
+         "same interval of the answers, which is the interval a model would have to cover",
+         "to place respondents everywhere they placed themselves. The pilot indicator is",
+         "inside the fitted value of every pooled model, so each interval includes the",
+         "difference between the two samples. The behaviour block is fitted within pilot",
+         "and appears as two bars. Bars are not confined to 0-100: where a bar extends",
+         "past an end of the scale, the model predicts positions the slider cannot take.")) +
+  policy_theme +
+  theme(axis.text.y = element_text(size = 7), axis.text.x = element_text(size = 6))
+png_wrap(p51, "fig_5_1_reach_by_block.png")
+```
+
+### Figure 5.3
+
+```{r bounded-models}
+# E[y | x] of a normal latent variable censored at 0 and 100.
+censored_mean <- function(mu, sigma) {
+  a <- (0 - mu) / sigma; b <- (100 - mu) / sigma
+  mu * (pnorm(b) - pnorm(a)) + sigma * (dnorm(a) - dnorm(b)) + 100 * (1 - pnorm(b))
+}
+snap <- function(v) anchors$pos[max.col(-abs(outer(v, anchors$pos, "-")), "first")]
+
+bounded_fits <- function(u) {
+  frame <- u$frame
+  rhs <- paste(c(if (u$dummy) "pilot2", u$items), collapse = " + ")
+  ols <- fitted(lm(unit_formula(u), frame))
+  frac <- 100 * fitted(glm(as.formula(paste("I(y / 100) ~", rhs)), quasibinomial, frame))
+  # The censored normal model: an answer of 0 is left-censored, 100 right-censored.
+  surv <- with(frame, survival::Surv(ifelse(y <= 0, NA, y), ifelse(y >= 100, NA, y),
+                                     type = "interval2"))
+  tob <- survival::survreg(as.formula(paste("surv ~", rhs)), data = frame, dist = "gaussian")
+  censored <- censored_mean(predict(tob, type = "lp"), tob$scale)
+  frame$anchor <- droplevels(factor(snap(frame$y), levels = anchors$pos, ordered = TRUE))
+  po <- tryCatch(MASS::polr(as.formula(paste("anchor ~", rhs)), frame, Hess = FALSE),
+                 error = function(e) NULL)
+  ordinal <- if (is.null(po)) rep(NA_real_, nrow(frame)) else
+    as.numeric(predict(po, type = "probs") %*% as.numeric(levels(frame$anchor)))
+  data.frame(y = frame$y, `linear (OLS)` = ols, `fractional logit` = frac,
+             `censored normal` = censored, `ordinal (7 anchors)` = ordinal,
+             check.names = FALSE)
+}
+MODEL_NAMES <- c("linear (OLS)", "fractional logit", "censored normal", "ordinal (7 anchors)")
+
+BOUNDED <- do.call(rbind, lapply(which(FITS$unit != "all together"), function(r)
+  data.frame(slider = FITS$slider[r], unit = FITS$unit[r], bounded_fits(FITS$def[[r]]),
+             check.names = FALSE)))
+
+# A Gaussian kernel reflected at 0 and 100 (Silverman 1986): an
+# unbounded kernel on a fitted value of 2 puts mass at -3 and would make a model
+# whose fitted values respect the bound appear not to.
+reflected_density <- function(v, grid = seq(-40, 140, 0.5)) {
+  v <- v[!is.na(v)]
+  inside <- v[v >= 0 & v <= 100]; outside <- v[v < 0 | v > 100]
+  on_scale <- grid >= 0 & grid <= 100
+  d <- vapply(seq_along(grid), function(k) {
+    g <- grid[k]
+    # A value inside the scale contributes a kernel reflected at both bounds,
+    # confined to the scale; a value outside it an ordinary kernel.
+    (sum(dnorm(g, inside, BANDWIDTH) + dnorm(-g, inside, BANDWIDTH) +
+           dnorm(200 - g, inside, BANDWIDTH)) * on_scale[k] +
+       sum(dnorm(g, outside, BANDWIDTH))) / length(v)
+  }, numeric(1))
+  data.frame(x = grid, d = d / max(d))
+}
+
+densities <- function(d) do.call(rbind, lapply(split(d, list(d$slider, d$unit), drop = TRUE),
+  function(p) {
+    out <- lapply(c("the answers", MODEL_NAMES), function(k) {
+      v <- if (k == "the answers") p$y else p[[k]]
+      if (all(is.na(v))) return(NULL)
+      data.frame(slider = p$slider[1], unit = p$unit[1], model = k, reflected_density(v))
+    })
+    do.call(rbind, out)
+  }))
+MODEL_COLOURS <- setNames(c("#111111", viridisLite::mako(3, begin = 0.25, end = 0.72)),
+                          MODEL_NAMES)
+
+draw_bounded <- function(dens) {
+  dens$model <- factor(dens$model, levels = c("the answers", MODEL_NAMES))
+  ggplot(dens, aes(x, d)) +
+    geom_area(data = subset(dens, model == "the answers"), fill = "grey88") +
+    geom_vline(xintercept = c(0, 100), colour = "grey70", linewidth = 0.3) +
+    geom_line(data = subset(dens, model != "the answers" & d > 1e-3),
+              aes(colour = model), linewidth = 0.55) +
+    scale_colour_manual(values = MODEL_COLOURS, name = NULL) +
+    scale_x_continuous(breaks = seq(0, 100, 50)) +
+    coord_cartesian(xlim = range(subset(dens, d > 1e-3)$x)) +
+    labs(x = "position on the policy slider", y = "density, scaled to a maximum of one") +
+    policy_theme + theme(legend.position = "top", axis.text.y = element_blank())
+}
+```
+
+The in-sample fitted values of the four models of the `r BOUNDED_BLOCK` block, as
+densities over the answers. Densities use a Gaussian kernel of bandwidth
+`r BANDWIDTH` reflected at 0 and 100 for values inside the scale (Silverman, 1986),
+so that a curve leaves the scale only when fitted values do. The
+censored normal model is drawn as $E[y \mid x]$ of the observed variable, which
+lies in $[0, 100]$ by construction.
+
+```{r bounded-density, fig.width=10, fig.height=8.5}
+p53 <- draw_bounded(densities(subset(BOUNDED, unit == BOUNDED_BLOCK))) +
+  facet_wrap(~ slider, nrow = 3) +
+  labs(title = "Figure 5.3. Fitted values under four models for a bounded outcome",
+       caption = paste(
+         "Grey area: the answers. Curves: the in-sample fitted values of four models of",
+         "the", BOUNDED_BLOCK, "block and the pilot indicator: ordinary least squares; a",
+         "fractional logit, a quasi-binomial GLM on y/100 with a logit link (Papke and",
+         "Wooldridge 1996); a normal latent variable censored at 0 and 100, drawn as E[y |",
+         "x] of the observed variable, so confined to the scale by construction; and a",
+         "proportional-odds model of the answer snapped to the nearest of the seven",
+         "labelled anchors, drawn as the probability-weighted mean of the anchors.",
+         "Densities use a Gaussian kernel of bandwidth", BANDWIDTH, "reflected at 0 and",
+         "100 for values inside the scale, so that a curve leaves the scale only where",
+         "fitted values do; the grey rules mark 0 and 100. Each curve is scaled to a",
+         "maximum of one. One block is drawn, a stated choice: whether respecting the",
+         "bound changes the fitted values is a property of the outcome and the fit; figure",
+         "5.4 draws the other blocks."))
+png_wrap(p53, "fig_5_3_bounded_models.png")
+```
+
+## Appendix
+
+### Table 5.2
+
+Per model unit and slider: the Breusch–Pagan $p$ against the fitted value, and
+every coefficient with its nominal and its HC3 standard error (MacKinnon & White,
+1985; Long & Ervin, 2000),
+$\widehat{\mathrm{Var}}_{\text{HC3}}(\hat\beta) = (X^\top X)^{-1} X^\top
+\operatorname{diag}\!\big(e_i^2/(1 - h_{ii})^2\big) X (X^\top X)^{-1}$.
+
+```{r heteroscedasticity, results="asis"}
+bp_all <- data.frame(unit = FITS$unit, slider = FITS$slider,
+                     `BP p` = vapply(FITS$fit, bp_fitted, numeric(1)), check.names = FALSE)
+bp_wide <- reshape(bp_all, idvar = "unit", timevar = "slider", direction = "wide")
+names(bp_wide) <- sub("^BP p\\.", "", names(bp_wide))
+bp_wide <- bp_wide[order(bp_wide$unit), c("unit", ORDER)]
+details("<b>Breusch-Pagan p per model unit and slider</b>", function()
+  show_table(bp_wide, digits = 3))
+
+hc3 <- do.call(rbind, lapply(seq_len(nrow(FITS)), function(r) {
+  fit <- FITS$fit[[r]]
+  co <- summary(fit)$coefficients
+  data.frame(unit = FITS$unit[r], slider = FITS$slider[r], term = rownames(co),
+             estimate = co[, 1], `SE nominal` = co[, 2],
+             `SE HC3` = sqrt(diag(sandwich::vcovHC(fit, type = "HC3")))[rownames(co)],
+             check.names = FALSE, row.names = NULL)
+}))
+hc3$`t HC3` <- hc3$estimate / hc3$`SE HC3`
+for (b in UNIT_LEVELS)
+  details(sprintf("<b>Table 5.2</b> (%s, nominal and HC3 standard errors)", b),
+          function() show_table(hc3[hc3$unit == b, -1], digits = 3))
+```
+
+### Table 5.3
+
+The floor and ceiling masses of each slider, the share of answers within
+`r ANCHOR_WINDOW` point of one of the seven labelled anchors, and, for
+reference, the share an answer spread uniformly over 0–100 would have there.
+
+```{r slider-masses}
+masses <- do.call(rbind, lapply(ORDER, function(s) {
+  y <- na.omit(pilot[[POLICY[[match(s, SUBSTANCES)]]]])
+  near <- vapply(y, function(v) min(abs(v - anchors$pos)) <= ANCHOR_WINDOW, logical(1))
+  data.frame(slider = s, n = length(y), `at 0` = mean(y == 0), `at 100` = mean(y == 100),
+             `near an anchor` = mean(near), check.names = FALSE)
+}))
+uniform <- mean(vapply(0:100, function(v) min(abs(v - anchors$pos)) <= ANCHOR_WINDOW, logical(1)))
+knitr::kable(masses, digits = 3, row.names = FALSE,
+             caption = sprintf("Table 5.3. Floor, ceiling and anchor masses (uniform over the integers 0-100: %.3f near an anchor).",
+                               uniform))
+```
+
+### Table 5.4
+
+The widths of figure 5.1, and, for every model unit other than *all together*,
+the width of the fitted interval, the number of fitted values outside 0–100 and
+the mean absolute error $n^{-1}\sum_i \lvert y_{is} - \hat y_{is} \rvert$ of each of
+the four models of figure 5.3.
+
+```{r reach-table, results="asis"}
+widths <- reshape(reach[c("slider", "unit", "width")], idvar = "unit", timevar = "slider",
+                  direction = "wide")
+names(widths) <- sub("^width\\.", "", names(widths))
+details("<b>Figure 5.1 in numbers</b> (width of the interval, slider points)",
+        function() show_table(widths[order(widths$unit), c("unit", ORDER)], digits = 1))
+
+bounded_summary <- do.call(rbind, lapply(split(BOUNDED, list(BOUNDED$unit, BOUNDED$slider),
+                                               drop = TRUE), function(d)
+  do.call(rbind, lapply(MODEL_NAMES, function(k) data.frame(
+    unit = d$unit[1], slider = d$slider[1], model = k,
+    width = diff(quantile(d[[k]], REACH, na.rm = TRUE, names = FALSE)),
+    `outside 0-100` = sum(d[[k]] < 0 | d[[k]] > 100, na.rm = TRUE),
+    MAE = mean(abs(d$y - d[[k]])), check.names = FALSE)))))
+bounded_summary <- bounded_summary[order(bounded_summary$unit, bounded_summary$slider,
+                                         match(bounded_summary$model, MODEL_NAMES)), ]
+for (b in setdiff(UNIT_LEVELS, "all together"))
+  details(sprintf("<b>Table 5.4</b> (%s: four bounded-outcome models)", b),
+          function() show_table(bounded_summary[bounded_summary$unit == b, -1], digits = 2))
+```
+
+### Figure 5.4
+
+```{r bounded-density-rest, fig.width=18, fig.height=11}
+rest_units <- setdiff(UNIT_LEVELS, c(BOUNDED_BLOCK, "all together"))
+p54 <- draw_bounded(densities(subset(BOUNDED, unit %in% rest_units))) +
+  facet_grid(unit ~ slider, labeller = ggplot2::labeller(slider = function(x) wrap(x, 16))) +
+  labs(title = "Figure 5.4. Fitted values under four models for a bounded outcome, the other blocks",
+       caption = paste(
+         "As figure 5.3, for the other model units: the behaviour block within each pilot,",
+         "own use, involvement and emotions. A missing ordinal curve is a model the",
+         "proportional-odds fit could not estimate on that frame.")) +
+  theme(strip.text.y = element_text(angle = 0, hjust = 0), axis.text.x = element_text(size = 6))
+png_wrap(p54, "fig_5_4_bounded_models_rest.png")
+```
+
+## References
+
+Breusch, T. S., & Pagan, A. R. (1979). A simple test for heteroscedasticity and
+random coefficient variation. *Econometrica, 47*(5), 1287–1294.
+
+Koenker, R. (1981). A note on studentizing a test for heteroscedasticity.
+*Journal of Econometrics, 17*(1), 107–112.
+
+Long, J. S., & Ervin, L. H. (2000). Using heteroscedasticity consistent standard
+errors in the linear regression model. *The American Statistician, 54*(3),
+217–224.
+
+MacKinnon, J. G., & White, H. (1985). Some heteroskedasticity-consistent
+covariance matrix estimators with improved finite sample properties. *Journal of
+Econometrics, 29*(3), 305–325.
+
+McCullagh, P. (1980). Regression models for ordinal data. *Journal of the Royal
+Statistical Society: Series B (Methodological), 42*(2), 109–142.
+
+Papke, L. E., & Wooldridge, J. M. (1996). Econometric methods for fractional
+response variables with an application to 401(k) plan participation rates.
+*Journal of Applied Econometrics, 11*(6), 619–632.
+
+Silverman, B. W. (1986). *Density estimation for statistics and data analysis*.
+Chapman and Hall.
+
+Tobin, J. (1958). Estimation of relationships for limited dependent variables.
+*Econometrica, 26*(1), 24–36.

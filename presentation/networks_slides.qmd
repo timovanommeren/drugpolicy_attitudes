@@ -1,0 +1,472 @@
+---
+title: "From two poles to one network"
+subtitle: "Building up drug-policy attitude networks"
+author: "Timo van Ommeren"
+format:
+  revealjs:
+    width: 1280
+    height: 800
+    slide-number: true
+    css: networks_slides.css
+    embed-resources: true
+title-slide-attributes:
+  data-background-image: ../images/survey.png
+  data-background-size: 220px
+  data-background-position: 92% 85%
+---
+
+```{r slides_setup, include = FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+                      fig.width = 5, fig.height = 3.8, dpi = 150, out.width = "100%")
+library(qgraph)
+knitr::opts_knit$set(global.par = TRUE)
+par(lheight = .8)  # tighter line spacing in multi-line node labels
+library(lavaan)
+library(tibble)
+library(dplyr)
+
+# reuse the report's chunks by label: an empty chunk below runs the chunk with the same name
+knitr::read_chunk(knitr::purl(here::here("networks_buildup.Rmd"), output = tempfile(fileext = ".R"), quiet = TRUE))
+```
+
+```{r data, include = FALSE}
+```
+
+```{r registry, include = FALSE}
+```
+
+```{r draw_weights, include = FALSE}
+```
+
+```{r item_stats, include = FALSE}
+# item-rest as in R/item_rest_and_composites.R: Spearman r of the scored item with the mean of all other standardised non-emotion items
+pool <- grep("^(beliefs|gedrag)_.*_scored$|^betrokkenheid_[1-3]$|^gebruik_", names(pilot), value = TRUE)
+z <- scale(pilot[pool])
+item_rest <- sapply(pool, \(v) cor(z[, v], rowMeans(z[, setdiff(pool, v)], na.rm = TRUE), method = "spearman", use = "complete.obs"))
+names(item_rest) <- sub("_scored$", "", pool)
+
+# standardised beta: one multivariate lm with the 6 illicit sliders as outcomes and only the item as predictor;
+# shown is the mean of the 6 betas, stars from the joint (Pillai) test of the item across the 6 outcomes
+sliders <- paste0("beleid_", c("cannabis", "psychedelica", "mdma", "cocaine", "speed", "heroine"))
+beta <- function(v) {
+  d <- na.omit(pilot[c(v, sliders)])
+  fit <- lm(scale(as.matrix(d[sliders])) ~ scale(d[[v]]))
+  p <- anova(fit)[2, "Pr(>F)"]
+  paste0(sprintf("%.2f", mean(coef(fit)[2, ])), symnum(p, c(0, .001, .01, .05, 1), c("\\*\\*\\*", "\\*\\*", "\\*", "")))
+}
+
+# table cells "x̄ | s² | β | r": one line per item (<br>), "–" where not applicable (beta for the policy score, item-rest for policy and emotions)
+st <- function(vars) {
+  cell <- \(f) paste(sapply(vars, f), collapse = "<br>")
+  paste(cell(\(v) sprintf("%.2f", mean(pilot[[v]], na.rm = TRUE))),
+        cell(\(v) sprintf("%.2f", var(pilot[[v]], na.rm = TRUE))),
+        cell(\(v) if (v %in% c(sliders, "beleid_illegal", "beleid_all")) "–" else beta(v)),
+        cell(\(v) if (v %in% names(item_rest)) sprintf("%.2f", item_rest[[v]]) else "–"),
+        sep = " | ")
+}
+```
+
+
+## Approach: the regulation spectrum
+
+:::: {.columns}
+::: {.column width="42%"}
+::: {.points .approach .incremental}
+1. Start with two poles: prohibitionist and legalizers.
+2. Successively add nodes:
+    a. Move inward [(i.e., add incongruent items; increase nuanced).]{.aside-grey}
+    b. Strengthen pole [(i.e., add congruent items; increase polarization).]{.aside-grey}
+3. Bring together into one big network
+i. Note: we want varying cognitive attitude-components [(e.g., relations, evaluative beliefs, norms; Saris & Gallhofer, 2004)]{.aside-grey}
+
+:::
+:::
+::: {.column width="58%"}
+```{=html}
+<div class="spectrum small">
+  <img src="../images/spectrum.jpg">
+</div>
+```
+:::
+::::
+
+
+## First the two poles
+
+```{=html}
+<div class="spectrum">
+  <img src="../images/spectrum.jpg">
+  <div class="cover hide-middle"></div>
+</div>
+```
+
+
+## Legalizers: core beliefs
+
+:::: {.columns}
+::: {.column width="50%"}
+```{r H1_leg}
+```
+:::
+::: {.column width="50%" .fragment}
+```{r H1_leg_est}
+```
+:::
+::::
+
+::: {.items}
+| Node | Item (NL) | x̄ | s² | β | r~ir~ | Suggested improvement |
+|------|-----------|---|----|---|-------|-----------------------|
+| legalisation | CFA of 8 policy sliders: the 6 illicit drugs plus alcohol and nicotine (higher is pro legalization) | `r st("beleid_all")` | … |
+| own choice | Mensen mogen zelf beslissen of ze ongezonde middelen gebruiken. | `r st("beliefs_soci_1")` | • Mensen mogen zelf beslissen of ze verslavende middelen gebruiken |
+| prohib → crim | Er zou in Nederland minder criminaliteit zijn als de verkoop van drugs wordt toegestaan. | `r st("beliefs_crim_1")` | … |
+| prohib → harm | Drugsgebruik is minder gevaarlijk als de verkoop wordt toegestaan. | `r st("beliefs_harm_3")` | … |
+:::
+
+
+## Prohibitionists: core beliefs
+
+:::: {.columns}
+::: {.column width="50%"}
+```{r H1_pro, fig.height = 3.2}
+```
+:::
+::: {.column width="50%" .fragment}
+```{r H1_pro_est, fig.height = 3.2}
+```
+:::
+::::
+
+::: {.items}
+| Node | Item (NL) | x̄ | s² | β | r~ir~ | Suggested improvement |
+|------|-----------|---|----|---|-------|-----------------------|
+| legalisation | CFA of the 6 illicit-drug sliders (higher is pro legalization) | `r st("beleid_illegal")` | … |
+| drugs bad | Drugsgebruik is slecht voor de normen en waarden van onze samenleving. | `r st("beliefs_soci_3")` | … |
+| deterrence | Als de verkoop van bepaalde drugs wordt toegestaan, zullen deze drugs meer gebruikt worden. | `r st("beliefs_heal_1")` | • Als een middel verboden is, gebruiken minder mensen het. |
+| law and order | Met meer politie zouden er minder problemen met drugs zijn.<br>Hogere straffen hebben weinig invloed op hoeveel mensen drugs gebruiken. (reversed) | `r st(c("beliefs_crim_2", "beliefs_crim_3"))` | • De politie moet meer tijd besteden aan het bestrijden van het drugsprobleem |
+:::
+
+
+## To regulate or not to regulate, that is the question.
+
+```{=html}
+<div class="spectrum">
+  <img src="../images/spectrum.jpg">
+  <div class="cover hide-left"></div>
+  <div class="cover hide-left-labels"></div>
+</div>
+```
+
+
+## Hmm, maybe drugs do have inherent risks?
+
+::: {.points .incremental}
+- normalisation = de-stigmatization or stimulation?
+
+:::
+
+::: {.fragment}
+:::: {.columns}
+::: {.column width="50%"}
+```{r H2a_leg, fig.height = 3.6}
+```
+:::
+::: {.column width="50%" .fragment}
+```{r H2a_leg_est, fig.height = 3.6}
+```
+:::
+::::
+
+::: {.items}
+| Node | Item (NL) | x̄ | s² | β | r~ir~ | Suggested improvement |
+|------|-----------|---|----|---|-------|-----------------------|
+| leg → vulnerable | Jongeren komen makkelijker aan drugs als de verkoop wordt toegestaan. | `r st("beliefs_heal_3")` |•Hoe makkelijker een middel te koop is, hoe meer mensen er verslaafd aan raken.|
+:::
+:::
+
+
+## Vaderstaat! Protect us from ourselves
+
+```{=html}
+<div class="spectrum">
+  <img src="../images/spectrum.jpg">
+  <div class="cover hide-left-of-mid"></div>
+  <div class="cover hide-left-labels"></div>
+</div>
+```
+
+
+## Balancing public health with fighting crime
+
+::: {.points .incremental}
+- availability (e.g., do people smoke less if tobacco is banned from supermarkets?)
+- commercialization (e.g., marketing for legal gambling necessary to reduce illegal gambling?)
+:::
+
+::: {.fragment}
+:::: {.columns}
+::: {.column width="50%"}
+```{r H3a_leg, fig.height = 3.6}
+```
+:::
+::: {.column width="50%" .fragment}
+```{r H3a_leg_est, fig.height = 3.6}
+```
+:::
+::::
+
+::: {.items}
+| Node | Item (NL) | x̄ | s² | β | r~ir~ | Suggested improvement |
+|------|-----------|---|----|---|-------|-----------------------|
+| companies | Als de verkoop van drugs wordt toegestaan, profiteren vooral grote bedrijven ervan. | `r st("beliefs_soci_4")` | • Het is verkeerd om geld te verdienen aan middelen waar mensen verslaafd aan kunnen raken<br>• Winkels die winst mogen maken, houden mensen beter weg bij de dealer dan winkels zonder winst. |
+:::
+:::
+
+
+## From 'just say no', to '*how* to say no'
+
+:::: {.columns}on
+
+::: {.column width="58%"}
+```{=html}
+<div class="spectrum small">
+  <img src="../images/spectrum.jpg">
+  <div class="cover hide-right"></div>
+</div>
+```
+:::
+::: {.column width="42%"}
+```{r H1_pro_repeat}
+```
+:::
+::::
+
+
+## Support don't punish
+
+:::: {.columns}
+::: {.column width="50%"}
+```{r H2a_pro}
+```
+:::
+::: {.column width="50%" .fragment}
+```{r H2a_pro_est}
+```
+:::
+::::
+
+::: {.items}
+| Node | Item (NL) | x̄ | s² | β | r~ir~ | Suggested improvement |
+|------|-----------|---|----|---|-------|-----------------------|
+| harm reduction | Het is verstandig om heroïne te geven aan mensen die eraan verslaafd zijn. | `r st("beliefs_heal_4")` | • Op grote festivals zou je je pillen moeten kunnen laten testen.<br>•Als een achttienjarige die ik goed ken XTC wil nemen, zou ik zeggen: laat de pil eerst testen<br>• Als je op een festival je pillen kunt laten testen, gaan meer mensen pillen nemen. |
+:::
+
+
+## Getting drugs under control
+
+```{=html}
+<div class="spectrum">
+  <img src="../images/spectrum.jpg">
+  <div class="cover hide-right-of-mid"></div>
+</div>
+```
+
+
+## Harm reduction extended to regulated supply
+
+::: {.points .incremental}
+- care-accessibility (i.e., licensed vendors have a care obligation)
+- self-medication (e.g., opioid crisis, medicinal cannabis, or microdosing)
+:::
+
+::: {.fragment}
+:::: {.columns}
+::: {.column width="50%"}
+```{r H3a_pro, fig.height = 3.6}
+```
+:::
+::: {.column width="50%" .fragment}
+```{r H3a_pro_est, fig.height = 3.6}
+```
+:::
+::::
+
+::: {.items}
+| Node | Item (NL) | x̄ | s² | β | r~ir~ | Suggested improvement |
+|------|-----------|---|----|---|-------|-----------------------|
+| health care | Verslaafden zoeken eerder hulp als drugs niet verboden zijn. | `r st("beliefs_heal_2")` | • Als de verkoop van drugs wordt toegestaan, kunnen mensen met een drugsprobleem makkelijker hulp krijgen.<br>Mensen die medicijnen illegaal kopen, doen dat vaak omdat ze echt klachten hebben.|
+:::
+:::
+
+
+## The whole spectrum
+
+```{=html}
+<div class="spectrum">
+  <img src="../images/spectrum.jpg">
+</div>
+```
+
+
+## Full model: the expert discussion
+
+:::: {.columns}
+::: {.column width="50%"}
+```{r H_full_a, fig.height = 4.2}
+```
+:::
+::: {.column width="50%" .fragment}
+```{r H_full_a_est, fig.height = 4.2}
+```
+:::
+::::
+
+::: {.items}
+| Node | Item (NL) | x̄ | s² | β | r~ir~ | Suggested improvement |
+|------|-----------|---|----|---|-------|-----------------------|
+| international | We krijgen problemen met andere landen, als Nederland de verkoop van drugs toestaat. | `r st("beliefs_soci_2")` | • Nederland moet zich aan internationale afspraken over drugs houden, ook als we het er zelf niet mee eens zijn |
+| double standards | Verboden harddrugs zijn ongezonder dan alcohol en tabak. | `r st("beliefs_harm_2")` | … |
+| alc. & nicotine | Mean of the alcohol and nicotine policy sliders (higher is more liberal) | `r st("beleid_legal")` | … |
+:::
+
+
+## Legalizer that is curious
+
+:::: {.columns}
+::: {.column width="50%"}
+```{r H2b_leg}
+```
+:::
+::: {.column width="50%" .fragment}
+```{r H2b_leg_est}
+```
+:::
+::::
+
+::: {.items}
+| Node | Item (NL) | x̄ | s² | β | r~ir~ | Suggested improvement |
+|------|-----------|---|----|---|-------|-----------------------|
+| curious | Als iemand een drug heeft gebruikt die ik niet ken, zou ik ernaar vragen. | `r st("gedrag_beleid_p2_3")` | … |
+| knowledge drugs | Over drugs of over het drugsbeleid weet ik meer dan de meeste mensen. | `r st("betrokkenheid_2")` | … |
+:::
+
+
+## Legalizer with some personal experience
+
+:::: {.columns}
+::: {.column width="50%"}
+```{r H3b_leg}
+```
+:::
+::: {.column width="50%" .fragment}
+```{r H3b_leg_est}
+```
+:::
+::::
+
+::: {.items}
+| Node | Item (NL) | x̄ | s² | β | r~ir~ | Suggested improvement |
+|------|-----------|---|----|---|-------|-----------------------|
+| use soft | Cannabis gebruik | `r st("gebruik_cannabis")` | … |
+| happy soft | Binary measure: blij | `r st("emo_soft_blij")` | … |
+| environment | In mijn omgeving heb ik te maken met drugs of met criminaliteit door drugs. | `r st("betrokkenheid_1")` | Ik zie of hoor veel over drugs en drugscriminaliteit, in mijn omgeving of in het nieuws. |
+:::
+
+
+
+## Angry people fight
+
+:::: {.columns}
+::: {.column width="50%"}
+```{r H2b1_pro}
+```
+:::
+::: {.column width="50%" .fragment}
+```{r H2b1_pro_est}
+```
+:::
+::::
+
+::: {.items}
+| Node | Item (NL) | x̄ | s² | β | r~ir~ | Suggested improvement |
+|------|-----------|---|----|---|-------|-----------------------|
+| angry legal. | Angry about legalisation of drugs (binary) | `r st("emo_leg_boos")` | … |
+| snitch | Als ik zag dat iemand op een feest drugs verkocht, zou ik dat melden. | `r st("gedrag_beleid_p2_1")` | • Ik zou een drugsdealer ook melden als het iemand is die ik ken.<br>• Ik zou drugsdealers altijd melden bij de politie. |
+| vote intention | Het standpunt van een partij over drugs weegt mee bij mijn stemkeuze. | `r st("betrokkenheid_3")` | Hoe een partij omgaat met drugs en drugscriminaliteit, weegt mee bij mijn stemkeuze. |
+:::
+
+
+## Fearful, worried people flee and learn
+
+:::: {.columns}
+::: {.column width="50%"}
+```{r H2b2_pro}
+```
+:::
+::: {.column width="50%" .fragment}
+```{r H2b2_pro_est}
+```
+:::
+::::
+
+::: {.items}
+| Node | Item (NL) | x̄ | s² | β | r~ir~ | Suggested improvement |
+|------|-----------|---|----|---|-------|-----------------------|
+| scared soft | Scared / worried about soft drugs (binary) | `r st("emo_soft_bang_bezorgd")` | … |
+| stigma | Ik vermijd drugsgebruikers. | `r st("gedrag_beleid_p1_1")` | … |
+| knowledge drugs | Over drugs of over het drugsbeleid weet ik meer dan de meeste mensen. | `r st("betrokkenheid_2")` | … |
+:::
+
+
+## Final survey items
+
+:::: {.columns}
+::: {.column width="50%"}
+::: {.final-items}
+**Beliefs** (7-point, helemaal mee oneens … helemaal mee eens)
+
+| Node | Item (NL) |
+|------|-----------|
+| own choice | Mensen mogen zelf beslissen of ze verslavende middelen gebruiken. [revised]{.aside-grey} |
+| prohib → crim | Er zou in Nederland minder criminaliteit zijn als de verkoop van drugs wordt toegestaan. |
+| prohib → harm | Drugsgebruik is minder gevaarlijk als de verkoop wordt toegestaan. |
+| drugs bad | Drugsgebruik is slecht voor de normen en waarden van onze samenleving. |
+| deterrence | Als een middel verboden is, gebruiken minder mensen het. [revised]{.aside-grey} |
+| law and order | De politie moet meer tijd besteden aan het bestrijden van het drugsprobleem. [revised]{.aside-grey} |
+| leg → vulnerable | Hoe normaler een middel wordt, hoe meer mensen er verslaafd aan raken. [revised]{.aside-grey} |
+| companies | Het is verkeerd om geld te verdienen aan middelen waar mensen verslaafd aan kunnen raken. [revised]{.aside-grey} |
+| harm reduction | Op grote festivals zou je je pillen moeten kunnen laten testen. [revised]{.aside-grey} |
+| health care | Als de verkoop van drugs wordt toegestaan, kunnen mensen met een drugsprobleem makkelijker hulp krijgen. [revised]{.aside-grey} |
+| international | Nederland moet zich aan internationale afspraken over drugs houden, ook als we het er zelf niet mee eens zijn. [revised]{.aside-grey} |
+| double standards | Verboden harddrugs zijn ongezonder dan alcohol en tabak. |
+:::
+:::
+::: {.column width="50%"}
+::: {.final-items}
+**Behaviour** (7-point, helemaal mee oneens … helemaal mee eens)
+
+| Node | Item (NL) |
+|------|-----------|
+| curious | Als iemand een drug heeft gebruikt die ik niet ken, zou ik ernaar vragen. |
+| tattle | Ik zou een drugsdealer ook melden als het iemand is die ik ken. [revised]{.aside-grey} |
+| stigma | Ik vermijd drugsgebruikers. |
+
+**Own use** — Geef voor elk van de drugs hieronder aan hoe vaak je het hebt gebruikt. (nooit … vaak in het laatste jaar)
+
+| Node | Item (NL) |
+|------|-----------|
+| alcohol | Alcohol |
+| nicotine | Nicotineproducten |
+| soft drugs | Softdrugs |
+| hard drugs | Harddrugs |
+
+**Involvement** (slider)
+
+| Node | Item (NL) |
+|------|-----------|
+| environment | In mijn omgeving heb ik te maken met drugs of met criminaliteit door drugs. |
+| knowledge drugs | Over drugs of over het drugsbeleid weet ik meer dan de meeste mensen. |
+| vote intention | Het standpunt van een partij over drugs weegt mee bij mijn stemkeuze. |
+:::
+:::
+::::

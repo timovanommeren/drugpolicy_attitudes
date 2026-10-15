@@ -184,6 +184,9 @@ answer alike, and that button is where to check it.
 <div class="tabpane" id="pane-analysis" style="display:none">
 ```
 
+```{r child = 'sections/policy_profiles.Rmd'}
+```
+
 ```{r child = 'sections/correlations.Rmd'}
 ```
 

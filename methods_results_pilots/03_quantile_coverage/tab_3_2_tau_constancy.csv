@@ -1,0 +1,199 @@
+"substance","block","item","tau_lo","tau_hi","Tn","p"
+"Heroin","behaviour (pilot 1)","gedrag_beleid_p1_2_scored",0.5,0.95,0.650062183834987,0.420905600286186
+"Cannabis","behaviour (pilot 1)","gedrag_beleid_4_scored",0.05,0.95,0.482205008860894,0.488094095407035
+"Cannabis","behaviour (pilot 1)","gedrag_beleid_p1_1_scored",0.05,0.95,0.401485172150881,0.526924124343571
+"Alcohol","behaviour (pilot 1)","gedrag_beleid_p1_2_scored",0.05,0.9,0.323894617954865,0.569806482228039
+"Alcohol","behaviour (pilot 1)","gedrag_beleid_p1_3_scored",0.05,0.9,0.181506859170197,0.670461704947815
+"Cannabis","behaviour (pilot 1)","gedrag_beleid_p1_2_scored",0.05,0.95,0.158761734371437,0.690651900666448
+"Heroin","behaviour (pilot 1)","gedrag_beleid_p1_3_scored",0.5,0.95,0.135181811624915,0.713449642108631
+"Heroin","behaviour (pilot 1)","gedrag_beleid_4_scored",0.5,0.95,0.0908987295279393,0.763304318527162
+"Alcohol","behaviour (pilot 1)","gedrag_beleid_p1_1_scored",0.05,0.9,0.0774627413470754,0.781004377426208
+"Heroin","behaviour (pilot 1)","gedrag_beleid_p1_1_scored",0.5,0.95,0.0490351778383102,0.824943016250992
+"Alcohol","behaviour (pilot 1)","gedrag_beleid_4_scored",0.05,0.9,0.0338807697686237,0.85411544364802
+"Cannabis","behaviour (pilot 1)","gedrag_beleid_p1_3_scored",0.05,0.95,0.00134344208475466,0.970792029039124
+"Alcohol","behaviour (pilot 2)","gedrag_beleid_p2_3_scored",0.05,0.9,9.28758837142294,0.00256632995161654
+"Cannabis","behaviour (pilot 2)","gedrag_beleid_p2_3_scored",0.05,0.95,6.9001237994369,0.00917617705611173
+"Heroin","behaviour (pilot 2)","gedrag_beleid_p2_2_scored",0.5,0.95,2.3324914470659,0.128043743811041
+"Heroin","behaviour (pilot 2)","gedrag_beleid_p2_3_scored",0.5,0.95,0.344169919511738,0.557995223610484
+"Heroin","behaviour (pilot 2)","gedrag_beleid_p2_1_scored",0.5,0.95,0.172084155320351,0.678644604759123
+"Cannabis","behaviour (pilot 2)","gedrag_beleid_p2_1_scored",0.05,0.95,0.111893579548418,0.738291896314271
+"Cannabis","behaviour (pilot 2)","gedrag_beleid_p2_2_scored",0.05,0.95,0.0748491630820291,0.784639266253965
+"Alcohol","behaviour (pilot 2)","gedrag_beleid_p2_1_scored",0.05,0.9,0.00327953373017002,0.954380185984227
+"Alcohol","behaviour (pilot 2)","gedrag_beleid_p2_2_scored",0.05,0.9,2.05818313788107e-05,0.996384017734689
+"Cannabis","beliefs","beliefs_crim_2_scored",0.05,0.95,8.14918231245417,0.00449411794832333
+"Cannabis","beliefs","beliefs_crim_3_scored",0.05,0.95,7.39514521760927,0.00677656179543173
+"Cannabis","beliefs","beliefs_heal_2_scored",0.05,0.95,4.15384804007682,0.0420865403103139
+"Alcohol","beliefs","beliefs_soci_4_scored",0.05,0.9,3.94925776949162,0.0474587564038779
+"Heroin","beliefs","beliefs_11_scored",0.5,0.95,3.73767961822261,0.0537972332289554
+"Alcohol","beliefs","beliefs_soci_3_scored",0.05,0.9,3.39834270561036,0.0658769365600603
+"Heroin","beliefs","beliefs_heal_2_scored",0.5,0.95,2.82543121913252,0.0934449378546915
+"Heroin","beliefs","beliefs_crim_3_scored",0.5,0.95,2.54126186734794,0.111576909424523
+"Alcohol","beliefs","beliefs_8_scored",0.05,0.9,2.02401345879052,0.155477637873225
+"Heroin","beliefs","beliefs_12_scored",0.5,0.95,1.89084486524793,0.169760379381634
+"Heroin","beliefs","beliefs_harm_3_scored",0.5,0.95,1.8620660237528,0.173038113047367
+"Heroin","beliefs","beliefs_13_scored",0.5,0.95,1.83576865088148,0.176097189571723
+"Heroin","beliefs","beliefs_14_scored",0.5,0.95,1.82190927822884,0.177734526794894
+"Alcohol","beliefs","beliefs_heal_4_scored",0.05,0.9,1.79217992556646,0.181293155361078
+"Alcohol","beliefs","beliefs_crim_3_scored",0.05,0.9,1.44750855203532,0.229519987364516
+"Alcohol","beliefs","beliefs_heal_2_scored",0.05,0.9,1.41557363339507,0.234720273272565
+"Heroin","beliefs","beliefs_soci_3_scored",0.5,0.95,1.30067322080271,0.254669869859526
+"Heroin","beliefs","beliefs_19_scored",0.5,0.95,1.18096654104611,0.277715144102796
+"Alcohol","beliefs","beliefs_13_scored",0.05,0.9,1.16628130914462,0.280707854337594
+"Alcohol","beliefs","beliefs_soci_1_scored",0.05,0.9,1.13768479672676,0.286677142652866
+"Heroin","beliefs","beliefs_crim_2_scored",0.5,0.95,1.12208804245432,0.290012212055347
+"Cannabis","beliefs","beliefs_soci_3_scored",0.05,0.95,1.03985146513134,0.308368632661278
+"Cannabis","beliefs","beliefs_heal_4_scored",0.05,0.95,0.964780669238579,0.326479111826472
+"Cannabis","beliefs","beliefs_harm_3_scored",0.05,0.95,0.917036076855029,0.338735476181173
+"Alcohol","beliefs","beliefs_harm_2_scored",0.05,0.9,0.892569164263543,0.345256357558657
+"Heroin","beliefs","beliefs_soci_1_scored",0.5,0.95,0.861783115224467,0.353715662893671
+"Heroin","beliefs","beliefs_soci_2_scored",0.5,0.95,0.67706456943435,0.411015757616245
+"Cannabis","beliefs","beliefs_14_scored",0.05,0.95,0.666275746617637,0.414757122926429
+"Cannabis","beliefs","beliefs_19_scored",0.05,0.95,0.638949316317694,0.424486067168897
+"Alcohol","beliefs","beliefs_18_scored",0.05,0.9,0.633975398514004,0.426293641013529
+"Heroin","beliefs","beliefs_soci_4_scored",0.5,0.95,0.583073986857212,0.445492248198029
+"Alcohol","beliefs","beliefs_19_scored",0.05,0.9,0.520948883258805,0.470787906729126
+"Alcohol","beliefs","beliefs_heal_3_scored",0.05,0.9,0.496924362399125,0.481195851457574
+"Alcohol","beliefs","beliefs_12_scored",0.05,0.9,0.472808050330454,0.492029587855175
+"Cannabis","beliefs","beliefs_soci_2_scored",0.05,0.95,0.458315164250114,0.498737884139734
+"Heroin","beliefs","beliefs_heal_1_scored",0.5,0.95,0.457988858123747,0.498897600756438
+"Alcohol","beliefs","beliefs_crim_2_scored",0.05,0.9,0.405838590191341,0.524392347615728
+"Heroin","beliefs","beliefs_harm_1_scored",0.5,0.95,0.288198418549829,0.59163083421191
+"Cannabis","beliefs","beliefs_heal_3_scored",0.05,0.95,0.249367047814249,0.617749437526699
+"Cannabis","beliefs","beliefs_8_scored",0.05,0.95,0.171108663729495,0.679312743533274
+"Cannabis","beliefs","beliefs_soci_1_scored",0.05,0.95,0.168869077727561,0.681301866657266
+"Alcohol","beliefs","beliefs_soci_2_scored",0.05,0.9,0.159211987248877,0.690060145466799
+"Cannabis","beliefs","beliefs_12_scored",0.05,0.95,0.148472665621994,0.700169565077599
+"Heroin","beliefs","beliefs_heal_4_scored",0.5,0.95,0.135959618736644,0.712496885008601
+"Cannabis","beliefs","beliefs_harm_1_scored",0.05,0.95,0.133915002881797,0.714567759748374
+"Cannabis","beliefs","beliefs_heal_1_scored",0.05,0.95,0.12967251308578,0.718929892622922
+"Alcohol","beliefs","beliefs_11_scored",0.05,0.9,0.12608587600533,0.722681011516831
+"Cannabis","beliefs","beliefs_18_scored",0.05,0.95,0.125169944001461,0.723648559237716
+"Alcohol","beliefs","beliefs_harm_3_scored",0.05,0.9,0.118113622399286,0.73123966765158
+"Cannabis","beliefs","beliefs_harm_2_scored",0.05,0.95,0.0976103242960684,0.75485180402428
+"Cannabis","beliefs","beliefs_11_scored",0.05,0.95,0.0921645396539807,0.761574489588263
+"Heroin","beliefs","beliefs_18_scored",0.5,0.95,0.0843567471963977,0.771605698911909
+"Cannabis","beliefs","beliefs_crim_1_scored",0.05,0.95,0.0695185358521824,0.792152001838908
+"Heroin","beliefs","beliefs_8_scored",0.5,0.95,0.0540168958553657,0.816316379737304
+"Cannabis","beliefs","beliefs_soci_4_scored",0.05,0.95,0.0534323449628198,0.817293166997922
+"Heroin","beliefs","beliefs_harm_2_scored",0.5,0.95,0.0481571035899348,0.826396721398906
+"Cannabis","beliefs","beliefs_13_scored",0.05,0.95,0.0477434651274482,0.827130067019276
+"Alcohol","beliefs","beliefs_harm_1_scored",0.05,0.9,0.0349748954370924,0.851727129822498
+"Alcohol","beliefs","beliefs_14_scored",0.05,0.9,0.0324960892323652,0.857019105483515
+"Heroin","beliefs","beliefs_crim_1_scored",0.5,0.95,0.0261695897821037,0.871556210655579
+"Alcohol","beliefs","beliefs_crim_1_scored",0.05,0.9,0.0150669918563495,0.902358178894107
+"Alcohol","beliefs","beliefs_heal_1_scored",0.05,0.9,0.00449358977415605,0.946582296422164
+"Heroin","beliefs","beliefs_heal_3_scored",0.5,0.95,4.61646930169369e-05,0.994581723399401
+"Heroin","emotions","emo_leg_blij",0.5,0.95,17.3217971197695,3.7520172762262e-05
+"Cannabis","emotions","emo_soft_boos",0.05,0.95,4.99361905181743,0.0258994552470955
+"Heroin","emotions","emo_alc_bang_bezorgd",0.5,0.95,3.87519890004093,0.049590476090335
+"Alcohol","emotions","emo_leg_bang_bezorgd",0.05,0.9,3.47195081574121,0.0630268685545836
+"Heroin","emotions","emo_tab_boos",0.5,0.95,3.22892378656952,0.0729887575190027
+"Alcohol","emotions","emo_soft_boos",0.05,0.9,2.96342554121598,0.0858103009576124
+"Alcohol","emotions","emo_soft_blij",0.05,0.9,2.69487036023649,0.101325305821958
+"Heroin","emotions","emo_soft_bang_bezorgd",0.5,0.95,2.68636976861408,0.101877906513921
+"Cannabis","emotions","emo_hard_boos",0.05,0.95,2.6640714927922,0.103292161217761
+"Cannabis","emotions","emo_beleid_bang_bezorgd",0.05,0.95,2.6126410791678,0.106670706014247
+"Heroin","emotions","emo_soft_hoop",0.5,0.95,2.2411945739765,0.13504693815789
+"Alcohol","emotions","emo_wod_boos",0.05,0.9,1.45874879299093,0.227722822709722
+"Alcohol","emotions","emo_alc_boos",0.05,0.9,1.32330599689338,0.250571169113804
+"Cannabis","emotions","emo_wod_blij",0.05,0.95,1.26446666079586,0.261368143020706
+"Alcohol","emotions","emo_hard_bang_bezorgd",0.05,0.9,1.22330189360751,0.269266498523093
+"Cannabis","emotions","emo_soft_bang_bezorgd",0.05,0.95,1.19537172799776,0.274795936332985
+"Cannabis","emotions","emo_alc_bang_bezorgd",0.05,0.95,1.11292097198796,0.291977476007407
+"Heroin","emotions","emo_hard_blij",0.5,0.95,0.989085705552311,0.320476587854463
+"Cannabis","emotions","emo_hard_blij",0.05,0.95,0.985128386011503,0.321434992322087
+"Heroin","emotions","emo_alc_boos",0.5,0.95,0.983228038632771,0.321912277653184
+"Alcohol","emotions","emo_alc_blij",0.05,0.9,0.869766740166613,0.351487780497365
+"Cannabis","emotions","emo_tab_boos",0.05,0.95,0.869319297002102,0.351611584899658
+"Cannabis","emotions","emo_soft_blij",0.05,0.95,0.867469119534465,0.352124149147017
+"Alcohol","emotions","emo_hard_hoop",0.05,0.9,0.759871686764179,0.383803569807429
+"Alcohol","emotions","emo_beleid_bang_bezorgd",0.05,0.9,0.725798023108799,0.394672575662035
+"Heroin","emotions","emo_alc_hoop",0.5,0.95,0.725162570328685,0.394888444408707
+"Cannabis","emotions","emo_alc_blij",0.05,0.95,0.71871221557617,0.3969882988851
+"Heroin","emotions","emo_wod_bang_bezorgd",0.5,0.95,0.717989577464056,0.397234511010714
+"Alcohol","emotions","emo_alc_hoop",0.05,0.9,0.698784213822484,0.40360757568088
+"Alcohol","emotions","emo_wod_bang_bezorgd",0.05,0.9,0.671531863503571,0.412923891131629
+"Alcohol","emotions","emo_beleid_hoop",0.05,0.9,0.490386825827904,0.484093369000934
+"Alcohol","emotions","emo_soft_bang_bezorgd",0.05,0.9,0.487490498267241,0.485386275513338
+"Alcohol","emotions","emo_wod_blij",0.05,0.9,0.452385119038099,0.50152744631066
+"Heroin","emotions","emo_soft_boos",0.5,0.95,0.399154154032682,0.527832929227841
+"Cannabis","emotions","emo_leg_blij",0.05,0.95,0.381478343679747,0.537105405945889
+"Cannabis","emotions","emo_beleid_blij",0.05,0.95,0.350425303430341,0.554150610313092
+"Alcohol","emotions","emo_tab_hoop",0.05,0.9,0.296993895239206,0.586025730770859
+"Heroin","emotions","emo_hard_boos",0.5,0.95,0.262977549601107,0.608322295081129
+"Alcohol","emotions","emo_hard_blij",0.05,0.9,0.259225171759952,0.610886450407131
+"Cannabis","emotions","emo_tab_bang_bezorgd",0.05,0.95,0.250770258730158,0.616762299904472
+"Alcohol","emotions","emo_hard_boos",0.05,0.9,0.225569994452316,0.635043819182716
+"Heroin","emotions","emo_beleid_bang_bezorgd",0.5,0.95,0.208995030853481,0.647767012184519
+"Cannabis","emotions","emo_tab_hoop",0.05,0.95,0.207867678308524,0.648649620864056
+"Heroin","emotions","emo_wod_boos",0.5,0.95,0.189738609743272,0.663333809582812
+"Cannabis","emotions","emo_leg_bang_bezorgd",0.05,0.95,0.189513942411287,0.663516739344186
+"Heroin","emotions","emo_leg_bang_bezorgd",0.5,0.95,0.188457491728431,0.664402334926629
+"Heroin","emotions","emo_beleid_blij",0.5,0.95,0.138678164462865,0.709766150269186
+"Heroin","emotions","emo_wod_blij",0.5,0.95,0.126475534352494,0.722273903978317
+"Cannabis","emotions","emo_tab_blij",0.05,0.95,0.114438737330909,0.735293809220242
+"Cannabis","emotions","emo_soft_hoop",0.05,0.95,0.108791994479519,0.741667240362866
+"Heroin","emotions","emo_soft_blij",0.5,0.95,0.103301183926168,0.748046059722082
+"Cannabis","emotions","emo_beleid_hoop",0.05,0.95,0.0978266180563498,0.754589092684315
+"Alcohol","emotions","emo_alc_bang_bezorgd",0.05,0.9,0.0864083092794224,0.768920692703667
+"Cannabis","emotions","emo_alc_boos",0.05,0.95,0.0844339323377971,0.771501488171145
+"Cannabis","emotions","emo_beleid_boos",0.05,0.95,0.0713137834717741,0.789547885144736
+"Heroin","emotions","emo_leg_boos",0.5,0.95,0.0709839741253912,0.790026062930353
+"Cannabis","emotions","emo_wod_bang_bezorgd",0.05,0.95,0.0655966372670328,0.797968908757279
+"Cannabis","emotions","emo_leg_boos",0.05,0.95,0.0552193270451112,0.814318105138366
+"Heroin","emotions","emo_alc_blij",0.5,0.95,0.049609761525659,0.823840269873763
+"Alcohol","emotions","emo_soft_hoop",0.05,0.9,0.0479322322554913,0.826794084894881
+"Heroin","emotions","emo_tab_blij",0.5,0.95,0.0454821932620642,0.831212123931983
+"Cannabis","emotions","emo_alc_hoop",0.05,0.95,0.0340595587774776,0.853657970243898
+"Cannabis","emotions","emo_wod_boos",0.05,0.95,0.0315008895171588,0.85920224083733
+"Heroin","emotions","emo_tab_hoop",0.5,0.95,0.0287145518670462,0.865512551454053
+"Alcohol","emotions","emo_tab_bang_bezorgd",0.05,0.9,0.0246637722328026,0.875273675303066
+"Alcohol","emotions","emo_tab_blij",0.05,0.9,0.0189075203790154,0.890689481189594
+"Alcohol","emotions","emo_leg_blij",0.05,0.9,0.00879955050070862,0.925302390670254
+"Heroin","emotions","emo_hard_hoop",0.5,0.95,0.00866695959524116,0.92586647852501
+"Alcohol","emotions","emo_beleid_blij",0.05,0.9,0.00640241279389811,0.93625854281179
+"Alcohol","emotions","emo_tab_boos",0.05,0.9,0.00536881354464483,0.941619982216331
+"Heroin","emotions","emo_beleid_hoop",0.5,0.95,0.00479966609538817,0.944796448255204
+"Alcohol","emotions","emo_beleid_boos",0.05,0.9,0.00155636519512826,0.968547351890352
+"Cannabis","emotions","emo_hard_hoop",0.05,0.95,0.000780410192973905,0.977724923666248
+"Heroin","emotions","emo_tab_bang_bezorgd",0.5,0.95,0.000634514842424316,0.979914418299601
+"Cannabis","emotions","emo_hard_bang_bezorgd",0.05,0.95,0.000239854684676972,0.987649883840055
+"Alcohol","emotions","emo_leg_boos",0.05,0.9,0.000123437595847552,0.991140094067436
+"Heroin","emotions","emo_hard_bang_bezorgd",0.5,0.95,0.000108558738592321,0.991691281137673
+"Heroin","emotions","emo_beleid_boos",0.5,0.95,4.36984668474361e-06,0.998332974176264
+"Heroin","involvement","betrokkenheid_2",0.5,0.95,12.9783253044143,0.000348629383268406
+"Alcohol","involvement","betrokkenheid_1",0.05,0.9,5.48635166135699,0.0195724037465537
+"Cannabis","involvement","betrokkenheid_2",0.05,0.95,2.13707689988341,0.144428618405459
+"Heroin","involvement","betrokkenheid_1",0.5,0.95,1.26176497957342,0.261889486798514
+"Cannabis","involvement","betrokkenheid_3",0.05,0.95,0.950840720055679,0.329995527175425
+"Alcohol","involvement","betrokkenheid_2",0.05,0.9,0.637965269995774,0.424842763513181
+"Cannabis","involvement","betrokkenheid_1",0.05,0.95,0.0371700847246617,0.847200544264284
+"Alcohol","involvement","betrokkenheid_3",0.05,0.9,0.0112118516278415,0.915716920692652
+"Heroin","involvement","betrokkenheid_3",0.5,0.95,0.000261365802413936,0.987108158190286
+"Alcohol","own use","gebruik_alcohol",0.05,0.9,18.0655781254494,2.57012440371129e-05
+"Alcohol","own use","gebruik_cocaine",0.05,0.9,4.59886370670269,0.0324998840542716
+"Cannabis","own use","gebruik_pijnstillers",0.05,0.95,3.65064848097067,0.0566491286728613
+"Cannabis","own use","gebruik_psychedelica",0.05,0.95,2.81349040817043,0.0941326541547276
+"Cannabis","own use","gebruik_alcohol",0.05,0.95,2.50146012040649,0.114406399803561
+"Alcohol","own use","gebruik_speed",0.05,0.9,2.41542418429278,0.12081141883333
+"Heroin","own use","gebruik_nicotine_current",0.5,0.95,1.38402173070379,0.240019182052389
+"Alcohol","own use","gebruik_heroine",0.05,0.9,1.26231010719398,0.261781778529178
+"Cannabis","own use","gebruik_nicotine_current",0.05,0.95,0.9106634009036,0.340423838344392
+"Heroin","own use","gebruik_heroine",0.5,0.95,0.885261322666921,0.347253199181102
+"Heroin","own use","gebruik_cannabis",0.5,0.95,0.81147361411913,0.368151240289192
+"Alcohol","own use","gebruik_mdma",0.05,0.9,0.24705441252325,0.619386810153765
+"Heroin","own use","gebruik_alcohol",0.5,0.95,0.188074541882607,0.664725136122705
+"Heroin","own use","gebruik_pijnstillers",0.5,0.95,0.154115829253866,0.694812637697026
+"Alcohol","own use","gebruik_pijnstillers",0.05,0.9,0.124386969104429,0.724480771535784
+"Alcohol","own use","gebruik_cannabis",0.05,0.9,0.114785742629367,0.734909781766329
+"Heroin","own use","gebruik_cocaine",0.5,0.95,0.0831440536788489,0.77320953623106
+"Heroin","own use","gebruik_psychedelica",0.5,0.95,0.0764454838089741,0.782296305050553
+"Cannabis","own use","gebruik_cannabis",0.05,0.95,0.0668767759275256,0.796051702080333
+"Cannabis","own use","gebruik_heroine",0.05,0.95,0.057051303600489,0.81132169840275
+"Heroin","own use","gebruik_mdma",0.5,0.95,0.0427157981615285,0.83635180237828
+"Cannabis","own use","gebruik_mdma",0.05,0.95,0.0305583086288445,0.861303927084685
+"Cannabis","own use","gebruik_cocaine",0.05,0.95,0.0293325581925747,0.864086364451445
+"Heroin","own use","gebruik_speed",0.5,0.95,0.0194123205583427,0.889251205536946
+"Alcohol","own use","gebruik_nicotine_current",0.05,0.9,0.00892562407694644,0.924771266108646
+"Cannabis","own use","gebruik_speed",0.05,0.95,0.00279423034898048,0.957865295977836
+"Alcohol","own use","gebruik_psychedelica",0.05,0.9,0.000471396412171353,0.982687075686685

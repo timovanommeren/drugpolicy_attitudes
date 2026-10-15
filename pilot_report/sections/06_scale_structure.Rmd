@@ -1,0 +1,450 @@
+---
+title: "06 Scale structure"
+subtitle: "Attitudes towards drug policy: pilot report"
+author: "Timo van Ommeren"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    df_print: kable
+    code_folding: hide
+---
+
+```{r setup-06, include=FALSE}
+# Runs standalone and as a child of pilot_report.Rmd.
+library(ggplot2)
+library(here)
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, dpi = 110)
+source(here("pilot_report", "R", "pilot_report.R"))
+REPORT <- pilot_report_data()
+list2env(REPORT, environment())
+```
+
+```{r heading-06, echo=FALSE, results="asis"}
+if (isTRUE(knitr::opts_knit$get("child"))) cat("# 06 Scale structure\n")
+```
+
+*Does each block behave as one scale?*
+
+```{r scale-settings}
+# The conventional floor for retaining an item in a scale.
+REST_FLOOR <- 0.30
+
+# Parallel analysis: random correlation matrices per block, the percentile of
+# their eigenvalues the observed ones are compared with, and the seed.
+PA_REPS <- 200
+PA_PERCENTILE <- 0.95
+PA_SEED <- 20260916
+
+# Eigenvalues of a pairwise matrix below this are floored to it before any
+# decomposition.
+EIGEN_FLOOR <- 1e-8
+
+# The multi-item blocks, the behaviour block once per pilot: its two item sets
+# share no respondent.
+MULTI <- c("beliefs", "behaviour (pilot 1)", "behaviour (pilot 2)", "own use", "emotions")
+unit_items <- function(b) {
+  if (!grepl("^behaviour", b)) return(BLOCKS[[b]])
+  k <- gsub("\\D", "", b)
+  intersect(BLOCKS$behaviour, names(ASKED)[ASKED == paste("pilot", k, "only")])
+}
+unit_rows <- function(b)
+  if (grepl("^behaviour", b)) pilot$pilot == as.integer(gsub("\\D", "", b)) else rep(TRUE, nrow(pilot))
+block_matrix <- function(b) as.matrix(pilot[unit_rows(b), unit_items(b), drop = FALSE])
+
+# The pairwise-complete Spearman matrix and its repair: a pairwise matrix need
+# not be positive semi-definite, and a pair of items asked in different pilots
+# has no correlation at all.
+pair_cor <- function(m) {
+  r <- suppressWarnings(cor(m, use = "pairwise.complete.obs", method = "spearman"))
+  n <- crossprod(!is.na(m)); off <- n[upper.tri(n)]
+  r[!is.finite(r)] <- 0; diag(r) <- 1
+  e <- eigen(r, symmetric = TRUE)
+  repaired <- if (min(e$values) < EIGEN_FLOOR)
+    cov2cor(e$vectors %*% diag(pmax(e$values, EIGEN_FLOOR)) %*% t(e$vectors)) else r
+  dimnames(repaired) <- dimnames(r)
+  list(r = repaired, raw = r, n = n, median_n = median(off[off > 0]),
+       disjoint = sum(off == 0), pairs = length(off), eigen_before = e$values,
+       eigen_after = eigen(repaired, symmetric = TRUE, only.values = TRUE)$values)
+}
+
+# Corrected item-rest correlation: Spearman's rho between the item and the mean
+# of the standardised other items of the block.
+item_rest <- function(m) vapply(colnames(m), function(j) {
+  rest <- rowMeans(scale(m[, setdiff(colnames(m), j), drop = FALSE]), na.rm = TRUE)
+  suppressWarnings(cor(m[, j], rest, use = "pairwise.complete.obs", method = "spearman"))
+}, numeric(1))
+
+first_loadings <- function(r) {
+  e <- eigen(r, symmetric = TRUE)
+  l <- e$vectors[, 1] * sqrt(e$values[1])
+  setNames(if (mean(l) < 0) -l else l, colnames(r))
+}
+
+set.seed(PA_SEED)
+parallel_analysis <- function(pc, k, reps = PA_REPS) {
+  n <- round(pc$median_n)
+  random <- replicate(reps, eigen(cor(matrix(rnorm(n * k), n), method = "spearman"),
+                                  symmetric = TRUE, only.values = TRUE)$values)
+  data.frame(component = seq_len(k), observed = pc$eigen_after,
+             random = apply(random, 1, quantile, PA_PERCENTILE))
+}
+
+STRUCTURE <- lapply(setNames(MULTI, MULTI), function(b) {
+  m <- block_matrix(b); pc <- pair_cor(m)
+  list(m = m, pc = pc, rest = item_rest(m), loadings = first_loadings(pc$r),
+       pa = parallel_analysis(pc, ncol(m)))
+})
+```
+
+## Model definition
+
+The covariance structure of the items within each block. No slider enters this
+document, so its evidence does not depend on any model of the other sections.
+Three quantities are computed for each block $b$ with items $B_b$ and
+$k_b = \lvert B_b \rvert$.
+
+**The corrected item-rest correlation** of item $j$ is the Spearman rank
+correlation between the item and the mean of the standardised *other* items of
+its block,
+
+$$
+r_{j,\text{rest}} = \rho_S\!\left(\tilde x_{j},\; \frac{1}{\lvert B_b \setminus j \rvert}
+  \sum_{l \in B_b \setminus j} z_{l}\right), \qquad z_{il} = \frac{\tilde x_{il} - \bar{\tilde x}_l}{s_l},
+$$
+
+with the mean taken over the items respondent $i$ answered. Leaving item $j$ out
+of the rest score is what *corrected* means: an item correlated with a total that
+contains it is in part correlated with itself, which inflates the correlation by
+roughly $1/k_b$. The rank correlation is used because the items are seven- and
+four-level ordinal scales and one block is binary, where the Pearson correlation
+is bounded below one by the marginal distributions alone. The conventional floor
+for retaining an item is `r REST_FLOOR` (Nunnally & Bernstein, 1994; Clark &
+Watson, 1995).
+
+**Parallel analysis** (Horn, 1965) compares the eigenvalues
+$\lambda_1 \ge \dots \ge \lambda_{k_b}$ of the block's Spearman correlation
+matrix $R_b$ with the `r 100 * PA_PERCENTILE`th percentile of the eigenvalues of
+`r PA_REPS` Spearman correlation matrices of independent normal data with $k_b$
+variables and the block's median number of respondents per item pair (Glorfeld,
+1995). The number of components retained is the number of leading
+$\lambda_m$ that exceed their random counterpart.
+
+**The first-component loadings** are $\ell_j = \sqrt{\lambda_1}\, v_{1j}$, with
+$v_1$ the first eigenvector of $R_b$, signed so that the mean loading is
+positive. A unit-weighted mean gives every item the same weight; it reproduces
+the first component exactly when the loadings are equal and approximately when
+they are close (McNeish & Wolf, 2020). The ratio
+$\max_j \lvert \ell_j \rvert / \min_j \lvert \ell_j \rvert$ summarises how far they
+are from equal.
+
+## Assumptions
+
+$R_b$ is estimated pairwise: each correlation uses the respondents who answered
+both items. An item asked only in pilot 1 has no respondent in common with an
+item asked only in pilot 2, so their correlation is undefined and is set to zero.
+A pairwise matrix need not be positive semi-definite. Its eigenvalues below
+$10^{-8}$ are therefore floored before any decomposition,
+$\tilde R_b = \operatorname{cor}\big(V \max(\Lambda, 10^{-8}) V^\top\big)$ with
+$R_b = V \Lambda V^\top$, and the smallest eigenvalue before the repair and the
+number of item pairs sharing no respondent are reported (table 6.2). The
+behaviour block is analysed within pilot, for the reason section 02 gives.
+
+## Displays of the assumptions
+
+### Table 6.2
+
+```{r pairwise-structure}
+pairwise <- data.frame(
+  block = MULTI,
+  items = vapply(STRUCTURE, function(s) ncol(s$m), integer(1)),
+  pairs = vapply(STRUCTURE, function(s) s$pc$pairs, integer(1)),
+  `pairs sharing no respondent` = vapply(STRUCTURE, function(s) s$pc$disjoint, integer(1)),
+  `median n per pair` = vapply(STRUCTURE, function(s) s$pc$median_n, numeric(1)),
+  `smallest eigenvalue before repair` = vapply(STRUCTURE, function(s) min(s$pc$eigen_before),
+                                               numeric(1)),
+  check.names = FALSE, row.names = NULL)
+knitr::kable(pairwise, digits = 3,
+             caption = "Table 6.2. The pairwise structure behind each correlation matrix.")
+```
+
+## Results
+
+### Figure 6.1
+
+```{r item-rest, fig.width=9, fig.height=14}
+rest <- do.call(rbind, lapply(MULTI, function(b)
+  data.frame(block = factor(b, MULTI), item = names(STRUCTURE[[b]]$rest),
+             rest_r = STRUCTURE[[b]]$rest)))
+rest$label <- labeller(rest$item, ITEM_WORDING, 66, rest$item[order(rest$block, rest$rest_r)])
+
+p61 <- ggplot(rest, aes(rest_r, label)) +
+  annotate("rect", xmin = -Inf, xmax = REST_FLOOR, ymin = -Inf, ymax = Inf, fill = "grey94") +
+  geom_vline(xintercept = 0, colour = "grey45", linewidth = 0.3) +
+  geom_vline(xintercept = REST_FLOOR, colour = "grey55", linewidth = 0.4, linetype = "dashed") +
+  geom_segment(aes(x = 0, xend = rest_r, yend = label), colour = "grey75", linewidth = 0.35) +
+  geom_point(aes(colour = block), size = 1.6) +
+  facet_grid(block ~ ., scales = "free_y", space = "free_y") +
+  scale_colour_manual(values = UNIT_COLOURS, guide = "none") +
+  scale_x_continuous(breaks = seq(-0.4, 1, 0.2)) +
+  labs(x = "corrected item-rest correlation (Spearman)", y = NULL,
+       title = "Figure 6.1. How each item relates to the rest of its own block",
+       caption = paste(
+         "The Spearman rank correlation between the item and the mean of the standardised",
+         "remaining items of the same block, the item itself excluded from that rest score;",
+         "excluding it is what makes the statistic corrected, since an item correlated with",
+         "a total that contains it is in part correlated with itself. The dashed line at",
+         REST_FLOOR, "is the conventional floor for retaining an item in a scale (Nunnally",
+         "and Bernstein 1994; Clark and Watson 1995) and the shaded region is everything",
+         "below it. A value near zero means the item shares no rank order with the block it",
+         "was written for; a negative value means it runs against that block after reverse",
+         "scoring. The rest score of a respondent is the mean over the items that",
+         "respondent was asked, so an item only one pilot asked is correlated on that",
+         "pilot's respondents. The behaviour block is analysed within pilot.")) +
+  policy_theme +
+  theme(axis.text.y = element_text(size = 5.8, lineheight = 0.85),
+        strip.text.y = element_text(angle = 0, hjust = 0, size = 8))
+png_wrap(p61, "fig_6_1_item_rest.png")
+```
+
+### Figure 6.2
+
+```{r parallel-analysis, fig.width=10, fig.height=7}
+pa <- do.call(rbind, lapply(MULTI, function(b) {
+  s <- STRUCTURE[[b]]
+  retained <- which(s$pa$observed <= s$pa$random)[1] - 1
+  if (is.na(retained)) retained <- nrow(s$pa)
+  data.frame(block = factor(b, MULTI), s$pa,
+             note = sprintf("%d items, median n = %.0f per pair; %d retained; %d of %d pairs share no respondent",
+                            ncol(s$m), s$pc$median_n, retained, s$pc$disjoint, s$pc$pairs),
+             retained = retained)
+}))
+pa_long <- rbind(data.frame(pa[c("block", "component")], what = "observed", value = pa$observed),
+                 data.frame(pa[c("block", "component")],
+                            what = sprintf("%.0fth percentile, random data", 100 * PA_PERCENTILE),
+                            value = pa$random))
+SHOW_COMPONENTS <- 12
+
+p62 <- ggplot(subset(pa_long, component <= SHOW_COMPONENTS), aes(component, value, colour = what)) +
+  geom_hline(yintercept = 1, colour = "grey90", linewidth = 0.3) +
+  geom_line(linewidth = 0.55) + geom_point(size = 1.2) +
+  geom_text(data = unique(pa[c("block", "note")]), inherit.aes = FALSE,
+            aes(x = SHOW_COMPONENTS, y = Inf, label = wrap(note, 34)), hjust = 1, vjust = 1.2,
+            size = 2.3, colour = "grey30", lineheight = 0.95) +
+  facet_wrap(~ block, nrow = 2, scales = "free") +
+  scale_colour_manual(values = setNames(c(DARK, WARM), unique(pa_long$what)), name = NULL) +
+  scale_x_continuous(breaks = seq(2, SHOW_COMPONENTS, 2), limits = c(1, SHOW_COMPONENTS)) +
+  labs(x = "component", y = "eigenvalue",
+       title = "Figure 6.2. Parallel analysis of each multi-item block",
+       caption = paste(
+         "Eigenvalues of the pairwise Spearman correlation matrix of the block, after the",
+         "repair described under the assumptions, against the",
+         sprintf("%.0fth", 100 * PA_PERCENTILE), "percentile of the eigenvalues of", PA_REPS,
+         "Spearman correlation matrices of independent normal data with the same number of",
+         "items and the block's median number of respondents per pair (Horn 1965; Glorfeld",
+         "1995). A component is retained while the observed eigenvalue exceeds the random",
+         "one. Only the first", SHOW_COMPONENTS, "components are drawn. The behaviour block",
+         "appears once per pilot because its two item sets share no respondent.")) +
+  policy_theme + theme(legend.position = "top")
+png_wrap(p62, "fig_6_2_parallel.png")
+```
+
+### Figure 6.3
+
+```{r loadings, fig.width=9, fig.height=14}
+loadings <- do.call(rbind, lapply(MULTI, function(b) {
+  l <- STRUCTURE[[b]]$loadings
+  data.frame(block = factor(b, MULTI), item = names(l), loading = l,
+             ratio = max(abs(l)) / min(abs(l)))
+}))
+loadings$label <- labeller(loadings$item, ITEM_WORDING, 66,
+                           loadings$item[order(loadings$block, loadings$loading)])
+
+p63 <- ggplot(loadings, aes(loading, label)) +
+  geom_vline(xintercept = 0, colour = "grey45", linewidth = 0.3) +
+  geom_segment(aes(x = 0, xend = loading, yend = label), colour = "grey75", linewidth = 0.35) +
+  geom_point(aes(colour = block), size = 1.6) +
+  geom_text(data = unique(loadings[c("block", "ratio")]), inherit.aes = FALSE,
+            aes(x = Inf, y = Inf, label = sprintf("largest / smallest |loading| = %.1f", ratio)),
+            hjust = 1.02, vjust = 1.5, size = 2.4, colour = "grey30") +
+  facet_grid(block ~ ., scales = "free_y", space = "free_y") +
+  scale_colour_manual(values = UNIT_COLOURS, guide = "none") +
+  labs(x = "loading on the first principal component of the block", y = NULL,
+       title = "Figure 6.3. How equally the items load on their block",
+       caption = paste(
+         "The loading of each item on the first principal component of its block, read off",
+         "the repaired pairwise Spearman correlation matrix, with the sign of the component",
+         "set so that the mean loading is positive. A unit-weighted mean gives every item",
+         "the same weight, which reproduces the component exactly when the loadings are",
+         "equal and approximately when they are close; McNeish and Wolf (2020) show how such",
+         "a mean misrepresents the construct when they are not. The ratio of the largest to",
+         "the smallest absolute loading is printed per block. The composites of section 03",
+         "use only the items both pilots asked; their loading ratios are given there.")) +
+  policy_theme +
+  theme(axis.text.y = element_text(size = 5.8, lineheight = 0.85),
+        strip.text.y = element_text(angle = 0, hjust = 0, size = 8))
+png_wrap(p63, "fig_6_3_loadings.png")
+```
+
+### Table 6.1
+
+The emotion items cross seven targets with four feelings, so the emotions block
+is only one of several possible groupings. Every candidate composite, namely the
+multi-item blocks, the emotion items grouped by target, grouped by feeling, and
+grouped by target with the two negative feelings (angry, afraid) reverse-scored,
+$x \mapsto 1 - x$, is put through the same three computations and given one
+row: the number of items, components retained by parallel analysis, the share of
+variance on the first component $\lambda_1 / k$, the loading ratio, the median
+and minimum corrected item-rest correlation, the number of items below
+`r REST_FLOOR`, and the number of item pairs sharing no respondent. Candidates
+with fewer than three items are omitted.
+
+```{r candidate-composites}
+emotion_items <- BLOCKS$emotions
+target  <- sub("^emo_([a-z]+)_.*$", "\\1", emotion_items)
+feeling <- sub("^emo_[a-z]+_", "", emotion_items)
+NEGATIVE <- c("boos", "bang_bezorgd")
+
+candidates <- c(
+  lapply(setNames(MULTI, MULTI), function(b) list(m = STRUCTURE[[b]]$m)),
+  lapply(split(emotion_items, target), function(js) list(m = as.matrix(pilot[js]))),
+  lapply(split(emotion_items, feeling), function(js) list(m = as.matrix(pilot[js]))),
+  lapply(split(emotion_items, target), function(js) {
+    m <- as.matrix(pilot[js])
+    flip <- sub("^emo_[a-z]+_", "", js) %in% NEGATIVE
+    m[, flip] <- 1 - m[, flip]
+    list(m = m)
+  }))
+names(candidates) <- c(MULTI,
+                       paste("emotions by target:", names(split(emotion_items, target))),
+                       paste("emotions by feeling:", names(split(emotion_items, feeling))),
+                       paste("emotions by target, valence aligned:",
+                             names(split(emotion_items, target))))
+
+set.seed(PA_SEED)
+dimensions <- do.call(rbind, lapply(names(candidates), function(nm) {
+  m <- candidates[[nm]]$m
+  if (ncol(m) < 3) return(NULL)
+  pc <- pair_cor(m); rr <- item_rest(m); l <- first_loadings(pc$r)
+  pa_c <- parallel_analysis(pc, ncol(m))
+  retained <- which(pa_c$observed <= pa_c$random)[1] - 1
+  data.frame(candidate = nm, items = ncol(m),
+             retained = if (is.na(retained)) ncol(m) else retained,
+             `first component share` = pc$eigen_after[1] / ncol(m),
+             `loading ratio` = max(abs(l)) / min(abs(l)),
+             `item-rest median` = median(rr), `item-rest min` = min(rr),
+             `below floor` = sum(rr < REST_FLOOR), `disjoint pairs` = pc$disjoint,
+             check.names = FALSE)
+}))
+knitr::kable(dimensions, digits = 2, row.names = FALSE,
+             caption = "Table 6.1. Candidate composites under the same three computations.")
+```
+
+## Appendix
+
+### Table 6.3
+
+Internal consistency per block from the repaired correlation matrix: the
+standardised coefficient alpha,
+$\alpha = k\bar r / \big(1 + (k - 1)\bar r\big)$ with $\bar r$ the mean
+off-diagonal correlation (Cronbach, 1951), and McDonald's omega total of a
+one-factor model, $\omega = (\sum_j \lambda_j)^2 / \big((\sum_j \lambda_j)^2 + \sum_j \psi_j\big)$
+(McDonald, 1999), with loadings $\lambda_j$ and uniquenesses $\psi_j$ from a
+minimum-residual factor analysis of the same matrix. Both are computed from rank
+correlations of pairwise-complete data and are descriptive; neither is a
+reliability estimate under the assumptions it was derived for when the matrix has
+been repaired.
+
+```{r reliability, results="asis"}
+alpha_std <- function(r) { k <- ncol(r); rbar <- mean(r[upper.tri(r)]); k * rbar / (1 + (k - 1) * rbar) }
+omega_total <- function(r, n) {
+  f <- suppressWarnings(suppressMessages(psych::fa(r, nfactors = 1, n.obs = n, fm = "minres")))
+  l <- as.vector(f$loadings); sum(l)^2 / (sum(l)^2 + sum(f$uniquenesses))
+}
+reliability <- data.frame(
+  block = MULTI,
+  items = vapply(STRUCTURE, function(s) ncol(s$m), integer(1)),
+  alpha = vapply(STRUCTURE, function(s) alpha_std(s$pc$r), numeric(1)),
+  omega = vapply(STRUCTURE, function(s) omega_total(s$pc$r, round(s$pc$median_n)), numeric(1)),
+  row.names = NULL)
+knitr::kable(reliability, digits = 2, caption = "Table 6.3. Standardised alpha and omega total per block.")
+
+if_dropped <- do.call(rbind, lapply(MULTI, function(b) {
+  r <- STRUCTURE[[b]]$pc$r
+  data.frame(block = b, item = colnames(r), wording = unname(WORDING[colnames(r)]),
+             `alpha if dropped` = vapply(colnames(r), function(j)
+               alpha_std(r[colnames(r) != j, colnames(r) != j]), numeric(1)),
+             `item-rest` = STRUCTURE[[b]]$rest, check.names = FALSE, row.names = NULL)
+}))
+for (b in MULTI)
+  details(sprintf("<b>Alpha if item dropped</b> (%s)", b),
+          function() show_table(if_dropped[if_dropped$block == b, -1], digits = 3))
+```
+
+### Figure 6.4
+
+```{r pairwise-n, fig.width=11, fig.height=11}
+pair_n <- do.call(rbind, lapply(MULTI, function(b) {
+  n <- STRUCTURE[[b]]$pc$n
+  data.frame(block = factor(b, MULTI), a = factor(rownames(n)[row(n)], rownames(n)),
+             b = factor(colnames(n)[col(n)], colnames(n)), n = as.vector(n))
+}))
+
+p64 <- ggplot(pair_n, aes(a, b, fill = n)) +
+  geom_tile(colour = "white", linewidth = 0.2) +
+  facet_wrap(~ block, scales = "free", nrow = 2) +
+  scale_fill_gradient(low = "white", high = DARK, name = "respondents\nper pair") +
+  labs(x = NULL, y = NULL,
+       title = "Figure 6.4. Respondents behind each correlation",
+       caption = paste(
+         "The number of respondents who answered both items of a pair, for every pair of",
+         "items within each block, the diagonal being the number who answered the item. A",
+         "white cell is a pair asked in different pilots, whose correlation is undefined",
+         "and is set to zero before the repair. Items are identified by variable name; the",
+         "wording is in the table under table 6.3.")) +
+  policy_theme +
+  theme(axis.text.x = element_text(size = 4.5, angle = 90, hjust = 1, vjust = 0.5),
+        axis.text.y = element_text(size = 4.5), panel.grid = element_blank())
+png_wrap(p64, "fig_6_4_pairwise_n.png")
+```
+
+### Table 6.4
+
+The eigenvalues of each block's correlation matrix before and after the repair.
+
+```{r eigenvalues, results="asis"}
+eigenvalues <- do.call(rbind, lapply(MULTI, function(b) {
+  pc <- STRUCTURE[[b]]$pc
+  data.frame(block = b, component = seq_along(pc$eigen_before),
+             before = pc$eigen_before, after = pc$eigen_after)
+}))
+for (b in MULTI)
+  details(sprintf("<b>Table 6.4</b> (%s)", b),
+          function() show_table(eigenvalues[eigenvalues$block == b, -1], digits = 4))
+```
+
+## References
+
+Clark, L. A., & Watson, D. (1995). Constructing validity: Basic issues in
+objective scale development. *Psychological Assessment, 7*(3), 309–319.
+
+Cronbach, L. J. (1951). Coefficient alpha and the internal structure of tests.
+*Psychometrika, 16*(3), 297–334.
+
+Glorfeld, L. W. (1995). An improvement on Horn's parallel analysis methodology
+for selecting the correct number of factors to retain. *Educational and
+Psychological Measurement, 55*(3), 377–393.
+
+Horn, J. L. (1965). A rationale and test for the number of factors in factor
+analysis. *Psychometrika, 30*(2), 179–185.
+
+McDonald, R. P. (1999). *Test theory: A unified treatment*. Lawrence Erlbaum.
+
+McNeish, D., & Wolf, M. G. (2020). Thinking twice about sum scores. *Behavior
+Research Methods, 52*(6), 2287–2305.
+
+Nunnally, J. C., & Bernstein, I. H. (1994). *Psychometric theory* (3rd ed.).
+McGraw-Hill.
