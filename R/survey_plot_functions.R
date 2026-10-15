@@ -467,7 +467,12 @@ select_items <- function(prefix, all_names) {
   # any trailing segment swept those in - every caller then asked for
   # `beliefs_1_scored_scored`, which exists nowhere.
   # [A-Za-z0-9] works in both the base and stringr regex engines.
-  cols <- grep(paste0("^", prefix, "(_[A-Za-z0-9]+)*_[0-9]+$"), all_names,
+  #
+  # One lower-case letter may follow the number: the main study's soft-launch
+  # export carries `betrokkenheid_1b` and `_2b` beside `_1`, `_2`, `_3`. Such a
+  # segment is not numeric, so the ordering below falls back to the order of
+  # first appearance, which is the export's.
+  cols <- grep(paste0("^", prefix, "(_[A-Za-z0-9]+)*_[0-9]+[a-z]?$"), all_names,
                value = TRUE)
   if (!length(cols)) return(cols)
 

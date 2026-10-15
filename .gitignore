@@ -87,3 +87,5 @@ soft_launch/*.pdf
 soft_launch/*_files/
 soft_launch/*_cache/
 soft_launch/figures/
+
+soft_launch/cache/

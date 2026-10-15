@@ -97,7 +97,8 @@ knitr::kable(sample_table, row.names = FALSE,
 
 One horizontal bar per item, segmented into the item's own ordered answer
 categories, with segment width the share of the respondents who answered it.
-Belief and behaviour items are shown after reverse scoring. Items are ordered
+Every item is shown as respondents answered it: belief and behaviour items
+before reverse scoring, and tobacco use on its four-level ladder. Items are ordered
 within a block by the mean position of their answers on their own scale,
 $\sum_c p_{jc}\,(c - c_{\min})/(c_{\max} - c_{\min})$ with $p_{jc}$ the share
 in category $c$.
@@ -108,17 +109,27 @@ in category $c$.
 # bar is a gradient rather than a set of bins.
 is_slider <- function(j) grepl("^betrokkenheid", j)
 
-responses <- do.call(rbind, lapply(ITEMS, function(j) {
+# The RAW answers, not the model predictors: the belief and behaviour items as
+# asked rather than their reverse-scored copies, and tobacco use on its own
+# ladder rather than dichotomized. Same items, same blocks, same order of
+# blocks as the models below.
+RAW_OF <- setNames(sub("_scored$", "", ITEMS), ITEMS)
+RAW_OF[["gebruik_tabak_dichotomized"]] <- "gebruik_tabak"
+FIG_ITEMS <- unname(RAW_OF)
+fig_block <- setNames(block_of[names(RAW_OF)], FIG_ITEMS)
+fig_wording <- setNames(ascii(WORDING[FIG_ITEMS]), FIG_ITEMS)
+
+responses <- do.call(rbind, lapply(FIG_ITEMS, function(j) {
   v <- sl[[j]][!is.na(sl[[j]])]
   if (is_slider(j)) v <- 2 * round(v / 2)
   tab <- table(v); level <- as.numeric(names(tab))
-  data.frame(item = j, block = factor(block_of[[j]], ITEM_BLOCKS), level = level,
+  data.frame(item = j, block = factor(fig_block[[j]], ITEM_BLOCKS), level = level,
              share = as.numeric(tab) / length(v), slider = is_slider(j),
              pos = (level - min(level)) / max(diff(range(level)), 1))
 }))
 mean_pos <- tapply(responses$share * responses$pos, responses$item, sum)
-responses$label <- labeller(responses$item, ITEM_WORDING, 70,
-                            ITEMS[order(block_of[ITEMS], mean_pos[ITEMS])])
+responses$label <- labeller(responses$item, fig_wording, 70,
+                            FIG_ITEMS[order(fig_block[FIG_ITEMS], mean_pos[FIG_ITEMS])])
 
 ggplot(responses, aes(share, label, fill = pos, group = level)) +
   geom_col(data = subset(responses, !slider), width = 0.75, colour = "white",
@@ -136,10 +147,10 @@ ggplot(responses, aes(share, label, fill = pos, group = level)) +
        title = "Figure 1.1. Response distribution of every predictor",
        caption = paste(
          "Each bar is one item and its segments are that item's own ordered answer",
-         "categories, shaded from the lowest to the highest.\nBelief and behaviour items",
-         "are shown after reverse scoring, so the highest category always favours",
-         "liberalisation.\nOwn-use items are the four-level frequency ladder per",
-         "substance group, except tobacco, which is dichotomized as past-year use.\n",
+         "categories, shaded from the lowest to the highest. Every item is shown as",
+         "answered.\nBelief and behaviour items are the raw 1-7 answers (1 = helemaal",
+         "mee oneens), before reverse scoring.\nOwn-use items are the four-level",
+         "frequency ladder per substance group.\n",
          "Emotion items are the two states of a tick box. Involvement items are",
          "0-100 sliders drawn at two-point resolution; all five enter the models.")) +
   policy_theme +

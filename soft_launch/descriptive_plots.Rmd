@@ -11,585 +11,346 @@ output:
     toc_depth: 2
     code_folding: hide
     df_print: kable
+    section_divs: false
 ---
 
 ```{r setup, include=FALSE}
-# The soft-launch counterpart of pilots_descriptive_plots.Rmd. The four tabs of
-# that report are the four parts of this one: the descriptive report,
-# involvement x bimodality, analyses, and completion time.
-knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
-                      fig.width = 8, dpi = 110,
-                      dev = if (requireNamespace("svglite", quietly = TRUE)) "svglite" else "png")
-library(here)
-library(ggplot2)
-source(here("soft_launch", "R", "soft_launch_data.R"))
-source(here("soft_launch", "R", "soft_launch_pca.R"))
-source(here("R", "time_analysis.R"))   # response_patterns(), quality_by_speed(), ...
-
-SL  <- soft_launch_data()
-sl  <- SL$data
-all <- SL$all
-WORDING <- SL$WORDING
-BELIEFS_RAW <- SL_BELIEF_META$variable
-GEDRAG_RAW  <- SL_GEDRAG_META$variable
-
-# The groupings every descriptive chart can be split by. Sex, education and
-# urbanisation are the agency's raw codes, named by their export column: the
-# export carries no codebook, so the codes are shown and not interpreted. The
-# substance ladder and the age groups are built in the data layer from answers
-# whose meaning is known.
-SPLITS <- c(geslacht = "sex_rec", age_group = "Age (from age_cont)",
-            opleiding_3 = "edu_3_rec", stedelijkheid = "urb",
-            substance_ladder = "Substance use")
-for (v in c("geslacht", "opleiding_3", "stedelijkheid")) sl[[v]] <- factor(sl[[v]])
-
-show_table <- function(x, ...)
-  knitr::kable(x, row.names = FALSE, ...)
-```
-
-```{r dataset-checks}
-# Invariants of the analysis dataset. Cheap, and they fail the knit loudly if
-# a new export or a reworded question breaks an assumption the report rests on.
-stopifnot(
-  !anyDuplicated(all$ResponseId),
-  all(sl$complete),
-  all(unlist(SL$BLOCKS) %in% names(sl)),
-  all(POLICY %in% names(sl)),
-  length(SL$BLOCKS$involvement) == 5L,
-  # the policy scale is the nine rules, and 99 is gone
-  all(unlist(sl[POLICY]) %in% c(1:9, NA)),
-  # reverse scoring is its own inverse on an Anti item
-  isTRUE(all.equal(sl$beliefs_society_2,
-                   (SCALE_MIN + SCALE_MAX) - sl$beliefs_society_2_scored)),
-  # a Pro item's scored copy is the raw answer
-  identical(sl$beliefs_society_1, sl$beliefs_society_1_scored)
+# Global knitr options: hide code by default (a supervisor sees plots, not
+# code), and suppress package start-up noise from the plot chunks.
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.width = 7,
+  dpi = 110,
+  dev = if (requireNamespace("svglite", quietly = TRUE)) "svglite" else "svg"
 )
-cat("Analysis dataset:", nrow(sl), "completers x", ncol(sl), "columns - all checks passed.\n")
+
+# here::here() anchors every path to the project root (found via .git/.here),
+# so this knits and also runs chunk-by-chunk from a fresh session.
+library(here)
+
+# The soft-launch counterpart of pilots_descriptive_plots.Rmd: the same four
+# tabs, built from copies of the pilot report's sections in soft_launch/sections/.
+#
+# The data layer. It sources the shared R/ helpers itself and builds `pilot`
+# under the names the pilot layers export, so nothing else in this document
+# reads the export. Each section sources it again; the second call is a no-op.
+source(here("soft_launch", "R", "soft_launch_layer.R"))
 ```
 
-# Descriptive report
 
-## Data cleaning
-
-The export holds `r nrow(all)` interviews. Only completed interviews enter the
-analyses; an interview the agency marks *InProgress* was started and not
-finished.
-
-```{r response-states}
-show_table(as.data.frame(table(state = all$state), responseName = "n"),
-           caption = "Interviews by state in the export.")
-```
-
-### Where the non-completers stopped
-
-The blocks in the order of the questionnaire. A respondent "reached" a block
-when at least one of its items was answered.
-
-```{r dropout}
-SURVEY_ORDER <- list(
-  `policy preference` = unname(POLICY),
-  beliefs             = BELIEFS_RAW,
-  behaviour           = GEDRAG_RAW,
-  `own use`           = unname(SL_USE_RAW),
-  emotions            = SL_EMOTION_GRID$variable,
-  involvement         = SL_INVOLVEMENT_RAW)
-reached <- sapply(SURVEY_ORDER, function(cols) rowSums(!is.na(all[cols])) > 0)
-show_table(data.frame(block = names(SURVEY_ORDER),
-                      completers = colSums(reached[all$complete, , drop = FALSE]),
-                      `non-completers` = colSums(reached[!all$complete, , drop = FALSE]),
-                      check.names = FALSE),
-           caption = "Respondents who reached each block.")
-```
-
-### *Geen mening*
-
-Code 99 is *geen mening* on the 1-7 matrices, the policy rules and the practice
-questions. It is not a position on the scale and is set to missing in the data
-layer. How often it was chosen, among the completers and the non-completers
-together:
-
-```{r code-99}
-n99 <- SL$n99[SL$n99 > 0]
-show_table(data.frame(item = names(n99), `geen mening` = as.integer(n99),
-                      wording = c(setNames(SL_BELIEF_META$wording, SL_BELIEF_META$raw),
-                                  setNames(paste("Beleid:", SUBSTANCES), names(SL_POLICY_RAW)),
-                                  oefenvraag_adhd_1 = "Oefenvraag: ADHD-pillen",
-                                  oefenvraag_caffeine_1 = "Oefenvraag: koffie en thee")[names(n99)],
-                      check.names = FALSE)[order(-n99), ])
-```
-
-### Practice questions
-
-Two practice questions preceded the policy block, each with one correct rule:
-ADHD pills (*alleen op recept*, rule 4) and coffee and tea (*overal te koop,
-met reclame*, rule 8).
-
-```{r practice}
-show_table(data.frame(question = c("ADHD-pillen", "Koffie en thee"),
-                      `correct rule` = c(4, 8),
-                      correct = c(sum(all$oefen_adhd == 4, na.rm = TRUE),
-                                  sum(all$oefen_koffie == 8, na.rm = TRUE)),
-                      answered = c(sum(!is.na(all$oefen_adhd)), sum(!is.na(all$oefen_koffie))),
-                      `geen mening` = unname(SL$n99[c("oefenvraag_adhd_1", "oefenvraag_caffeine_1")]),
-                      check.names = FALSE))
-```
-
-## Sample
-
-```{r sample}
-sample_table <- do.call(rbind, lapply(names(SPLITS), function(v) {
-  tab <- table(sl[[v]], useNA = "ifany")
-  data.frame(variable = SPLITS[[v]], group = ifelse(is.na(names(tab)), "missing", names(tab)),
-             n = as.integer(tab), share = sprintf("%.0f%%", 100 * as.integer(tab) / sum(tab)))
-}))
-show_table(sample_table, caption = paste("Completers by every split used below.",
-                                        "sex_rec, edu_3_rec and urb are the agency's raw codes."))
-cat("Age: median", median(sl$age_cont), "years, range", paste(range(sl$age_cont), collapse = "-"), "\n")
-```
-
-## Policy preference
-
-```{r policy-bars, fig.height=7}
-policy_long <- data.frame(substance = factor(rep(unname(SUBSTANCES), each = nrow(sl)),
-                                             levels = unname(SUBSTANCES)),
-                          rule = unlist(sl[POLICY], use.names = FALSE))
-policy_long <- policy_long[!is.na(policy_long$rule), ]
-
-ggplot(policy_long, aes(x = factor(rule, levels = 1:9))) +
-  geom_bar(aes(y = after_stat(prop), group = 1), fill = "#3B6EA5") +
-  facet_wrap(~ substance, ncol = 3) +
-  scale_x_discrete(labels = wrap(RULES, 12), drop = FALSE) +
-  scale_y_continuous(labels = scales::percent_format(accuracy = 1)) +
-  labs(x = NULL, y = "share of respondents",
-       title = "Policy preference per substance",
-       subtitle = sprintf("Nine rules, 1 = ban to 9 = free sale; n = %d completers.", nrow(sl))) +
-  policy_theme +
-  theme(axis.text.x = element_text(size = 5, angle = 90, hjust = 1, vjust = 0.5),
-        strip.text = element_text(face = "bold"))
-```
-
-```{r policy-summary}
-show_table(data.frame(substance = unname(SUBSTANCES),
-                      n = vapply(POLICY, function(v) sum(!is.na(sl[[v]])), integer(1)),
-                      median = vapply(POLICY, function(v) median(sl[[v]], na.rm = TRUE), numeric(1)),
-                      mean = round(vapply(POLICY, function(v) mean(sl[[v]], na.rm = TRUE), numeric(1)), 2),
-                      sd = round(vapply(POLICY, function(v) sd(sl[[v]], na.rm = TRUE), numeric(1)), 2),
-                      `modal rule` = RULES[vapply(POLICY, function(v)
-                        as.integer(names(which.max(table(sl[[v]])))), integer(1))],
-                      check.names = FALSE))
-```
-
-### By group {.tabset}
-
-Mean rule with its 95% interval, per group. A group of fewer than ten
-respondents is drawn but its interval is wide.
-
-```{r policy-splits, results="asis", fig.height=4.5}
-for (v in names(SPLITS)) {
-  cat("\n\n#### ", SPLITS[[v]], "\n\n")
-  d <- data.frame(substance = factor(rep(unname(SUBSTANCES), each = nrow(sl)),
-                                     levels = rev(unname(SUBSTANCES))),
-                  rule = unlist(sl[POLICY], use.names = FALSE),
-                  group = rep(sl[[v]], length(POLICY)))
-  d <- d[!is.na(d$rule) & !is.na(d$group), ]
-  n_of <- table(sl[[v]])
-  levels(d$group) <- sprintf("%s (n = %d)", levels(d$group), as.integer(n_of[levels(d$group)]))
-  print(ggplot(d, aes(x = rule, y = substance, colour = group)) +
-    stat_summary(fun.data = mean_se, fun.args = list(mult = 1.96), position = position_dodge(width = 0.6),
-                 size = 0.3) +
-    scale_x_continuous(breaks = 1:9, labels = wrap(RULES, 12), limits = c(1, 9)) +
-    scale_colour_viridis_d(option = "mako", end = 0.8, name = SPLITS[[v]]) +
-    labs(x = NULL, y = NULL) +
-    policy_theme +
-    theme(axis.text.x = element_text(size = 6)))
+```{=html}
+<style>
+/* intro "box" shown at the top of every block */
+.block-box{
+  border:1px solid #d0d7de;
+  border-left:5px solid #3B6EA5;
+  background:#f6f8fa;
+  padding:10px 16px;
+  margin:12px 0 18px;
+  border-radius:5px;
 }
-```
-
-## The 1-7 statements
-
-One bar per statement, segmented into its seven answers, from *helemaal mee
-oneens* (left) to *helemaal mee eens* (right). Shown as asked, before reverse
-scoring; the tag gives the direction of the item in the item pool (Pro =
-agreeing favours liberalisation).
-
-```{r likert-bars, fig.height=8.5, fig.width=10}
-likert_meta <- rbind(data.frame(variable = SL_BELIEF_META$variable, block = "beliefs",
-                                subscale = SL_BELIEF_META$subscale,
-                                wording = SL_BELIEF_META$wording,
-                                direction = SL_BELIEF_META$direction),
-                     data.frame(variable = SL_GEDRAG_META$variable, block = "behaviour",
-                                subscale = "behaviour", wording = SL_GEDRAG_META$wording,
-                                direction = SL_GEDRAG_META$direction))
-likert_long <- do.call(rbind, lapply(seq_len(nrow(likert_meta)), function(i) {
-  v <- sl[[likert_meta$variable[i]]]
-  tab <- table(factor(v, levels = 1:7))
-  data.frame(likert_meta[i, ], answer = factor(1:7), share = as.numeric(tab) / sum(tab),
-             mean = mean(v, na.rm = TRUE), row.names = NULL)
-}))
-likert_long$label <- factor(
-  wrap(sprintf("[%s] %s", likert_long$direction, ascii(likert_long$wording)), 75),
-  levels = unique(wrap(sprintf("[%s] %s", likert_meta$direction, ascii(likert_meta$wording)), 75)))
-likert_long$subscale <- factor(likert_long$subscale, levels = unique(likert_meta$subscale))
-
-ggplot(likert_long, aes(x = share, y = label, fill = answer)) +
-  geom_col(position = position_stack(reverse = TRUE), width = 0.75,
-           colour = "white", linewidth = 0.2) +
-  facet_grid(subscale ~ ., scales = "free_y", space = "free_y") +
-  scale_fill_brewer(palette = "RdBu", direction = 1, labels = LIKERT, name = NULL) +
-  scale_y_discrete(limits = rev) +
-  scale_x_continuous(labels = scales::percent_format(accuracy = 1), expand = expansion(0)) +
-  labs(x = "share of respondents", y = NULL) +
-  policy_theme +
-  theme(axis.text.y = element_text(size = 6.5, lineheight = 0.85),
-        strip.text.y = element_text(angle = 0, hjust = 0, face = "bold"),
-        legend.position = "top", panel.grid = element_blank()) +
-  guides(fill = guide_legend(nrow = 1))
-```
-
-### By group {.tabset}
-
-Mean answer after reverse scoring, so that right is always the liberal end of
-the item, per group.
-
-```{r likert-splits, results="asis", fig.height=8, fig.width=9}
-scored <- paste0(likert_meta$variable, "_scored")
-for (v in names(SPLITS)) {
-  cat("\n\n#### ", SPLITS[[v]], "\n\n")
-  d <- data.frame(item = rep(scored, each = nrow(sl)),
-                  answer = unlist(sl[scored], use.names = FALSE),
-                  group = rep(sl[[v]], length(scored)))
-  d <- d[!is.na(d$answer) & !is.na(d$group), ]
-  d$label <- factor(wrap(ascii(WORDING[d$item]), 70),
-                    levels = rev(unique(wrap(ascii(WORDING[scored]), 70))))
-  print(ggplot(d, aes(x = answer, y = label, colour = group)) +
-    stat_summary(fun = mean, geom = "point", size = 1.8) +
-    scale_x_continuous(limits = c(1, 7), breaks = 1:7) +
-    scale_colour_viridis_d(option = "mako", end = 0.8, name = SPLITS[[v]]) +
-    labs(x = "mean, reverse scored (7 = liberal end)", y = NULL) +
-    policy_theme +
-    theme(axis.text.y = element_text(size = 6, lineheight = 0.85)))
+.block-box > :first-child{ margin-top:0; }
+.block-box > :last-child{ margin-bottom:0; }
+/* the SD / mean ordering toggle button */
+.sort-btn{
+  display:inline-block; margin-top:10px;
+  background:#3B6EA5; color:#fff; border:none;
+  padding:6px 12px; border-radius:4px; cursor:pointer; font-size:0.85em;
 }
+.sort-btn:hover{ background:#2e5985; }
+/* one chart per row, images scale to the page width */
+.plot-block{ display:flex; flex-direction:column; }
+.plot-item img{ max-width:100%; height:auto; }
+
+/* top-level tab bar */
+.tabbar{ position:sticky; top:0; z-index:20; background:#fff;
+  border-bottom:2px solid #3B6EA5; margin-bottom:14px; padding:6px 0; }
+.tabbtn{ background:#eef2f6; color:#33475b; border:1px solid #d0d7de;
+  border-bottom:none; padding:8px 16px; margin-right:4px; cursor:pointer;
+  border-radius:6px 6px 0 0; font-size:0.95em; }
+.tabbtn.active{ background:#3B6EA5; color:#fff; border-color:#3B6EA5; }
+
+/* Per-tab contents list, injected into the floating TOC sidebar. Styled to
+   match the tocify list that the report tab already shows there. */
+.pane-toc{ margin:0; padding:0; }
+.pane-toc li{ list-style:none; line-height:30px; text-indent:10px; }
+.pane-toc li.sub{ text-indent:24px; font-size:12px; }
+.pane-toc a{ display:block; color:inherit; text-decoration:none; }
+.pane-toc li.active{ background:#3B6EA5; border-color:#3B6EA5; }
+.pane-toc li.active a{ color:#fff; }
+
+/* involvement browser */
+.iv-controls{ position:sticky; top:46px; z-index:15; background:#f6f8fa;
+  border:1px solid #d0d7de; border-radius:6px; padding:12px 16px; margin-bottom:16px; }
+
+/* Split buttons come in three families. Each carries its family's colour as a
+   thick left edge, and turns fully that colour when active, so it is always
+   clear which kind of split is on screen without reading the labels. The
+   colours match the chart palettes in descriptives_browser.js. */
+.split-row{ display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
+.fam-label{ font-size:0.72em; text-transform:uppercase; letter-spacing:0.06em;
+  font-weight:bold; margin-left:12px; margin-right:2px; }
+.fam-demo-txt{ color:#3B6EA5; }
+.fam-subst-txt{ color:#2E7D5B; }
+.fam-emo-txt{ color:#C51B7D; }
+.desc-split-btn{ border-left-width:4px !important; border-left-style:solid !important; }
+.fam-all{ border-left-color:#8a8a8a !important; }
+.fam-demo{ border-left-color:#3B6EA5 !important; }
+.fam-subst{ border-left-color:#2E7D5B !important; }
+.fam-emo{ border-left-color:#C51B7D !important; }
+.fam-all.active{ background:#8a8a8a !important; border-color:#8a8a8a !important; color:#fff !important; }
+.fam-demo.active{ background:#3B6EA5 !important; border-color:#3B6EA5 !important; color:#fff !important; }
+.fam-subst.active{ background:#2E7D5B !important; border-color:#2E7D5B !important; color:#fff !important; }
+.fam-emo.active{ background:#C51B7D !important; border-color:#C51B7D !important; color:#fff !important; }
+.iv-def-btn{ background:#eef2f6; border:1px solid #cfd6dd; color:#33475b;
+  padding:5px 10px; margin:2px; border-radius:4px; cursor:pointer; font-size:0.82em; }
+.iv-def-btn.active{ background:#3B6EA5; color:#fff; border-color:#3B6EA5; }
+.iv-sub-row{ margin-top:10px; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.iv-sub-row input[type=range]{ flex:1; min-width:160px; }
+.iv-navbtn{ background:#3B6EA5; color:#fff; border:none; border-radius:4px;
+  padding:4px 10px; cursor:pointer; }
+.iv-readout{ font-weight:bold; color:#2e5985; min-width:230px; }
+.iv-legend{ font-size:0.78em; color:#555; margin-top:8px; }
+.iv-belief{ margin:6px 0 14px; border-bottom:1px solid #eee; padding-bottom:10px; }
+.iv-title{ font-weight:bold; font-size:0.95em; margin-bottom:2px; }
+.iv-sub{ color:#777; font-size:0.82em; margin-bottom:2px; }
+</style>
 ```
 
-## Own use
-
-```{r use-bars, fig.height=3}
-use_long <- do.call(rbind, lapply(unname(SL_USE_RAW), function(v)
-  data.frame(item = USE_WORDING[[v]], level = factor(USE_LEVELS[sl[[v]] + 1], levels = USE_LEVELS))))
-use_long <- use_long[!is.na(use_long$level), ]
-ggplot(use_long, aes(y = item, fill = level)) +
-  geom_bar(position = position_fill(reverse = TRUE), width = 0.7) +
-  scale_fill_viridis_d(option = "mako", begin = 0.15, end = 0.85, name = NULL) +
-  scale_x_continuous(labels = scales::percent_format(accuracy = 1), expand = expansion(0)) +
-  labs(x = "share of respondents", y = NULL) +
-  policy_theme +
-  theme(legend.position = "top")
+```{=html}
+<div class="tabbar">
+  <button class="tabbtn active" id="tabbtn-report"
+          onclick="showTab('report')">Descriptive report</button>
+  <button class="tabbtn" id="tabbtn-involvement"
+          onclick="showTab('involvement')">Involvement &times; bimodality</button>
+  <button class="tabbtn" id="tabbtn-analysis"
+          onclick="showTab('analysis')">Analyses</button>
+  <button class="tabbtn" id="tabbtn-time"
+          onclick="showTab('time')">Invultijd</button>
+</div>
 ```
 
-## Emotions
-
-The share of respondents who ticked each feeling for each topic. More than one
-feeling per topic was allowed; *geen van deze* is the share who ticked none.
-
-```{r emotion-heatmap, fig.height=3.6, fig.width=7}
-emo <- data.frame(topic = factor(EMO_TOPIC_NL[EMO_TOPICS[SL_EMOTION_GRID$topic]],
-                                 levels = rev(EMO_TOPIC_NL)),
-                  answer = factor(EMO_ANSWER_NL[EMO_ANSWERS[SL_EMOTION_GRID$answer]],
-                                  levels = EMO_ANSWER_NL),
-                  share = vapply(SL_EMOTION_GRID$variable, function(v) mean(sl[[v]], na.rm = TRUE),
-                                 numeric(1)))
-ggplot(emo, aes(answer, topic, fill = share)) +
-  geom_tile(colour = "white") +
-  geom_text(aes(label = sprintf("%.0f%%", 100 * share)), size = 3,
-            colour = ifelse(emo$share > 0.45, "white", "grey15")) +
-  scale_fill_viridis_c(option = "mako", direction = -1, limits = c(0, 1), guide = "none") +
-  labs(x = NULL, y = NULL) +
-  policy_theme +
-  theme(panel.grid = element_blank())
+```{=html}
+<div class="block-box" style="margin-top:0">
+<strong>This report describes the soft launch of the main study.</strong> The
+panel agency fielded the questionnaire on 14 October 2026; the completed
+interviews are analysed, with the same charts, tables and splits as the pilot
+report.
+<br><br>
+<strong>What changed from the pilots.</strong> The main study has 18 belief
+statements in four blocks, three behaviour items, nine policy rules instead of
+seven, own use for four substance groups instead of nine substances, an emotion
+question about six topics without <em>hoop</em>, and five involvement sliders.
+The demographics are the agency's recodes; only age carries labels, because only
+age can be checked against the QSF.
+<br><br>
+<strong>Read the split buttons with the group sizes.</strong> Every descriptive
+chart can be broken down by the agency's demographics, by substance use and by
+support for regulating MDMA. With about a hundred respondents, most groups are
+small.
+</div>
 ```
 
-```{r emotion-ticks}
-ticked <- rowSums(sl[SL$BLOCKS$emotions], na.rm = TRUE)
-show_table(setNames(as.data.frame(table(ticked)), c("feelings ticked over all topics", "n")))
+```{=html}
+<div class="tabpane" id="pane-report">
 ```
 
-## Involvement
-
-```{r involvement-hist, fig.height=6}
-inv_long <- data.frame(item = factor(rep(wrap(ascii(INVOLVEMENT_WORDING), 50), each = nrow(sl)),
-                                     levels = wrap(ascii(INVOLVEMENT_WORDING), 50)),
-                       value = unlist(sl[SL_INVOLVEMENT_RAW], use.names = FALSE))
-ggplot(inv_long[!is.na(inv_long$value), ], aes(value)) +
-  geom_histogram(binwidth = 5, boundary = 0, fill = "#3B6EA5", colour = "white") +
-  facet_wrap(~ item, ncol = 2) +
-  labs(x = "slider position (0-100)", y = "respondents") +
-  policy_theme +
-  theme(strip.text = element_text(size = 7.5))
+```{r child = 'sections/descriptives.Rmd'}
 ```
 
-How the five sliders correlate (Pearson, pairwise complete):
-
-```{r involvement-cor}
-round(cor(sl[SL_INVOLVEMENT_RAW], use = "pairwise.complete.obs"), 2)
+```{=html}
+</div> <!-- end pane-report -->
 ```
 
-# Involvement × bimodality
-
-Does a more involved respondent hold a more polarised view? The analysis is the
-one of the pilot reports, R/involvement.R, which follows Hoffstadt et al. (2025)
-with the authors' own code: respondents are split into involvement quartiles
-(`split_involvement()`), the modality of each item within each quartile is
-estimated with ReMoDe, and each quartile is classed as not, weakly or strongly
-polarised (their figure 3). The score counts how many of their six indicators
-of "involvement polarises this item" hold when the lowest and highest quartile
-are compared (their table 3).
-
-Two departures from the pilots. The jackknife stability check is off, so no
-classification is marked stable or unstable. And the policy items enter on
-their own nine rules, which the pilots had to bin from a slider.
-
-```{r involvement-analysis, cache=TRUE, cache.extra=tools::md5sum(c(SOFT_LAUNCH_CSV, here("soft_launch", "R", "soft_launch_data.R")))}
-# Sourced here, without `pilot` in scope, so its pilot caller does not run and
-# only build_involvement_data() and its helpers are defined.
-source(here("R", "involvement.R"))
-inv <- c(as.list(sl[SL_INVOLVEMENT_RAW]), list(combined = sl$betrokkenheid_mean))
-def_labels <- c(as.list(INVOLVEMENT_WORDING[SL_INVOLVEMENT_RAW]),
-                list(combined = "Alle vijf samen (gemiddelde)"))
-iv_beliefs <- build_involvement_data(
-  items = as.matrix(sl[BELIEFS_RAW]), inv = inv, def_labels = def_labels,
-  valid_codes = 1:7, scale_labels = LIKERT,
-  titles = as.list(setNames(SL_BELIEF_META$wording, BELIEFS_RAW)), stability = FALSE)
-iv_policy <- build_involvement_data(
-  items = as.matrix(sl[POLICY]), inv = inv, def_labels = def_labels,
-  valid_codes = 1:9, scale_labels = RULES_NL,
-  titles = as.list(setNames(unname(SUBSTANCES), POLICY)), stability = FALSE)
+```{=html}
+<div class="tabpane" id="pane-involvement" style="display:none">
 ```
 
-```{r involvement-table}
-iv_table <- function(iv) do.call(rbind, lapply(iv$beliefs, function(b)
-  do.call(rbind, lapply(iv$defs, function(dn) {
-    cr <- b$crit[[dn]]
-    data.frame(item = b$title, involvement = dn, score = cr$score,
-               low = iv$polNames[cr$polLow + 1], high = iv$polNames[cr$polHigh + 1])
-  }))))
-iv_all <- rbind(iv_table(iv_beliefs), iv_table(iv_policy))
-show_table(iv_all[iv_all$involvement == "combined", c("item", "score", "low", "high")],
-           caption = paste("Mean of the five involvement items: polarisation class of",
-                           "the lowest and highest quartile, and the number of the six",
-                           "indicators that hold."))
+```{r child = 'sections/involvement.Rmd'}
 ```
 
-```{r involvement-table-all, results="asis"}
-cat("<details><summary><b>Every involvement definition</b></summary>\n")
-cat(knitr::kable(iv_all, format = "html", row.names = FALSE,
-                 table.attr = 'class="table table-condensed"'), "\n</details>\n")
+```{=html}
+</div> <!-- end pane-involvement -->
 ```
 
-### Distributions per quartile, combined involvement
-
-```{r involvement-plot, fig.height=20, fig.width=9}
-iv_long <- function(iv, codes) do.call(rbind, lapply(iv$beliefs, function(b)
-  do.call(rbind, lapply(seq_along(b$states$combined), function(g) {
-    s <- b$states$combined[[g]]
-    data.frame(item = b$title, quartile = sprintf("Q%d (n = %d)", g, s$n),
-               q = g, code = codes, prop = s$prop,
-               mode = codes %in% codes[s$modePos])
-  }))))
-pl <- rbind(transform(iv_long(iv_beliefs, 1:7), scale = "1-7"),
-            transform(iv_long(iv_policy, 1:9), scale = "1-9"))
-pl$item <- factor(wrap(ascii(pl$item), 38), levels = unique(wrap(ascii(pl$item), 38)))
-ggplot(pl, aes(code, prop, fill = mode)) +
-  geom_col(width = 0.85) +
-  facet_grid(item ~ q, labeller = labeller(q = as_labeller(function(x) paste("quartile", x)))) +
-  scale_fill_manual(values = c(`FALSE` = "grey70", `TRUE` = "#C51B7D"),
-                    labels = c("", "ReMoDe mode"), name = NULL) +
-  scale_x_continuous(breaks = 1:9) +
-  labs(x = "answer (1-7 statements, 1-9 policy rules)", y = "% of the quartile") +
-  policy_theme +
-  theme(strip.text.y = element_text(angle = 0, hjust = 0, size = 6),
-        axis.text = element_text(size = 5.5), legend.position = "top")
+```{=html}
+<div class="tabpane" id="pane-analysis" style="display:none">
 ```
 
-# Analyses
+```{r child = 'sections/policy_profiles.Rmd'}
+```
 
-## Within-block correlations
+```{r child = 'sections/correlations.Rmd'}
+```
 
-Spearman correlations within each block, raw items. Pairs with
-$|r| \ge .5$ are outlined: candidates for redundancy (Burger et al., 2022).
+```{r child = 'sections/pca.Rmd'}
+```
 
-```{r correlations, results="asis", fig.height=6.2, fig.width=9.5}
-CORR_BLOCKS <- list(Beliefs = BELIEFS_RAW, Behaviour = GEDRAG_RAW,
-                    `Substance use` = unname(SL_USE_RAW),
-                    `Policy preference` = unname(POLICY),
-                    Involvement = SL_INVOLVEMENT_RAW)
-for (b in names(CORR_BLOCKS)) {
-  cols <- CORR_BLOCKS[[b]]
-  R <- cor(sl[cols], use = "pairwise.complete.obs", method = "spearman")
-  labels <- paste0(seq_along(cols), ". ", ascii(WORDING[cols]))
-  long <- expand.grid(row = seq_along(cols), col = seq_along(cols))
-  long$r <- R[cbind(long$row, long$col)]
-  long <- long[long$row >= long$col, ]
-  long$flag <- abs(long$r) >= 0.5 & long$row != long$col
-  long$row_lab <- factor(labels[long$row], levels = rev(labels))
-  cat("\n\n### ", b, " (", sum(long$flag), " pairs with |r| >= .5)\n\n", sep = "")
-  print(ggplot(long, aes(factor(col), row_lab, fill = r)) +
-    geom_tile(colour = "white") +
-    geom_tile(data = long[long$flag, ], colour = "black", fill = NA) +
-    geom_text(aes(label = ifelse(row == col, "", sub("^(-?)0", "\\1", sprintf("%.2f", r)))),
-              size = 2.3) +
-    scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B", limits = c(-1, 1)) +
-    scale_y_discrete(labels = function(x) wrap(x, 60)) +
-    labs(x = NULL, y = NULL) +
-    theme_minimal(base_size = 9) +
-    theme(axis.text.y = element_text(size = 7, lineheight = 0.9), panel.grid = element_blank()))
+```{r child = 'sections/survey_factors.Rmd'}
+```
+
+```{r child = 'sections/linearity.Rmd'}
+```
+
+```{r child = 'sections/network.Rmd'}
+```
+
+```{r child = 'sections/linear_models.Rmd'}
+```
+
+```{r child = 'sections/references_analysis.Rmd'}
+```
+
+```{=html}
+</div> <!-- end pane-analysis -->
+```
+
+```{=html}
+<div class="tabpane" id="pane-time" style="display:none">
+```
+
+```{r child = 'sections/time.Rmd'}
+```
+
+```{=html}
+</div> <!-- end pane-time -->
+```
+
+
+
+<script>
+/* ---- top-level tabs ---- */
+function showTab(name){
+  ['report','involvement','analysis','time'].forEach(function(t){
+    document.getElementById('pane-' + t).style.display =
+      (t === name) ? '' : 'none';
+    document.getElementById('tabbtn-' + t).classList.toggle('active', t === name);
+  });
+  if(window.showPaneToc) showPaneToc(name);
 }
-```
 
-## Principal components per block
+/* ---- a contents list in the sidebar for every tab ----
+   tocify builds ONE flat TOC for the whole document: its hierarchy runs
+   straight through the tab boundaries, so while the report tab was open the
+   sidebar listed the analysis and appendix sections too, and on the other tabs
+   those sections were nested under a report heading and unreachable.
+   Rather than fight tocify's tree, EVERY pane - the report included - gets its
+   own list built from its own headings, and tocify's own lists stay hidden.
+   Each tab then shows exactly its own sections and nothing else.
 
-The same Spearman matrices, decomposed (R/soft_launch_pca.R, which carries the
-pilots' PCA.R decisions over): retention by parallel analysis, oblimin
-rotation, membership at $|\lambda| \ge .40$. Blocks of fewer than five items get
-one unrotated component. Beliefs and policy are fitted on the reverse-scored
-copies, so a loading's sign means the same thing on every item; painkillers are
-left out of the policy block as a scale check.
+   Headings only appear here if they carry an id. Pandoc gives one to every
+   markdown heading; the raw-HTML <h1>/<h2> that open each pane have theirs
+   written out by hand for that reason. */
+(function(){
+  var toc = document.getElementById('TOC');
+  if(!toc) return;
 
-```{r pca, results="asis"}
-PCA_BLOCKS <- list(Beliefs = SL$BLOCKS$beliefs, Behaviour = SL$BLOCKS$behaviour,
-                   `Substance use` = SL$BLOCKS[["own use"]],
-                   `Policy preference` = unname(POLICY[setdiff(names(POLICY), "pijnstillers")]),
-                   Involvement = SL$BLOCKS$involvement)
-for (b in names(PCA_BLOCKS)) {
-  fit <- pca_block(sl[PCA_BLOCKS[[b]]])
-  cat("\n\n### ", b, "\n\n", sep = "")
-  cat(sprintf(paste("%d items, n = %d complete cases. First eigenvalues: %s.",
-                    "Parallel analysis: %s; components fitted: %d. KMO: %s.\n\n"),
-              ncol(fit$R), fit$n, paste(sprintf("%.2f", head(fit$eigen, 4)), collapse = ", "),
-              if (fit$thin) "not run (fewer than five items)" else fit$k_pa, fit$k,
-              if (is.na(fit$kmo)) "-" else sprintf("%.2f", fit$kmo)))
-  tab <- data.frame(item = ascii(WORDING[rownames(fit$loadings)]),
-                    round(fit$loadings, 2), member = fit$primary, check.names = FALSE)
-  cat(knitr::kable(tab, row.names = FALSE), sep = "\n")
-  if (!is.null(fit$phi)) {
-    cat("\n\nComponent correlations:\n\n")
-    cat(knitr::kable(round(fit$phi, 2)), sep = "\n")
+  function build(pane){
+    var heads = pane.querySelectorAll('h1:not(.toc-ignore), h2:not(.toc-ignore)');
+    var ul = document.createElement('ul');
+    ul.className = 'pane-toc list-group';
+    ul.style.display = 'none';
+    heads.forEach(function(h){
+      if(!h.id) return;
+      var a = document.createElement('a');
+      a.href = '#' + h.id;
+      a.textContent = h.textContent.replace(/\s+/g, ' ').trim();
+      var li = document.createElement('li');
+      li.className = 'list-group-item' + (h.tagName === 'H2' ? ' sub' : '');
+      li.appendChild(a);
+      ul.appendChild(li);
+    });
+    if(!ul.children.length) return null;   // a pane without headings: no list
+    toc.appendChild(ul);
+    return ul;
   }
-}
+
+  var lists = {};
+  ['report','involvement','analysis','time'].forEach(function(t){
+    lists[t] = build(document.getElementById('pane-' + t));
+  });
+
+  var current = null;
+  window.showPaneToc = function(name){
+    // tocify emits one top-level <ul> PER h1, not a single tree, and none of
+    // them is wanted now that every pane has its own list. They are hidden
+    // HERE rather than once at setup: this script runs while the document is
+    // still parsing, and tocify does not build those <ul>s until jQuery's
+    // ready event, so anything hidden at setup would simply reappear.
+    toc.querySelectorAll(':scope > ul:not(.pane-toc)').forEach(function(u){
+      u.style.display = 'none';
+    });
+    Object.keys(lists).forEach(function(t){
+      if(lists[t]) lists[t].style.display = (t === name) ? '' : 'none';
+    });
+    current = lists[name] || null;
+    // a pane with no headings at all gets no sidebar
+    toc.style.display = current ? '' : 'none';
+    mark();
+  };
+
+  // the report tab is the one open on load; wait for tocify to have built its
+  // lists before hiding them
+  window.addEventListener('load', function(){ showPaneToc('report'); });
+
+  // highlight the section currently at the top of the screen, the way tocify
+  // does on the report tab
+  function mark(){
+    if(!current) return;
+    var items = current.querySelectorAll('li'), best = -1;
+    items.forEach(function(li, i){
+      var h = document.getElementById(li.querySelector('a').getAttribute('href').slice(1));
+      if(h && h.getBoundingClientRect().top <= 120) best = i;
+    });
+    items.forEach(function(li, i){ li.classList.toggle('active', i === best); });
+  }
+  window.addEventListener('scroll', mark);
+})();
+
+/* ---- involvement bimodality browser ----
+   Moved to involvement_browser.js and inlined by
+   sections/involvement.Rmd, which is where its data comes from. */
+
+</script>
 ```
 
-## Policy on own use
-
-Mean policy rule per level of own use of the substance's group, with the
-straight line fitted through the answers (dashed). The gap between the two is
-the deviation from linearity.
-
-```{r trend, fig.height=7}
-trend <- do.call(rbind, lapply(names(USE_OF_SUBSTANCE), function(s) {
-  d <- data.frame(substance = unname(SUBSTANCES[s]),
-                  use = sl[[USE_OF_SUBSTANCE[[s]]]], policy = sl[[POLICY[[s]]]])
-  d[complete.cases(d), ]
-}))
-trend$substance <- factor(trend$substance, levels = unname(SUBSTANCES[names(USE_OF_SUBSTANCE)]))
-ggplot(trend, aes(use, policy)) +
-  geom_jitter(width = 0.15, height = 0.15, colour = "grey70", alpha = 0.4, size = 0.7) +
-  geom_smooth(method = "lm", formula = y ~ x, se = FALSE, linetype = "dashed",
-              colour = "grey30", linewidth = 0.5) +
-  stat_summary(fun = mean, geom = "line", colour = "#3486A5") +
-  stat_summary(fun.data = mean_se, colour = "#3486A5", size = 0.3) +
-  facet_wrap(~ substance, ncol = 3) +
-  scale_x_continuous(breaks = 0:3, labels = c("nooit", "niet\nlaatste jr", "wel eens", "vaak")) +
-  scale_y_continuous(breaks = 1:9) +
-  labs(x = "own use of the substance group", y = "policy rule (1 = ban, 9 = free sale)") +
-  policy_theme
-```
-
-```{r trend-table}
-# One test per substance: does a free-shape model of use beat the straight
-# line? An F test of the factor against the linear term (deviation from
-# linearity).
-show_table(do.call(rbind, lapply(split(trend, trend$substance), function(d) {
-  lin  <- lm(policy ~ use, d)
-  free <- lm(policy ~ factor(use), d)
-  a <- anova(lin, free)
-  data.frame(substance = as.character(d$substance[1]), n = nrow(d),
-             slope = round(coef(lin)[["use"]], 2),
-             `linear p` = signif(summary(lin)$coefficients["use", 4], 2),
-             `deviation F` = round(a$F[2], 2), `deviation p` = signif(a$`Pr(>F)`[2], 2),
-             check.names = FALSE)
-})))
-```
-
-# Invultijd
-
-Completion time is the agency's interview duration, from start to end, for the
-completers. Nothing is capped; where the spread makes a plot unreadable the
-axis is logged.
-
-```{r time-distribution}
-dur <- sl$duration_min
-show_table(data.frame(t(round(quantile(dur, c(0, 0.1, 0.25, 0.5, 0.75, 0.9, 1)), 1)),
-                      check.names = FALSE),
-           caption = "Completion time in minutes, quantiles.")
-```
-
-```{r time-histogram, fig.height=3.4}
-ggplot(data.frame(dur), aes(dur)) +
-  geom_histogram(bins = 30, fill = "#3B6EA5", colour = "white") +
-  scale_x_log10(breaks = c(2, 5, 10, 20, 60, 300, 1200)) +
-  labs(x = "minutes (log scale)", y = "respondents") +
-  policy_theme
-```
-
-## Response patterns against time
-
-The careless-responding measures of R/time_analysis.R over the 21 statements,
-each against log duration (Spearman, with a 95% interval). `geen_mening` counts
-policy rules left without an answer.
-
-```{r time-patterns}
-patterns <- response_patterns(sl, c(BELIEFS_RAW, GEDRAG_RAW), unname(POLICY),
-                              SCALE_MIN, SCALE_MAX)
-# The slider default of 50 has no counterpart on the nine-rule scale.
-patterns$slider_default <- NULL
-show_table(correlate_with_duration(patterns, sl$duration_sec))
-```
-
-```{r time-patterns-plot, fig.height=3.6}
-ggplot(data.frame(dur, sd = patterns$sd_likert, run = patterns$longest_run),
-       aes(dur, sd)) +
-  geom_point(alpha = 0.6, colour = "#3B6EA5") +
-  scale_x_log10() +
-  labs(x = "minutes (log scale)", y = "within-respondent SD over the 21 statements") +
-  policy_theme
-```
-
-## Does speed cost data quality?
-
-Equal-sized speed groups, and the reliability of the 18 reverse-scored belief
-items within each.
-
-```{r time-quality}
-show_table(quality_by_speed(sl[SL$BLOCKS$beliefs], dur))
-```
-
-## Who takes longer
-
-```{r time-groups}
-show_table(do.call(rbind, lapply(names(SPLITS), function(v)
-  duration_by_group(dur, sl[[v]], SPLITS[[v]]))))
-```
-
-```{r time-age, fig.height=3.4}
-ggplot(sl, aes(age_cont, duration_min)) +
-  geom_point(alpha = 0.6, colour = "#3B6EA5") +
-  geom_smooth(method = "loess", formula = y ~ x, se = FALSE, colour = "grey30") +
-  scale_y_log10() +
-  labs(x = "age", y = "minutes (log scale)") +
-  policy_theme
+```{r dataset-checks, echo=TRUE}
+# Invariants of the analysis dataset. These are cheap and they fail the knit
+# loudly, which is what you want if new data or a reworded question ever
+# breaks an assumption the rest of the report is built on.
+stopifnot(
+  # one row per analysed respondent, no duplicates
+  nrow(pilot) == n_pilot,
+  !anyDuplicated(pilot$ResponseId),
+  # every item block is present and complete
+  all(item_meta$variable %in% names(pilot)),
+  all(paste0(item_meta$variable, "_scored") %in% names(pilot)),
+  all(POLICY_COLUMNS %in% names(pilot)),
+  length(select_items("betrokkenheid",   names(pilot))) == 5L,
+  length(subst_cols) == 4L,
+  # reverse-scoring is its own inverse on the flipped items, and a no-op elsewhere
+  all.equal(pilot[[reverse_cols[1]]],
+            (SCALE_MIN + SCALE_MAX) - pilot[[paste0(reverse_cols[1], "_scored")]]),
+    # an item the pool calls "Pro" is not flipped: its _scored copy is the raw
+  # answer. Taken from item_meta rather than named, because the two pilots do
+  # not share item names.
+  identical(pilot[[item_meta$variable[item_meta$reverse_coded == "no"][1]]],
+            pilot[[paste0(item_meta$variable[item_meta$reverse_coded == "no"][1],
+                          "_scored")]]),
+  # the file a network analysis will load is exactly the dataset used here,
+  # on the columns the data layer wrote: the profiles section adds
+  # `policy_class` to `pilot` afterwards
+  identical(readRDS(here("Data", PILOT_RDS)),
+            pilot[names(readRDS(here("Data", PILOT_RDS)))])
+)
+cat("`pilot`:", nrow(pilot), "respondents x", ncol(pilot),
+    "columns - all checks passed.\n")
 ```
 
 # Reproducibility
 
-```{r session-info}
+```{r session-info, echo=TRUE}
 sessioninfo::session_info()
 ```
