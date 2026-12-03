@@ -1,6 +1,6 @@
 ---
-title: "Soft launch inspection: descriptive plots per survey item"
-subtitle: "Attitudes towards drug policy -- main study, soft launch of 14 October 2026"
+title: "Main study inspection: descriptive plots per survey item"
+subtitle: 'Attitudes towards drug policy -- `r if (identical(getOption("soft_launch.dataset"), "full")) "full main study, delivered 22 October 2026" else "soft launch of 14 October 2026"`'
 author: "Timo van Ommeren"
 date: "`r format(Sys.Date(), '%d %B %Y')`"
 output:
@@ -26,6 +26,12 @@ knitr::opts_chunk$set(
   dev = if (requireNamespace("svglite", quietly = TRUE)) "svglite" else "svg"
 )
 
+# One cache per delivery, and every cached chunk keyed to the data it read: a
+# chunk cached on the soft launch must never be served on the full data.
+SL_DATASET_FOR_CACHE <- getOption("soft_launch.dataset", "soft_launch")
+knitr::opts_chunk$set(cache.path = paste0("descriptive_plots_cache/",
+                                          SL_DATASET_FOR_CACHE, "/"))
+
 # here::here() anchors every path to the project root (found via .git/.here),
 # so this knits and also runs chunk-by-chunk from a fresh session.
 library(here)
@@ -37,6 +43,7 @@ library(here)
 # under the names the pilot layers export, so nothing else in this document
 # reads the export. Each section sources it again; the second call is a no-op.
 source(here("soft_launch", "R", "soft_launch_layer.R"))
+knitr::opts_chunk$set(cache.extra = tools::md5sum(unlist(SL_DELIVERY[c("completed", "in_progress")])))
 ```
 
 
@@ -134,10 +141,10 @@ source(here("soft_launch", "R", "soft_launch_layer.R"))
 
 ```{=html}
 <div class="block-box" style="margin-top:0">
-<strong>This report describes the soft launch of the main study.</strong> The
-panel agency fielded the questionnaire on 14 October 2026; the completed
-interviews are analysed, with the same charts, tables and splits as the pilot
-report.
+<strong>This report describes the main study: the `r if (identical(getOption("soft_launch.dataset"), "full")) "full main study, delivered 22 October 2026" else "soft launch of 14 October 2026"`.</strong>
+The completed interviews are analysed, with the same charts, tables and splits
+as the pilot report. The full delivery also carries survey weights; nothing in
+this report is weighted.
 <br><br>
 <strong>What changed from the pilots.</strong> The main study has 18 belief
 statements in four blocks, three behaviour items, nine policy rules instead of
@@ -148,8 +155,7 @@ age can be checked against the QSF.
 <br><br>
 <strong>Read the split buttons with the group sizes.</strong> Every descriptive
 chart can be broken down by the agency's demographics, by substance use and by
-support for regulating MDMA. With about a hundred respondents, most groups are
-small.
+support for regulating MDMA. Read every split with the group sizes beside it.
 </div>
 ```
 

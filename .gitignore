@@ -89,3 +89,8 @@ soft_launch/*_cache/
 soft_launch/figures/
 
 soft_launch/cache/
+
+# ---- The panel agency's full main-study delivery (respondent-level) ---------
+NLOZ26-10_Attitudes_Drugsbeleid/
+NLOZ26-10_Attitudes_Drugsbeleid.zip
+soft_launch/full_data/

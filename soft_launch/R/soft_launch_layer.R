@@ -94,19 +94,37 @@ for (v in POLICY_COLUMNS) all_rows[[v]] <- policy_anchors$pos[all_rows[[v]]]
 
 
 # ---- Demographics --------------------------------------------------------------
-# age_7_rec is age_cont cut at the QSF's own bands - verified, not assumed.
+# age_7_rec carries the QSF's own seven bands - verified, not assumed. Against
+# age_cont where the delivery has it (the soft launch); the full delivery has
+# no age_cont, so there against the value labels in the agency's own .sav.
 age_scale <- qsf_scale("leeftijd", questions)
-stopifnot(all(all_rows$leeftijd ==
-              cut(all_rows$age_cont, c(-Inf, 24, 34, 44, 54, 64, 74, Inf), labels = FALSE)))
+if (!is.null(all_rows$age_cont)) {
+  stopifnot(all(all_rows$leeftijd ==
+                cut(all_rows$age_cont, c(-Inf, 24, 34, 44, 54, 64, 74, Inf), labels = FALSE)))
+} else {
+  sav_labels <- sav_value_labels(SL_DELIVERY$sav, "age_7_rec")[[1]]
+  stopifnot(identical(unname(sav_labels), as.numeric(age_scale$code)),
+            identical(gsub("[^0-9+]", "", names(sav_labels)),
+                      gsub("[^0-9+]", "", sub(" jaar of ouder", "+", age_scale$label))))
+}
 all_rows$leeftijd <- label_from_scale(all_rows$leeftijd, age_scale)
 
-# Every other recode as its raw code. A factor so the charts keep every code
-# that occurs, in numeric order.
+# The other four recodes. Where the delivery comes with the agency's .sav (the
+# full main study), its value labels name the codes; otherwise (the soft launch)
+# the raw codes are shown. A factor either way, so the charts keep every code
+# that occurs, in code order.
+DEMOGRAPHICS_LABELLED <- !is.null(SL_DELIVERY$sav)
 raw_code <- function(x) factor(x, levels = sort(unique(x[!is.na(x)])))
-all_rows$geslacht        <- raw_code(all_rows$geslacht)
-all_rows$opleiding       <- raw_code(all_rows$opleiding_3)
-all_rows$stedelijkheid   <- raw_code(all_rows$stedelijkheid)
-all_rows$stemherinnering <- raw_code(all_rows$stem_herinnering)
+demo_source <- c(geslacht = "sex_rec", opleiding_3 = "edu_3_rec",
+                 stedelijkheid = "urb", stem_herinnering = "vote_recall_rec")
+demo_labels <- if (DEMOGRAPHICS_LABELLED) sav_value_labels(SL_DELIVERY$sav, demo_source)
+code_or_label <- function(column)
+  if (DEMOGRAPHICS_LABELLED) label_codes(all_rows[[column]], demo_labels[[demo_source[[column]]]])
+  else raw_code(all_rows[[column]])
+all_rows$geslacht        <- code_or_label("geslacht")
+all_rows$opleiding       <- code_or_label("opleiding_3")
+all_rows$stedelijkheid   <- code_or_label("stedelijkheid")
+all_rows$stemherinnering <- code_or_label("stem_herinnering")
 demo_cols <- c("leeftijd", "geslacht", "opleiding", "stedelijkheid", "stemherinnering")
 
 
@@ -121,10 +139,15 @@ wording <- c(
   INVOLVEMENT_WORDING,
   setNames(qsf_items("Q28", questions), EMOTION_TOPICS),
   leeftijd        = "Wat is je leeftijd? (age_7_rec)",
-  geslacht        = "Geslacht (sex_rec, code van het panelbureau)",
-  opleiding       = "Opleiding (edu_3_rec, code van het panelbureau)",
-  stedelijkheid   = "Stedelijkheid (urb, code van het panelbureau)",
-  stemherinnering = "Stemherinnering (vote_recall_rec, code van het panelbureau)")
+  geslacht        = "Geslacht (sex_rec)",
+  opleiding       = "Opleiding (edu_3_rec)",
+  stedelijkheid   = "Stedelijkheid (urb)",
+  stemherinnering = "Stemherinnering (vote_recall_rec)")
+# Said in the label when the codes are shown raw.
+if (!DEMOGRAPHICS_LABELLED)
+  wording[c("geslacht", "opleiding", "stedelijkheid", "stemherinnering")] <-
+    sub("[)]$", ", code van het panelbureau)",
+        wording[c("geslacht", "opleiding", "stedelijkheid", "stemherinnering")])
 stopifnot(identical(unname(wording[belief_cols]),
                     unname(unlist(lapply(c("beliefs_society", "beliefs_addiction",
                                            "beliefs_regulate", "beliefs_crime"),
@@ -195,7 +218,7 @@ n_complete   <- sum(complete.cases(raw_items))
 
 ANALYSIS_COLUMNS <- names(pilot)
 
-PILOT_RDS <- "softlaunch_analysis.rds"
+PILOT_RDS <- paste0("softlaunch_analysis_", SL_DATASET, ".rds")
 saveRDS(pilot, here("Data", PILOT_RDS))
 
 }

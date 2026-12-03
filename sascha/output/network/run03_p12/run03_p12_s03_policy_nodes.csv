@@ -1,0 +1,4 @@
+"node","mean_raw","sd_raw","skew_raw","skew_after"
+"cannabis",55.5,22.3,-0.76,0.02
+"MDMA",34,27,0.06,0.35
+"hard",19.6,20,0.81,0.41

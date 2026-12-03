@@ -1,5 +1,6 @@
 ---
-title: "network_analysis_per_block: emotions, soft launch"
+title: "network_analysis_per_block: emotions, main study"
+subtitle: '`r if (identical(getOption("soft_launch.dataset"), "full")) "full main study, delivered 22 October 2026" else "soft launch of 14 October 2026"`'
 author: "Timo van Ommeren"
 date: "`r format(Sys.Date(), '%d %B %Y')`"
 output:

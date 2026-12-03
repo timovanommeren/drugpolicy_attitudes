@@ -42,6 +42,30 @@ library(here)
 SOFT_LAUNCH_CSV <- here("Data", "kieskompas",
                         "NLOZ26-10_Timo_Drugsbeleid_toshare_261014(in).csv")
 
+# ---- Which delivery ---------------------------------------------------------
+# Two deliveries of the same questionnaire. The soft launch (14 October) is one
+# file with an InterviewState column. The full main study (22 October) comes as
+# two files - completed interviews, with survey weights, and interviews still
+# in progress - and carries no age_cont and no etn_* recodes. Its interviews
+# include the soft launch's.
+#
+# The reports read SL_DATASET, set with options(soft_launch.dataset = "full")
+# before rendering; the soft launch stays the default so an unchanged knit
+# reproduces what it did before.
+MAIN_STUDY_DIR <- here("NLOZ26-10_Attitudes_Drugsbeleid", "NLOZ26-10_Attitudes_Drugsbeleid")
+SL_DELIVERIES <- list(
+  soft_launch = list(completed   = SOFT_LAUNCH_CSV, in_progress = NULL, sav = NULL,
+                     label       = "soft launch of 14 October 2026"),
+  full        = list(completed   = file.path(MAIN_STUDY_DIR, "NLOZ26-10_Drugsbeleid_gedeeld_261022.csv"),
+                     in_progress = file.path(MAIN_STUDY_DIR, "NLOZ26-10_Drugsbeleid_in progress_gedeeld_261022.csv"),
+                     # the agency's SPSS copy of the completed file, whose
+                     # value labels document the demographic recodes
+                     sav         = file.path(MAIN_STUDY_DIR, "NLOZ26-10_Drugsbeleid_gedeeld_261022.sav"),
+                     label       = "full main study, delivered 22 October 2026"))
+SL_DATASET  <- getOption("soft_launch.dataset", "soft_launch")
+stopifnot(SL_DATASET %in% names(SL_DELIVERIES))
+SL_DELIVERY <- SL_DELIVERIES[[SL_DATASET]]
+
 
 # ---- The policy rules -------------------------------------------------------
 # Export column -> the pilots' substance key, so beleid_<key> lines up with the
@@ -194,10 +218,42 @@ SL_DEMOGRAPHICS <- c(age_cont = "age_cont", age_4_rec = "age_4", age_6_rec = "ag
                      vote_recall_rec = "stem_herinnering")
 
 
+# ---- Labels for the agency's codes ------------------------------------------
+# The CSV holds codes only. Where a delivery comes with the agency's .sav, its
+# value labels say what each code means, and the codes are labelled from them:
+# documented by the agency, not inferred. Only the codes that occur become
+# levels, in code order, as the raw codes did; a code the .sav does not label
+# stops the build rather than turning into NA.
+label_codes <- function(x, labels) {
+  present <- sort(unique(x[!is.na(x)]))
+  missing <- setdiff(present, unname(labels))
+  if (length(missing))
+    stop("no label in the .sav for code(s) ", paste(missing, collapse = ", "), call. = FALSE)
+  factor(x, levels = present, labels = names(labels)[match(present, unname(labels))])
+}
+
+sav_value_labels <- function(sav, variables) {
+  first <- haven::read_sav(sav, n_max = 1)
+  stats::setNames(lapply(variables, function(v) attr(first[[v]], "labels")), variables)
+}
+
+
 # ---- The dataset ------------------------------------------------------------
-soft_launch_data <- function(path = SOFT_LAUNCH_CSV) {
-  raw <- read.csv(path, na.strings = c("", " ", "NA"), fileEncoding = "UTF-8-BOM",
-                  check.names = FALSE, stringsAsFactors = FALSE)
+soft_launch_data <- function(path = SL_DELIVERY$completed,
+                             in_progress = SL_DELIVERY$in_progress) {
+  read <- function(f) read.csv(f, na.strings = c("", " ", "NA"), fileEncoding = "UTF-8-BOM",
+                               check.names = FALSE, stringsAsFactors = FALSE)
+  raw <- read(path)
+  # A delivery without an InterviewState column is a file of completed
+  # interviews; its unfinished interviews, if any, come in a file of their own.
+  if (is.null(raw$InterviewState)) raw$InterviewState <- rep("Completed", nrow(raw))
+  if (!is.null(in_progress)) {
+    open <- read(in_progress)
+    open$InterviewState <- rep("InProgress", nrow(open))
+    stopifnot(!any(open$InterviewId %in% raw$InterviewId))
+    for (v in setdiff(names(raw), names(open))) open[[v]] <- NA
+    raw <- rbind(raw, open[names(raw)])
+  }
 
   d <- data.frame(ResponseId   = raw$InterviewId,
                   state        = raw$InterviewState,
@@ -234,7 +290,10 @@ soft_launch_data <- function(path = SOFT_LAUNCH_CSV) {
   for (v in SL_INVOLVEMENT_RAW) d[[v]] <- raw[[v]]
   d$betrokkenheid_mean <- rowMeans(d[SL_INVOLVEMENT_RAW])
 
-  for (v in names(SL_DEMOGRAPHICS)) d[[SL_DEMOGRAPHICS[[v]]]] <- raw[[v]]
+  # A recode the delivery does not carry is left out rather than made up.
+  for (v in intersect(names(SL_DEMOGRAPHICS), names(raw))) d[[SL_DEMOGRAPHICS[[v]]]] <- raw[[v]]
+  # The full delivery's survey weights, carried along; nothing here weights yet.
+  if (!is.null(raw$weight)) d$weight <- raw$weight
 
   # ---- Derived groupings, for the descriptive splits ------------------------
   # The substance ladder of pilot 2 (codebook: substance_ladder): the heaviest
@@ -249,7 +308,9 @@ soft_launch_data <- function(path = SOFT_LAUNCH_CSV) {
 
   # Three broad age groups from the exact age. The agency's own four-band
   # recode (age_4) does not document its cut points.
-  d$age_group <- cut(d$age_cont, c(-Inf, 34, 54, Inf), labels = c("18-34", "35-54", "55+"))
+  d$age_group <- if (is.null(d$age_cont))
+    factor(rep(NA, nrow(d)), levels = c("18-34", "35-54", "55+")) else
+    cut(d$age_cont, c(-Inf, 34, 54, Inf), labels = c("18-34", "35-54", "55+"))
 
   # Beliefs and behaviour enter every model as their reverse-scored copies;
   # involvement as all five sliders; emotions as the topic x answer ticks

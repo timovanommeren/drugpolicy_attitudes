@@ -120,3 +120,39 @@ test_that("99 on a practice question is geen mening, set to missing", {
   expect_equal(out$all$oefen_koffie, c(8, NA, 8))
   expect_equal(out$n99[["oefenvraag_caffeine_1"]], 1)
 })
+
+test_that("the full delivery: completed and in-progress files are joined", {
+  # The 22 October delivery has no InterviewState column: completed and
+  # unfinished interviews come in two files, and the first has weights the
+  # second lacks.
+  d <- read.csv(raw_export(), check.names = FALSE)
+  d$InterviewState <- NULL
+  done <- d[1:2, ]; done$weight <- c(0.8, 1.2)
+  todo <- d[3, ]
+  f_done <- tempfile(fileext = ".csv"); write.csv(done, f_done, row.names = FALSE)
+  f_todo <- tempfile(fileext = ".csv"); write.csv(todo, f_todo, row.names = FALSE)
+  sl <- soft_launch_data(f_done, in_progress = f_todo)
+  expect_equal(sl$all$state, c("Completed", "Completed", "InProgress"))
+  expect_equal(sl$data$ResponseId, c("a", "b"))
+  expect_equal(sl$all$weight, c(0.8, 1.2, NA))
+})
+
+test_that("a delivery without age_cont has no age groups rather than failing", {
+  d <- read.csv(raw_export(), check.names = FALSE)
+  d$age_cont <- NULL
+  f <- tempfile(fileext = ".csv"); write.csv(d, f, row.names = FALSE)
+  out <- soft_launch_data(f)$all
+  expect_true(all(is.na(out$age_group)))
+  expect_false("age_cont" %in% names(out))
+})
+
+test_that("agency codes are labelled from the .sav, in code order, and a code without a label stops", {
+  labels <- c(Man = 1, Vrouw = 2)
+  x <- label_codes(c(2, 1, 2, NA), labels)
+  expect_equal(as.character(x), c("Vrouw", "Man", "Vrouw", NA))
+  expect_equal(levels(x), c("Man", "Vrouw"))
+  # only the codes that occur become levels, as with the raw codes
+  expect_equal(levels(label_codes(c(98, 1), c(D66 = 1, PVV = 2, `Niet-stemmers` = 98))),
+               c("D66", "Niet-stemmers"))
+  expect_error(label_codes(c(1, 3), labels), "no label")
+})

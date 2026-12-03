@@ -1,6 +1,6 @@
 ---
-title: "Data analysis: soft launch of the main study"
-subtitle: "Attitudes towards drug policy"
+title: "Data analysis: main study"
+subtitle: 'Attitudes towards drug policy -- `r if (identical(getOption("soft_launch.dataset"), "full")) "full main study, delivered 22 October 2026" else "soft launch of 14 October 2026"`'
 author: "Timo van Ommeren"
 date: "`r format(Sys.Date(), '%d %B %Y')`"
 output:
@@ -68,25 +68,31 @@ labeller <- function(v, wording, width = 46, order = v)
 
 ## Sample characteristics
 
-The soft launch was fielded by the panel agency on 14 October 2026.
+The data are the `r SL_DELIVERY$label`.
 `r nrow(SL$all)` people started the questionnaire and `r nrow(sl)` completed
 it; the analyses below use the completers. Respondents who stopped part-way are
 described in the descriptive report.
 
 ```{r sample-characteristics}
-# The agency's raw codes, named by their export column. The export carries no
-# codebook, so the codes are shown and not interpreted.
+# The agency's recodes, named by their export column. Where the delivery comes
+# with the agency's .sav, its value labels name the codes (the full main study);
+# otherwise the raw codes are shown and not interpreted (the soft launch).
 DEMOGRAPHICS <- c(leeftijd = "age_7_rec", geslacht = "sex_rec", opleiding_3 = "edu_3_rec",
                   stedelijkheid = "urb", stem_herinnering = "vote_recall_rec")
+sav_labels <- if (!is.null(SL_DELIVERY$sav)) sav_value_labels(SL_DELIVERY$sav, DEMOGRAPHICS)
 sample_table <- do.call(rbind, lapply(names(DEMOGRAPHICS), function(v) {
-  tab <- table(sl[[v]], useNA = "ifany")
+  x <- sl[[v]]
+  if (!is.null(sav_labels)) x <- label_codes(x, sav_labels[[DEMOGRAPHICS[[v]]]])
+  tab <- table(x, useNA = "ifany")
   data.frame(variable = DEMOGRAPHICS[[v]],
-             code = ifelse(is.na(names(tab)), "missing", names(tab)),
+             answer = ifelse(is.na(names(tab)), "missing", names(tab)),
              n = sprintf("%d (%.0f%%)", as.integer(tab), 100 * as.integer(tab) / sum(tab)))
 }))
 knitr::kable(sample_table, row.names = FALSE,
              caption = paste("Table 1. Sample characteristics, completers: the agency's",
-                             "raw codes per export column."))
+                             "recodes per export column,",
+                             if (is.null(sav_labels)) "as raw codes." else
+                               "labelled from the agency's .sav."))
 ```
 
 ## Descriptives

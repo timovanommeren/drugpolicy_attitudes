@@ -20,8 +20,8 @@ No scales are computed and no hypotheses are tested here.
 software and delivered one CSV of numeric codes. Question wording and answer
 labels are read from the main-study survey definition
 (`qsf/main_study_10_05_fixed.qsf`), in the order the agency numbered the
-columns. Where the QSF has no labels for a code &mdash; the agency's own
-demographic recodes &mdash; the raw code is shown under its export name.
+columns. The agency's own demographic recodes are not in the QSF:
+`r if (DEMOGRAPHICS_LABELLED) "their codes are labelled from the value labels in the agency's .sav file, which documents them" else "this delivery comes without a codebook, so the raw code is shown under its export name"`.
 
 **Where the data comes from.** `Data/kieskompas/` holds the agency's export, which
 carries no names or panel identifiers beyond an interview id; `Data/` is not
@@ -35,6 +35,11 @@ replaced with the actual record once available):
 
 - `Data/kieskompas/NLOZ26-10_Timo_Drugsbeleid_toshare_261014(in).csv` — the
   panel agency's export of the soft launch, fielded 14 October 2026.
+- `NLOZ26-10_Attitudes_Drugsbeleid/.../NLOZ26-10_Drugsbeleid_gedeeld_261022.csv`
+  and `..._in progress_gedeeld_261022.csv` — the full main study, delivered
+  22 October 2026: completed interviews (with survey weights) and unfinished
+  ones in two files. The soft launch's interviews are among them.
+- **This report was rendered from:** `r SL_DELIVERY$label`.
 - `qsf/main_study_10_05_fixed.qsf` — the main-study survey definition, used for
   item wording, answer labels and the positions of the nine policy rules
   (file mtime 2026-10-05).
@@ -174,10 +179,11 @@ fielded. Worth keeping in mind when reading everything below:
 - **The involvement block has five sliders in the export**, `betrokkenheid_1`,
   `_1b`, `_2`, `_2b` and `_3`; the QSF has the first, third and fifth. All five
   are analysed. 1b and 2b are shown under their variable names.
-- **Demographics are the agency's recodes.** `age_7_rec` equals `age_cont` cut at
-  the QSF's seven age bands for every respondent, so it carries those labels.
-  Sex, education, urbanisation and vote recall are shown as raw codes: the
-  export has no codebook for them.
+- **Demographics are the agency's recodes.** `age_7_rec` uses the QSF's seven age
+  bands, so it carries those labels: on the soft launch it equals `age_cont` cut
+  at those bands for every respondent, and the full delivery (which has no
+  `age_cont`) labels its codes with the same bands in the agency's `.sav`.
+  `r if (DEMOGRAPHICS_LABELLED) "Sex, education, urbanisation and vote recall carry the value labels of the agency's .sav." else "Sex, education, urbanisation and vote recall are shown as raw codes: this export has no codebook for them."`
 ::::
 
 ```{r excluded-by-id, echo=FALSE, results='asis'}
@@ -232,8 +238,7 @@ if (is.null(pilot$UserLanguage)) {
 :::: {.block-box}
 The respondent-background variables the agency delivered, shown as
 horizontal bars. These are a quick sanity check that the sample looks the way it
-should. Age carries the QSF's bands; the others are the agency's raw codes,
-because the export has no codebook for them.
+should. Age carries the QSF's bands; `r if (DEMOGRAPHICS_LABELLED) "the others carry the value labels of the agency's .sav." else "the others are the agency's raw codes, because this export has no codebook for them."`
 ::::
 
 ```{r background, fig.height=3}
@@ -293,7 +298,7 @@ MDMA slider) are excluded from that view and counted underneath it.
 
 **Group sizes.** The legend prints the *n* of every group beside its colour,
 and it is worth reading: the groups differ a great deal in size
-(vote-recall code `r n_links_code`: `r n_links`, code `r n_rechts_code`:
+(stemherinnering `r n_links_code`: `r n_links`, `r n_rechts_code`:
 `r n_rechts`), so a percentage in a small group
 rests on a handful of respondents and moves several points if one of them
 answers differently. Comparisons between the small groups are indicative at

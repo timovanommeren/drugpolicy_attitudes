@@ -76,9 +76,10 @@ cat('<strong>How the terms read.</strong> <em>leeftijd</em> is stored as an',
     '<em>ordered</em> factor of the seven QSF age bands, which R fits with',
     'polynomial contrasts, so the table carries <code>leeftijd.L</code>,',
     '<code>leeftijd.Q</code> and so on &mdash; trends across the bands. The',
-    'other four are the agency\'s raw codes, whose meaning the export does not',
-    'document; they enter as unordered factors, one term per code against the',
-    'lowest code, labelled with the code itself.\n<br><br>\n')
+    'other four enter as unordered factors, one term per answer against the',
+    'first,', if (DEMOGRAPHICS_LABELLED)
+      'labelled with the value labels of the agency\'s .sav.\n<br><br>\n' else
+      'labelled with the agency\'s raw code, whose meaning this export does not document.\n<br><br>\n')
 
 if (nrow(lm_data$demographic_frame) != nrow(lm_data$frame))
   cat('<strong>It has its own', nrow(lm_data$demographic_frame),
