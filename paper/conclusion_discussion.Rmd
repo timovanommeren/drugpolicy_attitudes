@@ -1,0 +1,47 @@
+---
+title: "Conclusion and discussion"
+subtitle: "Attitudes towards drug policy"
+author: "Timo van Ommeren"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    df_print: kable
+    code_folding: hide
+---
+
+# Conclusion
+
+- `[TODO: what the two pilots establish about the instrument]`
+
+# Discussion
+
+**What changes in the main study**
+
+- Painkillers were added as a check on the scale. They show a positive linear
+  relation with own use (appendix A). Include them as a proper substance in the
+  main study, with a belief item to measure it.
+  `[TODO: which belief item]`
+- The slider had 7 options in both pilots; the main study uses 9.
+  `[TODO: which two options are added, and why]`
+- Nicotine use was dichotomized after inspecting the data (appendix A).
+  `[TODO: how this is handled in the main study]`
+- The behaviour items do not overlap between the pilots. The main study uses one
+  questionnaire. `[TODO: which behaviour items it keeps]`
+
+**Limitations**
+
+- `[TODO: limitations]`
+
+**Further work**
+
+- Quantile regression might be applied to the sliders. For example, excise tax may explain more about differences in legal models (y > 50) than between illegal models (y < 50). (cite: https://pmc.ncbi.nlm.nih.gov/articles/PMC4054530/#b1)  
+
+### References
+
+- `[TODO: references cited in the discussion]`
+
+`[TODO: merge this list with the one in the methods once the paper is written]`

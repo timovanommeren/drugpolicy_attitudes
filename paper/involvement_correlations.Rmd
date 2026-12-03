@@ -1,0 +1,93 @@
+---
+title: "Involvement and the belief and behaviour items"
+subtitle: "Pooled pilots (n = 241), unscored items"
+date: "`r format(Sys.Date(), '%e %B %Y')`"
+output:
+  pdf_document:
+    latex_engine: pdflatex
+geometry: margin=2cm
+fontsize: 10pt
+header-includes:
+  - \usepackage{booktabs,longtable,array,colortbl,xcolor}
+  - \definecolor{pos}{HTML}{2B6CB0}
+  - \definecolor{neg}{HTML}{C05621}
+  - \renewcommand{\arraystretch}{1.15}
+---
+
+```{r setup, include = FALSE}
+# Render from the repository root:
+#   rmarkdown::render("paper/involvement_correlations.Rmd", output_dir = "out")
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+library(here)
+
+d  <- readRDS(here("Data", "pilots_analysis.rds"))
+cb <- read.csv(here("methods_results_pilots", "data", "codebook.csv"))
+lb <- read.csv(here("paper", "item_labels.csv"), na.strings = "")
+
+inv   <- c(exposure = "betrokkenheid_1", knowledge = "betrokkenheid_2", salience = "betrokkenheid_3",
+           mean = "betrokkenheid_mean")
+items <- lb$variable[!is.na(lb$variable)]            # the 28 belief and behaviour items, in label order
+
+r <- cor(d[items], d[inv], method = "spearman", use = "pairwise.complete.obs")
+p <- sapply(inv, \(v) sapply(items, \(x) cor.test(d[[x]], d[[v]], method = "spearman", exact = FALSE)$p.value))
+n <- sapply(items, \(x) sum(!is.na(d[[x]])))
+colnames(r) <- colnames(p) <- names(inv)
+
+wording <- \(v) cb$label[match(v, cb$variable)]
+esc     <- \(x) gsub("([&%$#_])", "\\\\\\1", x)
+num     <- \(x) sub("^(-?)0\\.", "\\1.", sprintf("%.2f", x))
+stars   <- \(p) strrep("*", (p < .05) + (p < .01) + (p < .001))
+# A cell: r with stars, shaded blue (positive) or orange (negative) by |r|.
+cell <- \(r, p) sprintf("\\cellcolor{%s!%d}%s$^{%s}$", ifelse(r < 0, "neg", "pos"),
+                        round(pmin(abs(r), .5) / .5 * 45), sub("^-", "$-$", num(r)), stars(p))
+
+# Items on which the three involvement items disagree by >= .25, and how many flip sign.
+spread <- apply(r[, 1:3], 1, \(x) diff(range(x)))
+dv     <- names(sort(spread[spread >= .25], decreasing = TRUE))
+n_opp  <- sum(apply(r[dv, 1:3], 1, \(x) any(x > .05) & any(x < -.05)))
+```
+
+## Should involvement be one score or three?
+
+The three involvement items ask different things: **exposure** (*`r wording(inv[1])`*), **knowledge** (*`r wording(inv[2])`*) and **salience** (*`r wording(inv[3])`*). They correlate only moderately with each other, and exposure and salience hardly at all:
+
+```{r intercor, results = "asis"}
+ri <- cor(d[inv], method = "spearman", use = "pairwise.complete.obs")
+rp <- cor(r)                                          # how alike the three columns of the main table are
+row <- \(m, i) paste(c(names(inv)[i], sapply(1:4, \(j) if (j == i) "--" else num(m[i, j]))), collapse = " & ")
+cat("\\begin{center}\\begin{tabular}{lrrrr}\\toprule",
+    "& exposure & knowledge & salience & mean \\\\ \\midrule",
+    paste0(sapply(1:4, \(i) row(ri, i)), " \\\\"),
+    "\\bottomrule\\end{tabular}\\end{center}", sep = "\n")
+```
+
+What matters here is whether the three items relate to the belief and behaviour items in the same way. Across the 28 items, the column of correlations for exposure and the one for salience correlate only `r num(rp["exposure", "salience"])`; knowledge sits in between (`r num(rp["exposure", "knowledge"])` with exposure, `r num(rp["knowledge", "salience"])` with salience). The mean score tracks knowledge closely (`r num(rp["knowledge", "mean"])`) and says less about the other two.
+
+For most items the direction agrees and the mean is a fair summary. It is not for the items below, where the three involvement items differ by at least .25; in `r n_opp` of them they point in opposite directions:
+
+```{r divergent, results = "asis"}
+cat("\\begin{center}\\small\\begin{tabular}{l>{\\raggedright\\arraybackslash}p{8.2cm}rrrr}\\toprule",
+    "& Item & exposure & knowledge & salience & mean \\\\ \\midrule",
+    paste0(lb$label[match(dv, lb$variable)], " & ", esc(wording(dv)), " & ",
+           apply(sapply(1:4, \(j) cell(r[dv, j], p[dv, j])), 1, paste, collapse = " & "), " \\\\"),
+    "\\bottomrule\\end{tabular}\\end{center}", sep = "\n")
+```
+
+**So yes, for some items it makes a difference.** Exposure and salience point in opposite directions on reporting a dealer (xvii), and exposure and knowledge on legalisation being good for the treasury (xi). Asking about an unknown drug (J) goes with exposure and knowledge but not with salience, and harmless hard-drug use (x) with knowledge but not with exposure. In each case the mean averages a real difference away. The main table therefore reports the three items separately, with the mean alongside for reference.
+
+\newpage
+
+## Correlations with every belief and behaviour item
+
+Spearman correlations, pairwise complete. Items are **unscored**, so a correlation's sign follows the wording as asked: a positive $r$ means more involved respondents agree more with the statement. Labels are those of the item table (A–P) and of the items not in it (i–xviii); items asked in only one pilot have $n \approx 120$. Shading scales with $|r|$ (blue positive, orange negative); * $p < .05$, ** $p < .01$, *** $p < .001$, unadjusted.
+
+```{r main, results = "asis"}
+cat("\\small\\begin{longtable}{l>{\\raggedright\\arraybackslash}p{8.2cm}rrrrr}\\toprule",
+    "& Item & $n$ & exposure & knowledge & salience & mean \\\\ \\midrule\\endhead",
+    "\\bottomrule\\endfoot",
+    paste0(lb$label[match(items, lb$variable)], " & ", esc(wording(items)),
+           "\\newline{\\scriptsize\\color{gray}", esc(items), "} & ", n, " & ",
+           apply(sapply(1:4, \(j) cell(r[, j], p[, j])), 1, paste, collapse = " & "),
+           ifelse(items == "beliefs_harm_2", " \\\\ \\midrule", " \\\\")),
+    "\\end{longtable}", sep = "\n")
+```

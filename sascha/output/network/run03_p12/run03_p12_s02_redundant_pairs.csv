@@ -1,0 +1,5 @@
+"item_1","item_2","r","block_1","block_2","same_composite"
+"deterrence","youth_access",0.57,"belief","belief",FALSE
+"drugs_bad","help_seeking",0.54,"belief","belief",FALSE
+"less_crime","drugs_bad",0.51,"belief","belief",FALSE
+"drugs_bad","youth_access",0.51,"belief","belief",FALSE

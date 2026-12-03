@@ -1,0 +1,818 @@
+---
+title: "03 Quantile coverage"
+subtitle: "Attitudes towards drug policy: pilot report"
+author: "Timo van Ommeren"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    df_print: kable
+    code_folding: hide
+---
+
+```{r setup-03, include=FALSE}
+# Runs standalone and as a child of pilot_report.Rmd.
+library(ggplot2)
+library(here)
+library(quantreg)
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, dpi = 110)
+source(here("pilot_report", "R", "pilot_report.R"))
+REPORT <- pilot_report_data()
+list2env(REPORT, environment())
+```
+
+```{r heading-03, echo=FALSE, results="asis"}
+if (isTRUE(knitr::opts_knit$get("child"))) cat("# 03 Quantile coverage\n")
+```
+
+*Where on the slider do the item blocks explain it?*
+
+```{r quantile-settings}
+# A quantile is identified when fewer than this share of the answers sit on the
+# value the empirical quantile returns.
+ID_CUT <- 0.05
+ID_CUTS_SENSITIVITY <- c(0.02, 0.05, 0.10, 0.15)
+
+# Pointwise intervals of the quantile process, and of the least-squares line.
+LEVEL <- 0.90
+Z <- qnorm(1 - (1 - LEVEL) / 2)
+
+# Figure 3.2 draws two items per model against these three sliders; the item
+# selection of table 3.2 is computed over the same three, so the two agree by
+# construction. Figure 3.5 draws the same items against the other six.
+SHOWN <- c("alcohol", "cannabis", "heroine")
+ITEMS_PER_MODEL <- 2
+
+# The ends to which figure 3.2 carries a process whose identified quantiles
+# stop short of them.
+ENDS <- c(0.1, 0.9)
+
+# Group-penalised quantile regression: folds of the cross-validation, the
+# length of the lambda path, and the seed of the fold assignment.
+PENALTY_FOLDS <- 10
+PENALTY_NLAMBDA <- 30
+PENALTY_SEED <- 20260916
+
+# Everything estimated below is cached, keyed to the data and these settings.
+CACHE_03 <- here("pilot_report", "cache", "03_quantile_coverage.rds")
+CACHE_KEY_03 <- paste(tools::md5sum(here("Data", "export", "pilots_joined.csv")),
+                      ID_CUT, LEVEL, paste(SHOWN, collapse = ","), ITEMS_PER_MODEL,
+                      PENALTY_FOLDS, PENALTY_NLAMBDA, PENALTY_SEED, sep = "|")
+
+slider_label <- function(s) factor(unname(SUBSTANCES[s]), levels = ORDER)
+id_taus <- lapply(POLICY, function(v) identified(pilot[[v]], TAU19, ID_CUT))
+```
+
+## Model definition
+
+For quantile level $\tau \in (0, 1)$, slider $s$ and block $b$, the conditional
+quantile function of the slider is modelled as
+
+$$
+Q_{y_s}(\tau \mid \tilde x_i, D_i) = \beta_0(\tau) + \gamma(\tau) D_i +
+  \sum_{j \in B_b} \beta_j(\tau)\, \tilde x_{ij},
+$$
+
+with the blocks, items and pilot indicator of section 02 and the behaviour
+block again fitted within pilot, without $D_i$. The coefficients are estimated
+by minimising the asymmetrically weighted absolute residuals (Koenker &
+Bassett, 1978),
+
+$$
+\hat\beta(\tau) = \arg\min_{\beta} \sum_{i \in S_{sb}}
+  \rho_\tau\!\left(y_{is} - \beta_0 - \gamma D_i - \sum_{j \in B_b} \beta_j \tilde x_{ij}\right),
+\qquad \rho_\tau(u) = u\,\big(\tau - \mathbb{1}[u < 0]\big),
+$$
+
+with the Frisch–Newton interior-point algorithm (Portnoy & Koenker, 1997).
+Standard errors are the Hendricks–Koenker sandwich ("nid"), which lets the
+conditional density of $y$ at the quantile vary with the predictors (Koenker,
+2005); where the sandwich is singular they fall back to the iid
+form, and table 3.1 records which was used. The grid is
+$\tau = 0.05, 0.10, \dots, 0.95$. Where least squares returns one coefficient
+per item, quantile regression returns a coefficient function $\beta_j(\tau)$, so
+an item can be associated with one part of the policy scale and not another.
+
+Figure 3.2 plots $\hat\beta_j(\tau)\, s_{x_j}$, the coefficient times the
+standard deviation of the item in the model frame: the shift of the $\tau$-th
+conditional quantile, in slider points, that goes with one standard deviation
+of the item, the rest of the model held fixed.
+
+### Reducing the predictors
+
+Sixty-six coefficients per $\tau$ per slider, on about 240 respondents, are
+neither readable nor stable. Three reductions have methodological support; the
+first is used, the other two are sensitivity checks in the appendix.
+
+1. **Unit-weighted composite (used).** A block is replaced by
+   $c_{ib} = \operatorname{std}\big(\tfrac{1}{k_b} \sum_{j} z_{ij}\big)$, the
+   standardised mean of its standardised items. Equal weights predict almost as
+   well as optimised weights out of sample when predictors are positively
+   correlated (Wainer, 1976; Dana & Dawes, 2004). The composite stands for one
+   dimension only when the block is unidimensional with comparable loadings
+   (McNeish & Wolf, 2020), which section 06 examines.
+2. **Quantile principal-component regression (figure 3.4).** The first
+   principal component of the same items at each $\tau$ (Davino, Romano &
+   Vistocco, 2022).
+3. **Group-penalised quantile regression (appendix).** All items are kept and
+   shrunk by block with an adaptive group lasso penalty (Ciuperca, 2019), the
+   group counterpart of $\ell_1$-penalised quantile regression (Belloni &
+   Chernozhukov, 2011). It does not require unidimensional blocks.
+
+A composite is built only from items **both** pilots asked, so that it has the
+same content in both samples. The behaviour block has no such item and
+therefore no composite; it is absent from figures 3.3 and 3.4.
+
+## Assumptions
+
+The conditional quantile must be identified: the $\tau$-th quantile of $y_s$
+has to fall where the distribution function is rising, not inside a point mass.
+When a share $m \ge$ `r ID_CUT` of the respondents chose exactly the value
+$\hat Q_{y_s}(\tau)$, the sample quantile stays on that value over an interval
+of $\tau$ of width $m$, the check-function objective is flat in the coefficients
+over a range, and $\hat\beta(\tau)$ is determined by the width of the mass rather
+than by the predictors. A quantile is therefore called *identified* when
+
+$$
+\frac{1}{n} \sum_i \mathbb{1}\big[y_{is} = \hat Q_{y_s}(\tau)\big] < `r ID_CUT`,
+$$
+
+with $\hat Q$ the inverse of the empirical distribution function. Quantile
+estimates are drawn, tested and summarised at identified quantiles only.
+
+## Displays of the assumptions
+
+### Figure 3.1
+
+```{r identification, fig.width=10, fig.height=8}
+atoms <- do.call(rbind, lapply(names(SUBSTANCES), function(s) {
+  v <- na.omit(pilot[[POLICY[[s]]]])
+  tab <- table(v) / length(v)
+  data.frame(slider = slider_label(s), value = as.numeric(names(tab)),
+             mass = as.numeric(tab))
+}))
+quantile_map <- do.call(rbind, lapply(names(SUBSTANCES), function(s) {
+  v <- na.omit(pilot[[POLICY[[s]]]])
+  q <- quantile(v, TAU19, type = 1, names = FALSE)
+  data.frame(slider = slider_label(s), tau = TAU19, q = q,
+             identified = TAU19 %in% id_taus[[s]])
+}))
+distribution <- do.call(rbind, lapply(names(SUBSTANCES), function(s)
+  data.frame(slider = slider_label(s), y = 0:100,
+             F = ecdf(na.omit(pilot[[POLICY[[s]]]]))(0:100))))
+n_identified <- tapply(quantile_map$identified, quantile_map$slider, sum)
+
+p31 <- ggplot(distribution, aes(y, F)) +
+  geom_hline(yintercept = TAU19, colour = "grey94", linewidth = 0.25) +
+  geom_segment(data = subset(atoms, mass >= 0.03), inherit.aes = FALSE,
+               aes(x = value, xend = value, y = 0, yend = mass), colour = "grey70",
+               linewidth = 1.2) +
+  geom_step(colour = DARK, linewidth = 0.5) +
+  geom_point(data = quantile_map, aes(q, tau, colour = identified, shape = identified),
+             size = 1.4) +
+  facet_wrap(~ slider, nrow = 3) +
+  scale_colour_manual(values = c(`TRUE` = DARK, `FALSE` = WARM), name = NULL,
+                      labels = c(`TRUE` = "identified",
+                                 `FALSE` = "inside a point mass (not identified)")) +
+  scale_shape_manual(values = c(`TRUE` = 16, `FALSE` = 4), name = NULL,
+                     labels = c(`TRUE` = "identified",
+                                `FALSE` = "inside a point mass (not identified)")) +
+  scale_x_continuous(breaks = anchors$pos, labels = round(anchors$pos),
+                     limits = c(-2, 102)) +
+  labs(x = "position on the slider", y = "empirical distribution function",
+       title = "Figure 3.1. Which quantiles of which slider are identified",
+       caption = paste(
+         "Step line: the empirical distribution function of the slider. Grey bars at the",
+         "foot: every value carrying at least 3% of the answers, drawn at the height of",
+         "the jump it makes in the distribution function. Points: the nineteen quantiles",
+         "tau = 0.05, 0.10, ..., 0.95 at which the quantile regressions are fitted, placed",
+         "at the value the empirical quantile returns. A cross marks a quantile where at",
+         "least", sprintf("%.0f%%", 100 * ID_CUT), "of the respondents chose exactly that",
+         "value: the sample quantile is then fixed by the width of the point mass rather",
+         "than by where the distribution is rising, and the conditional quantile is not",
+         "identified. Tick marks on the horizontal axis are the seven labelled anchors of",
+         "the slider.")) +
+  policy_theme +
+  theme(legend.position = "top", axis.text.x = element_text(size = 7))
+png_wrap(p31, "fig_3_1_identification.png")
+```
+
+Between `r min(n_identified)` and `r max(n_identified)` of the 19 quantiles are
+identified per slider, `r sum(n_identified)` of `r 19 * length(SUBSTANCES)` in
+all.
+
+```{r identification-table, results="asis"}
+details("<b>Figure 3.1 in numbers</b> (identified quantiles per slider)", function()
+  show_table(data.frame(slider = names(n_identified), identified = as.vector(n_identified),
+                        taus = vapply(POLICY[match(names(n_identified), SUBSTANCES)],
+                                      function(v) paste(identified(pilot[[v]], TAU19, ID_CUT),
+                                                        collapse = " "), character(1)))))
+```
+
+## Results
+
+```{r quantile-fits}
+# Every quantile fit of this document. The first knit estimates and caches them;
+# later knits read the cache as long as the data and the settings are unchanged.
+estimate_03 <- function() {
+  units_of <- function(s) unlist(lapply(ITEM_BLOCKS, model_units, s = s, report = REPORT),
+                                 recursive = FALSE)
+  out <- list(key = CACHE_KEY_03)
+  t0 <- Sys.time()
+
+  # Table 3.1: every coefficient at the five tabulated quantiles.
+  out$table31 <- do.call(rbind, lapply(names(SUBSTANCES), function(s)
+    do.call(rbind, lapply(units_of(s), function(u) {
+      f <- rq(unit_formula(u), TAU5, u$frame, method = "fn")
+      rs <- rq_summary(f, TAU5)
+      do.call(rbind, lapply(seq_along(TAU5), function(k) {
+        co <- rs$s[[k]]$coefficients
+        data.frame(block = u$label, slider = SUBSTANCES[[s]], tau = TAU5[k],
+                   n = nrow(u$frame), term = rownames(co), estimate = co[, 1],
+                   se = co[, 2], t = co[, 3], p = co[, 4],
+                   identified = TAU5[k] %in% identified(pilot[[POLICY[[s]]]], TAU5, ID_CUT),
+                   se_method = rs$se, row.names = NULL)
+      }))
+    }))))
+
+  # Table 3.2: the Wald test of beta_j(tau_lo) = beta_j(tau_hi) at the lowest and
+  # highest identified quantile (Koenker & Bassett 1982), per coefficient.
+  out$constancy <- do.call(rbind, lapply(SHOWN, function(s) {
+    lo <- min(id_taus[[s]]); hi <- max(id_taus[[s]])
+    do.call(rbind, lapply(units_of(s), function(u) {
+      a <- tryCatch(suppressWarnings(anova(rq(unit_formula(u), lo, u$frame, method = "fn"),
+                                           rq(unit_formula(u), hi, u$frame, method = "fn"),
+                                           joint = FALSE)), error = function(e) NULL)
+      if (is.null(a)) return(NULL)
+      tb <- as.data.frame(a$table)
+      tb <- tb[rownames(tb) %in% u$items, ]
+      data.frame(slider = SUBSTANCES[[s]], block = u$label, item = rownames(tb),
+                 tau_lo = lo, tau_hi = hi, Tn = tb$Tn, p = tb$pvalue, row.names = NULL)
+    }))
+  }))
+
+  # The quantile process of the selected items, on all nine sliders.
+  best <- tapply(out$constancy$Tn, out$constancy$item, max)
+  out$selected <- unlist(lapply(setdiff(UNIT_LEVELS, "all together"), function(lab) {
+    js <- unique(out$constancy$item[out$constancy$block == lab])
+    head(js[order(-best[js])], ITEMS_PER_MODEL)
+  }))
+  out$process <- do.call(rbind, lapply(names(SUBSTANCES), function(s) {
+    ok <- id_taus[[s]]
+    do.call(rbind, lapply(units_of(s), function(u) {
+      js <- intersect(out$selected, u$items)
+      if (!length(js)) return(NULL)
+      rs <- rq_summary(rq(unit_formula(u), ok, u$frame, method = "fn"), ok)
+      ols <- summary(lm(unit_formula(u), u$frame))$coefficients
+      sdx <- vapply(u$frame[js], sd, numeric(1))
+      do.call(rbind, lapply(seq_along(ok), function(k) {
+        co <- rs$s[[k]]$coefficients
+        data.frame(slider = SUBSTANCES[[s]], block = u$label, item = js, tau = ok[k],
+                   est = co[js, 1] * sdx, se = co[js, 2] * sdx,
+                   ols = ols[js, 1] * sdx, ols_se = ols[js, 2] * sdx, row.names = NULL)
+      }))
+    }))
+  }))
+
+  # Composites: the unit-weighted mean and the first principal component of the
+  # items both pilots asked, per block with at least three such items.
+  both <- names(ASKED)[ASKED == "both pilots"]
+  comp_blocks <- Filter(function(b) length(intersect(BLOCKS[[b]], both)) >= 3, ITEM_BLOCKS)
+  out$composites <- lapply(setNames(comp_blocks, comp_blocks), function(b) {
+    js <- intersect(BLOCKS[[b]], both)
+    r <- cor(pilot[js], use = "complete.obs")
+    e <- eigen(r, symmetric = TRUE)
+    loading <- abs(e$vectors[, 1]) * sqrt(e$values[1])
+    c(composite_scores(pilot[js]), loading_ratio = max(loading) / min(loading))
+  })
+  frame <- data.frame(pilot2 = pilot$pilot2)
+  for (b in comp_blocks) {
+    frame[[paste0(make.names(b), "_sum")]] <- out$composites[[b]]$sum
+    frame[[paste0(make.names(b), "_pc1")]] <- out$composites[[b]]$pc1
+  }
+  comp_frame <- function(s, kind) {
+    vars <- paste0(make.names(comp_blocks), "_", kind)
+    d <- data.frame(y = pilot[[POLICY[[s]]]], frame[c("pilot2", vars)])
+    list(d = d[complete.cases(d), ], f = reformulate(c("pilot2", vars), "y"), vars = vars)
+  }
+  out$composite_process <- do.call(rbind, lapply(names(SUBSTANCES), function(s)
+    do.call(rbind, lapply(c("sum", "pc1"), function(kind) {
+      cf <- comp_frame(s, kind); ok <- id_taus[[s]]
+      rs <- rq_summary(rq(cf$f, ok, cf$d, method = "fn"), ok)
+      ols <- coef(lm(cf$f, cf$d))
+      do.call(rbind, lapply(seq_along(ok), function(k) {
+        co <- rs$s[[k]]$coefficients
+        data.frame(slider = SUBSTANCES[[s]], kind = kind, block = comp_blocks, tau = ok[k],
+                   est = co[cf$vars, 1], se = co[cf$vars, 2], ols = ols[cf$vars],
+                   row.names = NULL)
+      }))
+    }))))
+
+  # R1(tau) of every model unit at every identified quantile.
+  rho <- function(u, tau) sum(u * (tau - (u < 0)))
+  out$r1 <- do.call(rbind, lapply(names(SUBSTANCES), function(s) {
+    ok <- id_taus[[s]]
+    do.call(rbind, lapply(units_of(s), function(u) {
+      null <- if (u$dummy) y ~ pilot2 else y ~ 1
+      data.frame(slider = SUBSTANCES[[s]], block = u$label, tau = ok,
+                 r1 = vapply(ok, function(tau) {
+                   full <- rq(unit_formula(u), tau, u$frame, method = "fn")
+                   base <- rq(null, tau, u$frame)
+                   1 - rho(residuals(full), tau) / rho(residuals(base), tau)
+                 }, numeric(1)))
+    }))
+  }))
+
+  # Mid-quantile regression of the composite model (Geraci & Farcomeni 2022).
+  out$midrq <- do.call(rbind, lapply(names(SUBSTANCES), function(s) {
+    cf <- comp_frame(s, "sum")
+    # midrq() reports its optimiser's progress on the console.
+    invisible(capture.output(m <- suppressWarnings(Qtools::midrq(cf$f, data = cf$d, tau = TAU5))))
+    data.frame(slider = SUBSTANCES[[s]], block = rep(comp_blocks, length(TAU5)),
+               tau = rep(TAU5, each = length(comp_blocks)),
+               est = as.vector(coef(m)[cf$vars, ]))
+  }))
+
+  out$minutes <- as.numeric(difftime(Sys.time(), t0, units = "mins"))
+  out
+}
+
+# The group-penalised fits take far longer than everything else together, so
+# they have a cache of their own.
+estimate_03_penalised <- function() {
+  t0 <- Sys.time()
+  # Group-penalised quantile regression of all items, the blocks as groups, the
+  # behaviour block as one group per pilot and the pilot indicator unpenalised.
+  groups <- c("pilot indicator", ifelse(block_of[ITEMS] == "behaviour",
+                                        paste0("behaviour (", sub(" only", "", ASKED[ITEMS]), ")"),
+                                        block_of[ITEMS]))
+  gid <- as.integer(factor(groups, levels = unique(groups)))
+  penalised <- do.call(rbind, lapply(names(SUBSTANCES), function(s) {
+    taus <- intersect(TAU5, identified(pilot[[POLICY[[s]]]], TAU5, ID_CUT))
+    d <- data.frame(y = filled[[POLICY[[s]]]], pilot2 = filled$pilot2, filled[ITEMS])
+    d <- d[complete.cases(d), ]
+    x <- as.matrix(d[-1])
+    set.seed(PENALTY_SEED)
+    cv <- suppressWarnings(rqPen::rq.group.pen.cv(
+      x, d$y, tau = taus, groups = gid, penalty = "gAdLASSO", nfolds = PENALTY_FOLDS,
+      nlambda = PENALTY_NLAMBDA, group.pen.factor = c(0, sqrt(tabulate(gid)[-1]))))
+    b <- as.matrix(coefficients(cv))[colnames(x), , drop = FALSE]
+    sdx <- apply(x, 2, sd)
+    do.call(rbind, lapply(seq_along(taus), function(k) {
+      std <- b[, k] * sdx
+      norm <- tapply(std^2, factor(groups, unique(groups)), function(v) sqrt(sum(v)))
+      data.frame(slider = SUBSTANCES[[s]], tau = taus[k], group = names(norm),
+                 norm = as.vector(norm),
+                 nonzero = as.vector(tapply(std != 0, factor(groups, unique(groups)), sum)),
+                 size = as.vector(table(factor(groups, unique(groups)))), row.names = NULL)
+    }))
+  }))
+  list(key = CACHE_KEY_03, penalised = penalised,
+       minutes = as.numeric(difftime(Sys.time(), t0, units = "mins")))
+}
+
+cached <- function(file, estimate) {
+  out <- if (file.exists(file)) readRDS(file) else NULL
+  if (is.null(out) || !identical(out$key, CACHE_KEY_03)) {
+    out <- estimate()
+    dir.create(dirname(file), showWarnings = FALSE)
+    saveRDS(out, file)
+  }
+  out
+}
+QF  <- cached(CACHE_03, estimate_03)
+PEN <- cached(sub("\\.rds$", "_penalised.rds", CACHE_03), estimate_03_penalised)
+```
+
+### Figure 3.2
+
+**Item selection.** The figure compares least squares with quantile regression,
+so the items drawn are those whose coefficient is least constant in $\tau$. For
+each model unit and each of the sliders shown, the per-coefficient Wald test of
+$H_0\colon \beta_j(\tau_{\text{lo}}) = \beta_j(\tau_{\text{hi}})$ (Koenker &
+Bassett, 1982) is computed with `anova.rq(..., joint = FALSE)`, where
+$\tau_{\text{lo}}$ and $\tau_{\text{hi}}$ are the lowest and highest identified
+quantiles of that slider, so the test never rests on an estimate inside a point
+mass. The `r ITEMS_PER_MODEL` items per model unit with the largest statistic
+over the `r length(SHOWN)` sliders are drawn: `r length(QF$selected)` items,
+because the behaviour block is two units. Table 3.2 in the appendix gives the
+statistic for every item.
+
+```{r quantile-process, fig.width=10.5, fig.height=15}
+process_panels <- function(sliders) {
+  qp <- subset(QF$process, slider %in% SUBSTANCES[sliders])
+  qp$slider <- factor(qp$slider, levels = intersect(ORDER, SUBSTANCES[sliders]))
+  qp$label <- labeller(qp$item, ITEM_WORDING, 34, QF$selected)
+  # The dashed ends: from the last identified estimate to the least-squares
+  # coefficient at tau = 0.1 or 0.9, where the identified quantiles stop short.
+  tails <- do.call(rbind, lapply(split(qp, list(qp$slider, qp$item), drop = TRUE), function(d) {
+    d <- d[order(d$tau), ]; n <- nrow(d)
+    rbind(if (d$tau[1] > ENDS[1] + 1e-9)
+            data.frame(d[1, c("slider", "item", "label")], side = "low",
+                       tau = c(ENDS[1], d$tau[1]), est = c(d$ols[1], d$est[1]),
+                       cross = c(TRUE, FALSE)),
+          if (d$tau[n] < ENDS[2] - 1e-9)
+            data.frame(d[n, c("slider", "item", "label")], side = "high",
+                       tau = c(d$tau[n], ENDS[2]), est = c(d$est[n], d$ols[1]),
+                       cross = c(FALSE, TRUE)))
+  }))
+  list(qp = qp, tails = tails)
+}
+
+draw_process <- function(panels, title, caption) {
+  ggplot(panels$qp, aes(tau, est)) +
+    geom_hline(yintercept = 0, colour = "grey85", linewidth = 0.3) +
+    geom_ribbon(aes(ymin = ols - Z * ols_se, ymax = ols + Z * ols_se), fill = WARM,
+                alpha = 0.12) +
+    geom_line(aes(y = ols), colour = WARM, linewidth = 0.5) +
+    geom_linerange(aes(ymin = est - Z * se, ymax = est + Z * se), colour = DARK,
+                   alpha = 0.35, linewidth = 0.55) +
+    geom_line(data = panels$tails, aes(group = interaction(slider, item, side)),
+              colour = DARK, linewidth = 0.45, linetype = "22") +
+    geom_line(colour = DARK, linewidth = 0.65) +
+    geom_point(colour = DARK, size = 1.3) +
+    geom_point(data = subset(panels$tails, cross), shape = 4, colour = WARM, size = 1.8,
+               stroke = 0.8) +
+    facet_grid(label ~ slider, scales = "free_y", switch = "y") +
+    scale_x_continuous(breaks = seq(0.1, 0.9, 0.2), limits = c(0.03, 0.97)) +
+    labs(x = "quantile tau of the policy slider",
+         y = "shift of the tau-th quantile per sd of the item, slider points",
+         title = title, caption = caption) +
+    policy_theme +
+    theme(strip.text.y.left = element_text(angle = 0, hjust = 1, size = 6.5,
+                                           lineheight = 0.9),
+          strip.placement = "outside", axis.text.y = element_text(size = 6))
+}
+
+PROCESS_CAPTION <- paste(
+  "Dark points: the coefficient of the item in the quantile regression of its own",
+  "block (with the pilot indicator, except for the behaviour block, which is fitted",
+  "within pilot), multiplied by the item's standard deviation, so the vertical axis is",
+  "slider points per standard deviation of the item. Points are drawn only at the",
+  "quantiles figure 3.1 shows to be identified, joined by straight segments; vertical",
+  sprintf("bars are %.0f%%", 100 * LEVEL), "pointwise intervals from the nid sandwich.",
+  "Brown line and band: the least-squares coefficient of the same model with its",
+  sprintf("%.0f%%", 100 * LEVEL), "interval, constant in tau by construction. Where",
+  "the identified quantiles stop short of tau = 0.1 or tau = 0.9 the process is carried",
+  "to that end by a dashed segment ending on a cross placed at the least-squares",
+  "coefficient: the cross is not an estimate but the value the model reverts to where",
+  "the slider carries no quantile-specific information.")
+
+panels_shown <- process_panels(SHOWN)
+p32 <- draw_process(panels_shown,
+  "Figure 3.2. The quantile process of the least constant items",
+  paste(PROCESS_CAPTION,
+        "Two items per model unit, four for the behaviour block, which is two units:",
+        "those for which the Wald test that the coefficient is equal at the lowest and",
+        "highest identified quantile gives the largest statistic over the three sliders",
+        "drawn (table 3.2). Three of the nine sliders are drawn, a stated choice that",
+        "keeps the figure at", length(QF$selected) * length(SHOWN), "panels; figure 3.5",
+        "draws the same items against the other six."))
+png_wrap(p32, "fig_3_2_quantile_process.png")
+```
+
+### Figure 3.3
+
+Each block with at least three items asked in both pilots is reduced to its
+unit-weighted composite, and the model of slider $s$ becomes
+
+$$
+Q_{y_s}(\tau \mid c_i, D_i) = \beta_0(\tau) + \gamma(\tau) D_i + \sum_{b} \beta_b(\tau)\, c_{ib},
+$$
+
+with `r length(QF$composites)` composites and the pilot indicator, few enough for
+a coefficient to be estimable at every identified quantile of every slider. The
+composites are standardised, so $\beta_b(\tau)$ is in slider points per standard
+deviation of the composite.
+
+```{r composite-process, fig.width=10.5, fig.height=8.5}
+qc <- QF$composite_process
+qc$slider <- factor(qc$slider, levels = ORDER)
+qc$block <- factor(qc$block, levels = ITEM_BLOCKS)
+
+p33 <- ggplot(subset(qc, kind == "sum"), aes(tau, est, colour = block, fill = block)) +
+  geom_hline(yintercept = 0, colour = "grey85", linewidth = 0.3) +
+  geom_ribbon(aes(ymin = est - Z * se, ymax = est + Z * se), colour = NA, alpha = 0.13) +
+  geom_line(aes(y = ols), linewidth = 0.4, linetype = "22") +
+  geom_line(linewidth = 0.65) + geom_point(size = 0.8) +
+  facet_wrap(~ slider, nrow = 3) +
+  scale_colour_manual(values = LINE_COLOURS, name = NULL, drop = TRUE,
+                      aesthetics = c("colour", "fill")) +
+  scale_x_continuous(breaks = seq(0.1, 0.9, 0.2), limits = c(0.03, 0.97)) +
+  labs(x = "quantile tau of the policy slider",
+       y = "shift of the tau-th quantile per sd of the composite, slider points",
+       title = "Figure 3.3. The quantile process of one composite per block, all nine sliders",
+       caption = paste(
+         "Each block is reduced to the standardised unit-weighted mean of its standardised",
+         "items, and the", length(QF$composites), "composites and the pilot indicator are",
+         "the whole model. Only items both pilots asked enter a composite, so that one",
+         "score has the same content in both samples; the behaviour block has no such item",
+         "and therefore no composite. Solid line and band: the quantile coefficient with a",
+         sprintf("%.0f%%", 100 * LEVEL), "nid interval, drawn only at identified quantiles",
+         "and joined by straight segments. Dashed line: the least-squares coefficient of the",
+         "same model. Section 06 examines the unidimensionality and loading homogeneity a",
+         "unit-weighted mean assumes.")) +
+  policy_theme + theme(legend.position = "top")
+png_wrap(p33, "fig_3_3_composite_process.png")
+```
+
+```{r composites-table, results="asis"}
+composites <- data.frame(
+  block = names(QF$composites),
+  items = vapply(QF$composites, `[[`, numeric(1), "k"),
+  `first component, share of variance` = vapply(QF$composites, `[[`, numeric(1), "var1"),
+  `largest / smallest loading` = vapply(QF$composites, `[[`, numeric(1), "loading_ratio"),
+  check.names = FALSE)
+details("<b>The composites</b> (items both pilots asked; loadings on the first component of their Pearson correlation matrix)",
+        function() show_table(composites, digits = 2))
+```
+
+### Figure 3.4
+
+The same models with the unit-weighted mean and the first principal component
+drawn together. Both scores are standardised, so a gap between the two lines of
+a block is a difference in what the score measures, not in its scale. The first
+component carries
+`r paste0(sprintf("%.0f%%", 100 * composites[[3]]), " for ", composites$block, collapse = ", ")`
+of the variance of the items.
+
+```{r sum-vs-pc, fig.width=10.5, fig.height=8.5}
+p34 <- ggplot(qc, aes(tau, est, colour = block, linetype = kind)) +
+  geom_hline(yintercept = 0, colour = "grey85", linewidth = 0.3) +
+  geom_line(linewidth = 0.6) +
+  facet_wrap(~ slider, nrow = 3) +
+  scale_colour_manual(values = LINE_COLOURS, name = NULL, drop = TRUE) +
+  scale_linetype_manual(values = c(sum = "solid", pc1 = "22"), name = NULL,
+                        labels = c(sum = "unit-weighted mean of the block",
+                                   pc1 = "first principal component of the block")) +
+  scale_x_continuous(breaks = seq(0.1, 0.9, 0.2), limits = c(0.03, 0.97)) +
+  labs(x = "quantile tau of the policy slider",
+       y = "shift of the tau-th quantile per sd of the composite, slider points",
+       title = "Figure 3.4. Unit-weighted mean against first principal component",
+       caption = paste(
+         "The models of figure 3.3 with the two reductions of a block drawn together and",
+         "the intervals suppressed so that the lines can be compared. Both scores are",
+         "standardised over the respondents who answered every item of the composite, so",
+         "the two coefficients of a block share an axis. The first component is the",
+         "reduction of quantile principal-component regression (Davino, Romano and",
+         "Vistocco 2022); the unit-weighted mean is the equal-weight composite of Wainer",
+         "(1976) and Dana and Dawes (2004). Only identified quantiles are drawn.")) +
+  policy_theme +
+  theme(legend.position = "top", legend.box = "vertical",
+        legend.spacing.y = unit(0.1, "lines"))
+png_wrap(p34, "fig_3_4_sum_vs_pc.png")
+```
+
+### Table 3.1
+
+Every coefficient of every model unit at $\tau \in \{`r paste(TAU5, collapse = ", ")`\}$,
+with its nid standard error, $t$ and $p$, whether that quantile is identified, and
+which standard-error method was used; ordered by $\lvert t \rvert$ within block,
+slider and $\tau$. Coefficients at a quantile that is not identified are listed
+for completeness and are not interpretable.
+
+```{r qr-coefficients, results="asis"}
+t31 <- QF$table31
+t31$wording <- unname(ifelse(t31$term %in% ITEMS, WORDING[t31$term], ""))
+t31$slider <- factor(t31$slider, levels = ORDER)
+t31 <- t31[order(factor(t31$block, UNIT_LEVELS), t31$slider, t31$tau, -abs(t31$t)),
+           c("block", "slider", "tau", "n", "term", "wording", "estimate", "se", "t", "p",
+             "identified", "se_method")]
+se_methods <- table(unique(t31[c("block", "slider", "se_method")])$se_method)
+
+for (b in setdiff(UNIT_LEVELS, "all together"))
+  details(sprintf("<b>Table 3.1</b> (%s, %d rows)", b, sum(t31$block == b)), function() {
+    d <- t31[t31$block == b, -1]
+    d$p <- format.pval(d$p, digits = 2, eps = 1e-4)
+    show_table(d, digits = 3)
+  })
+```
+
+The nid sandwich was used for
+`r if ("nid" %in% names(se_methods)) se_methods[["nid"]] else 0` of the
+`r sum(se_methods)` slider-by-unit fits and the iid form for
+`r if ("iid" %in% names(se_methods)) se_methods[["iid"]] else 0`.
+
+## Appendix
+
+### Table 3.2
+
+The $\tau$-constancy test behind the selection of figure 3.2: for every item of
+every model unit and each of the `r length(SHOWN)` sliders shown, the Wald
+statistic $T_n$ and its $p$-value for
+$\beta_j(\tau_{\text{lo}}) = \beta_j(\tau_{\text{hi}})$, ordered by $T_n$ within
+unit. The selected items are marked.
+
+```{r tau-constancy, results="asis"}
+t32 <- QF$constancy
+t32$wording <- unname(WORDING[t32$item])
+t32$selected <- t32$item %in% QF$selected
+t32 <- t32[order(factor(t32$block, UNIT_LEVELS), -t32$Tn),
+           c("block", "item", "wording", "slider", "tau_lo", "tau_hi", "Tn", "p", "selected")]
+for (b in setdiff(UNIT_LEVELS, "all together"))
+  details(sprintf("<b>Table 3.2</b> (%s)", b), function() {
+    d <- t32[t32$block == b, -1]
+    d$p <- format.pval(d$p, digits = 2, eps = 1e-4)
+    show_table(d, digits = 2)
+  })
+```
+
+### Figure 3.5
+
+```{r quantile-process-rest, fig.width=13, fig.height=16}
+rest <- setdiff(names(SUBSTANCES), SHOWN)
+p35 <- draw_process(process_panels(rest),
+  "Figure 3.5. The quantile process of the items of figure 3.2, the other six sliders",
+  paste(PROCESS_CAPTION,
+        "The items are those of figure 3.2, selected over the three sliders drawn there;",
+        "they are not reselected here."))
+png_wrap(p35, "fig_3_5_quantile_process_rest.png")
+```
+
+### Figure 3.6
+
+The quantile counterpart of $R^2$ (Koenker & Machado, 1999): the share of the
+check-function loss of the null model that the model unit removes,
+
+$$
+R^1(\tau) = 1 - \frac{\sum_i \rho_\tau\big(y_{is} - \hat Q_{y_s}(\tau \mid \tilde x_i, D_i)\big)}
+                     {\sum_i \rho_\tau\big(y_{is} - \hat Q_{y_s}(\tau \mid D_i)\big)},
+$$
+
+where the null model carries only the intercept and the pilot indicator (only
+the intercept for the two behaviour units). $R^1(\tau)$ is not corrected for the
+number of items.
+
+```{r quantile-r1, fig.width=10.5, fig.height=8.5}
+r1 <- QF$r1
+r1$slider <- factor(r1$slider, levels = ORDER)
+r1$block <- factor(r1$block, levels = UNIT_LEVELS)
+p36 <- ggplot(r1, aes(tau, r1, colour = block)) +
+  geom_hline(yintercept = 0, colour = "grey70", linewidth = 0.3) +
+  geom_line(linewidth = 0.6) + geom_point(size = 0.8) +
+  facet_wrap(~ slider, nrow = 3) +
+  scale_colour_manual(values = UNIT_COLOURS, name = NULL, drop = TRUE) +
+  scale_x_continuous(breaks = seq(0.1, 0.9, 0.2), limits = c(0.03, 0.97)) +
+  labs(x = "quantile tau of the policy slider",
+       y = "R1(tau): share of the null model's check loss removed",
+       title = "Figure 3.6. Goodness of fit of each model unit at the identified quantiles",
+       caption = paste(
+         "R1(tau) = 1 - V_full(tau) / V_null(tau), with V the summed check-function loss of",
+         "the quantile regression (Koenker and Machado 1999). The null model carries the",
+         "intercept and the pilot indicator, or the intercept alone for the behaviour",
+         "block, which is fitted within pilot. Drawn only at identified quantiles. Not",
+         "corrected for the number of items, so a larger block is favoured.")) +
+  policy_theme + theme(legend.position = "top")
+png_wrap(p36, "fig_3_6_quantile_r1.png")
+```
+
+### Figure 3.7
+
+Mid-quantile regression (Geraci & Farcomeni, 2022) replaces the empirical
+distribution function by the mid-distribution function
+$G(y) = P(Y < y) + \tfrac12 P(Y = y)$, interpolated between the observed values,
+which gives a continuous quantile function for a discrete outcome and removes
+the point-mass problem of figure 3.1 by construction. It is fitted to the
+composite model of figure 3.3 at the five tabulated quantiles, with the
+package's default identity transformation, and compared with the ordinary
+quantile regression at those quantiles where they are identified. Point
+estimates only.
+
+```{r mid-quantile, fig.width=10.5, fig.height=8.5}
+mid <- QF$midrq
+mid$slider <- factor(mid$slider, levels = ORDER)
+mid$block <- factor(mid$block, levels = ITEM_BLOCKS)
+ordinary <- subset(qc, kind == "sum" & round(tau, 2) %in% TAU5)
+p37 <- ggplot(mid, aes(tau, est, colour = block)) +
+  geom_hline(yintercept = 0, colour = "grey85", linewidth = 0.3) +
+  geom_line(linewidth = 0.55, linetype = "22") +
+  geom_point(shape = 1, size = 1.8) +
+  geom_point(data = ordinary, shape = 16, size = 1.5) +
+  facet_wrap(~ slider, nrow = 3) +
+  scale_colour_manual(values = LINE_COLOURS, name = NULL, drop = TRUE) +
+  scale_x_continuous(breaks = TAU5, limits = c(0.05, 0.95)) +
+  labs(x = "quantile tau of the policy slider",
+       y = "shift of the tau-th quantile per sd of the composite, slider points",
+       title = "Figure 3.7. Mid-quantile regression against quantile regression, composite model",
+       caption = paste(
+         "Open circles joined by dashed lines: the coefficients of the mid-quantile",
+         "regression of Geraci and Farcomeni (2022) of the slider on the composites and",
+         "the pilot indicator at tau = 0.1, 0.3, 0.5, 0.7, 0.9. Filled points: the ordinary",
+         "quantile regression of figure 3.3 at the same quantiles, drawn only where they",
+         "are identified. The mid-quantile estimator is defined for discrete outcomes and",
+         "has no identification problem at a point mass.")) +
+  policy_theme + theme(legend.position = "top")
+png_wrap(p37, "fig_3_7_mid_quantile.png")
+```
+
+### Figure 3.8
+
+Group-penalised quantile regression of each slider on all `r length(ITEMS)`
+items and the pilot indicator, at the identified quantiles among
+$\tau \in \{`r paste(TAU5, collapse = ", ")`\}$, minimising
+
+$$
+\sum_i \rho_\tau\big(y_{is} - \beta_0 - \gamma D_i - \textstyle\sum_j \beta_j \tilde x_{ij}\big)
+  + \lambda \sum_{g} w_g \sqrt{k_g}\, \lVert \beta_g \rVert_2 ,
+$$
+
+where $g$ runs over the blocks (the behaviour block as one group per pilot),
+$\beta_g$ are the coefficients of the $k_g$ items of block $g$, $D_i$ is not
+penalised, and the adaptive weights $w_g$ come from an initial unpenalised fit
+(Ciuperca, 2019). $\lambda$ is chosen by `r PENALTY_FOLDS`-fold cross-validation
+of the check loss over a path of `r PENALTY_NLAMBDA` values, with seed
+`r PENALTY_SEED`, using `rqPen` (Sherwood & Li, 2022). A tile is the Euclidean
+norm of the block's standardised coefficients, $\lVert \hat\beta_g s_x \rVert_2$;
+a white tile is a block shrunk to zero. Fitting them took
+`r fmt(PEN$minutes, 1)` minutes.
+
+```{r group-penalised, fig.width=10.5, fig.height=8.5}
+pen <- PEN$penalised
+pen$slider <- factor(pen$slider, levels = ORDER)
+pen$group <- factor(pen$group, levels = rev(unique(pen$group)))
+blocks_pen <- subset(pen, group != "pilot indicator")
+p38 <- ggplot(blocks_pen, aes(factor(tau), group, fill = ifelse(norm > 0, norm, NA))) +
+  geom_tile(colour = "grey80", linewidth = 0.3) +
+  geom_text(aes(label = ifelse(nonzero > 0, sprintf("%d/%d", nonzero, size), ""),
+                colour = norm > max(norm) / 2), size = 2.2, show.legend = FALSE) +
+  scale_colour_manual(values = c(`TRUE` = "white", `FALSE` = "grey15"), guide = "none") +
+  facet_wrap(~ slider, nrow = 3) +
+  scale_fill_gradient(low = "#C9D8DE", high = DARK, na.value = "white",
+                      name = "norm of the block's\nstandardised coefficients") +
+  labs(x = "quantile tau of the policy slider", y = NULL,
+       title = "Figure 3.8. Which blocks survive group-penalised quantile regression",
+       caption = paste(
+         "Adaptive group lasso quantile regression (Ciuperca 2019) of the slider on all",
+         length(ITEMS), "items, grouped by block, with the pilot indicator unpenalised and",
+         "the penalty chosen by", paste0(PENALTY_FOLDS, "-fold"), "cross-validation. Fill: the",
+         "Euclidean norm of the block's coefficients times the items' standard deviations,",
+         "in slider points; a white tile is a block shrunk to zero. Label: items with a",
+         "non-zero coefficient over items in the block. Only identified quantiles among",
+         "0.1, 0.3, 0.5, 0.7 and 0.9 are fitted.")) +
+  policy_theme + theme(legend.position = "top", panel.grid = element_blank())
+png_wrap(p38, "fig_3_8_group_penalised.png")
+```
+
+### Table 3.3
+
+The identification rule at other thresholds: the number of the 19 quantiles
+identified per slider when a quantile inside a point mass of at least 2%, 5%,
+10% or 15% of the answers is excluded.
+
+```{r identification-sensitivity}
+sensitivity <- t(vapply(POLICY, function(v) vapply(ID_CUTS_SENSITIVITY, function(cut)
+  length(identified(pilot[[v]], TAU19, cut)), integer(1)), integer(length(ID_CUTS_SENSITIVITY))))
+sensitivity <- data.frame(slider = unname(SUBSTANCES), sensitivity, check.names = FALSE)
+names(sensitivity)[-1] <- sprintf("%.0f%%", 100 * ID_CUTS_SENSITIVITY)
+sensitivity <- sensitivity[order(match(sensitivity$slider, ORDER)), ]
+knitr::kable(sensitivity, row.names = FALSE,
+             caption = "Table 3.3. Identified quantiles per slider under four thresholds.")
+```
+
+## References
+
+Belloni, A., & Chernozhukov, V. (2011). ℓ1-penalized quantile regression in
+high-dimensional sparse models. *The Annals of Statistics, 39*(1), 82–130.
+
+Ciuperca, G. (2019). Adaptive group LASSO selection in quantile models.
+*Statistical Papers, 60*(1), 173–197.
+
+Dana, J., & Dawes, R. M. (2004). The superiority of simple alternatives to
+regression for social science predictions. *Journal of Educational and
+Behavioral Statistics, 29*(3), 317–331.
+
+Davino, C., Romano, R., & Vistocco, D. (2022). Handling multicollinearity in
+quantile regression through the use of principal component regression.
+*METRON, 80*(2), 153–174.
+
+Geraci, M., & Farcomeni, A. (2022). Mid-quantile regression for discrete
+responses. *Statistical Methods in Medical Research, 31*(5), 821–838.
+
+Koenker, R. (2005). *Quantile regression*. Cambridge University Press.
+
+Koenker, R., & Bassett, G. (1978). Regression quantiles. *Econometrica, 46*(1),
+33–50.
+
+Koenker, R., & Bassett, G. (1982). Tests of linear hypotheses and ℓ1
+estimation. *Econometrica, 50*(6), 1577–1583.
+
+Koenker, R., & Machado, J. A. F. (1999). Goodness of fit and related inference
+processes for quantile regression. *Journal of the American Statistical
+Association, 94*(448), 1296–1310.
+
+McNeish, D., & Wolf, M. G. (2020). Thinking twice about sum scores. *Behavior
+Research Methods, 52*(6), 2287–2305.
+
+Portnoy, S., & Koenker, R. (1997). The Gaussian hare and the Laplacian tortoise:
+Computability of squared-error versus absolute-error estimators. *Statistical
+Science, 12*(4), 279–300.
+
+Sherwood, B., & Li, S. (2022). Quantile regression feature selection and
+estimation with grouped variables using Huber approximation. *Statistics and
+Computing, 32*(5), Article 75.
+
+Wainer, H. (1976). Estimating coefficients in linear models: It don't make no
+nevermind. *Psychological Bulletin, 83*(2), 213–217.

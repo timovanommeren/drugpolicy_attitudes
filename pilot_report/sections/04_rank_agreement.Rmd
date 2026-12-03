@@ -1,0 +1,560 @@
+---
+title: "04 Rank agreement"
+subtitle: "Attitudes towards drug policy: pilot report"
+author: "Timo van Ommeren"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    df_print: kable
+    code_folding: hide
+---
+
+```{r setup-04, include=FALSE}
+# Runs standalone and as a child of pilot_report.Rmd.
+library(ggplot2)
+library(here)
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, dpi = 110)
+source(here("pilot_report", "R", "pilot_report.R"))
+REPORT <- pilot_report_data()
+list2env(REPORT, environment())
+```
+
+```{r heading-04, echo=FALSE, results="asis"}
+if (isTRUE(knitr::opts_knit$get("child"))) cat("# 04 Rank agreement\n")
+```
+
+*Do items order respondents the way the slider does?*
+
+```{r rank-settings}
+# A comparison needs this many respondents on each side of the cut.
+MIN_SIDE <- 10
+
+# The worked example of figure 4.1: one cut of one slider.
+FOREST_SLIDER <- "cannabis"
+FOREST_CUT <- 3
+
+# The numbers of cuts figure 4.4 sweeps over, and the two it marks: the cuts of
+# the seven anchors the pilots used, and of nine anchors.
+CUT_COUNTS <- 2:12
+CUTS_NINE <- 8
+```
+
+## Model definition
+
+No parametric model is fitted. For slider $s$ and a cut $c$, the respondents
+split into $A = \{i : y_{is} > c\}$ with $n_1$ members and
+$B = \{i : y_{is} \le c\}$ with $n_0$. The statistic is the **probability of
+superiority** of item $j$,
+
+$$
+\mathrm{PS}_{jsc} = P(X_a > X_b) + \tfrac12 P(X_a = X_b), \qquad a \in A,\ b \in B,
+$$
+
+the probability that a respondent drawn at random from above the cut scores
+higher on the item than one drawn from below it, a tie counted as a half. Its
+estimate is
+
+$$
+\widehat{\mathrm{PS}} = \frac{1}{n_1 n_0} \sum_{a \in A} \sum_{b \in B} \psi(x_{aj}, x_{bj}),
+\qquad \psi(u, v) = \mathbb{1}[u > v] + \tfrac12\, \mathbb{1}[u = v],
+$$
+
+which equals the Mann–Whitney $U$ divided by $n_1 n_0$ (Mann & Whitney, 1947),
+the area under the empirical ROC curve of the item as a classifier of the two
+groups (Bamber, 1975; Hanley & McNeil, 1982), the common-language effect size
+(McGraw & Wong, 1992) and the measure $A$ of Vargha and Delaney (2000). It lies
+in $[0, 1]$, and $\mathrm{PS} = 0.5$ when the item orders the two groups
+identically. The screening statistic of section 07 is
+$\lvert \mathrm{PS} - 0.5 \rvert \in [0, 0.5]$. Somers' $D = 2(\mathrm{PS} - 0.5)$
+(Somers, 1962) is the same quantity on $[-1, 1]$.
+
+The variance is that of DeLong, DeLong and Clarke-Pearson (1988). With the
+structural components
+
+$$
+V_{10}(a) = \frac{1}{n_0} \sum_{b \in B} \psi(x_{aj}, x_{bj}), \qquad
+V_{01}(b) = \frac{1}{n_1} \sum_{a \in A} \psi(x_{aj}, x_{bj}),
+$$
+
+$$
+\widehat{\mathrm{Var}}(\widehat{\mathrm{PS}}) = \frac{S_{10}}{n_1} + \frac{S_{01}}{n_0},
+$$
+
+where $S_{10}$ and $S_{01}$ are the sample variances of $V_{10}$ over $A$ and of
+$V_{01}$ over $B$. The kernel already counts a tie as a half, so the estimator
+needs no separate tie correction. Intervals are
+$\widehat{\mathrm{PS}} \pm 1.96\, \widehat{\mathrm{SE}}$.
+
+**The cuts** are the midpoints between adjacent labelled anchors,
+$c_k = (a_k + a_{k+1})/2$, so their number is the number of anchors minus one:
+`r length(CUTS)` for the seven anchors of the pilots,
+`r CUTS_NINE` if the main study were to use nine. The number is fixed by the
+response format rather than chosen. An item only one pilot asked is computed on
+that pilot's respondents. No block model is involved, so the behaviour block
+needs no special treatment here.
+
+```{r probability-of-superiority}
+ps_all <- do.call(rbind, lapply(ITEMS, function(j) do.call(rbind, lapply(names(SUBSTANCES),
+  function(s) {
+    y <- pilot[[POLICY[[s]]]]
+    do.call(rbind, lapply(seq_along(CUTS), function(k) {
+      e <- ps_delong(pilot[[j]], y > CUTS[k], MIN_SIDE)
+      data.frame(item = j, block = block_of[[j]], slider = SUBSTANCES[[s]], cut = k,
+                 cut_label = CUT_LABELS[k], ps = e[["ps"]], se = e[["se"]],
+                 ties = e[["ties"]], n_above = e[["n1"]], n_below = e[["n0"]])
+    }))
+  }))))
+ps_all$block <- factor(ps_all$block, levels = ITEM_BLOCKS)
+ps_all$slider <- factor(ps_all$slider, levels = ORDER)
+ps_all$cut_label <- factor(ps_all$cut_label, levels = CUT_LABELS)
+ps_all$gap <- abs(ps_all$ps - 0.5)
+```
+
+## Assumptions
+
+None about the shape of either distribution. The statistic assumes that both
+sides of a cut hold enough respondents for a rank comparison; a cut with fewer
+than `r MIN_SIDE` respondents on either side is not estimated. It further assumes
+that the choice of cuts is not what produces the result, which figure 4.4
+examines.
+
+## Displays of the assumptions
+
+### Figure 4.4
+
+For $K$ cuts the slider is divided into $K + 1$ equal intervals and cut at their
+$K$ interior boundaries. The figure plots, per slider, the mean of
+$\lvert \widehat{\mathrm{PS}} - 0.5 \rvert$ over all items and all cuts with at
+least `r MIN_SIDE` respondents on each side, for $K$ from
+`r min(CUT_COUNTS)` to `r max(CUT_COUNTS)`.
+
+```{r cut-count, fig.width=10, fig.height=6.5}
+cut_grid <- function(K) { a <- seq(0, 100, length.out = K + 1); (a[-1] + a[-(K + 1)]) / 2 }
+cut_sweep <- do.call(rbind, lapply(CUT_COUNTS, function(K) do.call(rbind, lapply(
+  names(SUBSTANCES), function(s) {
+    y <- pilot[[POLICY[[s]]]]
+    g <- unlist(lapply(ITEMS, function(j) vapply(cut_grid(K), function(c0)
+      abs(ps_ranksum(pilot[[j]], y > c0, MIN_SIDE) - 0.5), numeric(1))))
+    data.frame(K = K, slider = factor(SUBSTANCES[[s]], levels = ORDER),
+               mean_gap = mean(g, na.rm = TRUE))
+  }))))
+sweep_range <- tapply(cut_sweep$mean_gap[cut_sweep$K >= 4], cut_sweep$slider[cut_sweep$K >= 4],
+                      function(v) diff(range(v)))
+
+p44 <- ggplot(cut_sweep, aes(K, mean_gap, colour = slider)) +
+  geom_vline(xintercept = length(CUTS), colour = "grey45", linewidth = 0.4) +
+  geom_vline(xintercept = CUTS_NINE, colour = "grey65", linewidth = 0.4, linetype = "22") +
+  annotate("text", x = length(CUTS), y = Inf, vjust = 1.4, hjust = 1.06, size = 2.6,
+           colour = "grey35", label = paste0("seven anchors\n(", length(CUTS), " cuts)")) +
+  annotate("text", x = CUTS_NINE, y = Inf, vjust = 1.4, hjust = -0.06, size = 2.6,
+           colour = "grey45", label = paste0("nine anchors\n(", CUTS_NINE, " cuts)")) +
+  geom_line(linewidth = 0.6) + geom_point(size = 1.1) +
+  scale_colour_manual(values = viridisLite::mako(9, begin = 0.08, end = 0.85), name = NULL) +
+  scale_x_continuous(breaks = CUT_COUNTS) +
+  labs(x = "number of cuts of the slider",
+       y = "mean |probability of superiority - 0.5|",
+       title = "Figure 4.4. What the number of cuts does to the statistic",
+       caption = paste(
+         "For each K the slider is divided into K + 1 equal intervals and cut at the K",
+         "interior boundaries; the probability of superiority is computed for every item",
+         "at every cut, and the line is its mean distance from 0.5 over all items and all",
+         "cuts with at least", MIN_SIDE, "respondents on each side. The solid rule marks",
+         "the number of cuts the report uses, one fewer than the seven labelled anchors;",
+         "the dashed rule marks the number of cuts with nine anchors. At K = 6 the equal",
+         "intervals coincide with the midpoints between anchors.")) +
+  policy_theme + theme(legend.position = "right", legend.text = element_text(size = 7))
+png_wrap(p44, "fig_4_4_cut_count.png")
+```
+
+From $K = 4$ to $K = `r max(CUT_COUNTS)`$ the mean moves by at most
+`r fmt(max(sweep_range), 3)` on any slider.
+
+### Table 4.1
+
+Per block: the median number of response levels of its items, and the minimum,
+median and maximum over items, sliders and cuts of the share of cross-group
+pairs tied on the item, $\frac{1}{n_1 n_0}\sum_{a,b} \mathbb{1}[x_{aj} = x_{bj}]$.
+A tied pair contributes $\tfrac12$ to $\widehat{\mathrm{PS}}$ whatever the item's
+relation to the slider, so the share of untied pairs is the share of
+comparisons that carry information.
+
+```{r ties}
+ties <- do.call(rbind, lapply(split(ps_all, ps_all$block), function(d) {
+  d <- d[!is.na(d$ties), ]
+  data.frame(block = d$block[1],
+             `median levels` = median(vapply(unique(d$item), function(j)
+               length(unique(na.omit(pilot[[j]]))), integer(1))),
+             `tied, min` = min(d$ties), `tied, median` = median(d$ties),
+             `tied, max` = max(d$ties), `untied, median` = 1 - median(d$ties),
+             check.names = FALSE)
+}))
+knitr::kable(ties, digits = 2, row.names = FALSE,
+             caption = "Table 4.1. Share of cross-group pairs tied on the item, per block.")
+```
+
+## Results
+
+### Figure 4.1
+
+```{r ps-forest, fig.width=9.5, fig.height=15}
+forest_panel <- function(d, width) {
+  d$label <- labeller(d$item, ITEM_WORDING, width, d$item[order(d$block, d$ps)])
+  d
+}
+forest <- forest_panel(subset(ps_all, slider == SUBSTANCES[[FOREST_SLIDER]] &
+                                cut == FOREST_CUT & !is.na(ps)), 70)
+
+p41 <- ggplot(forest, aes(ps, label)) +
+  geom_vline(xintercept = 0.5, colour = "grey45", linewidth = 0.4) +
+  geom_errorbarh(aes(xmin = ps - 1.96 * se, xmax = ps + 1.96 * se), height = 0,
+                 colour = "grey70", linewidth = 0.45) +
+  geom_point(aes(colour = block), size = 1.5) +
+  facet_grid(block ~ ., scales = "free_y", space = "free_y") +
+  scale_colour_manual(values = LINE_COLOURS, guide = "none") +
+  scale_x_continuous(breaks = seq(0, 1, 0.1)) +
+  labs(x = "probability of superiority", y = NULL,
+       title = paste0("Figure 4.1. Probability of superiority at one cut of the ",
+                      tolower(SUBSTANCES[[FOREST_SLIDER]]), " slider"),
+       caption = paste(
+         "Every item of the survey. The slider is cut at", paste0("'", CUT_LABELS[FOREST_CUT], "',"),
+         "the midpoint between two of its labelled anchors, splitting respondents into",
+         "those above the cut and those below it. The point is the probability that a",
+         "respondent drawn at random from above the cut scores higher on the item than one",
+         "drawn at random from below it, a tie counted as a half: the Mann-Whitney U over",
+         "the number of cross-group pairs, the area under the ROC curve of the item as a",
+         "classifier of the two groups, and the common-language effect size of McGraw and",
+         "Wong (1992). Bars are 95% intervals from the DeLong variance. The line at 0.5 is",
+         "an item that orders the two groups identically; below 0.5 the item runs against",
+         "the slider. An item asked in only one pilot is computed on that pilot's",
+         "respondents, so its interval is wider. One of the", length(CUTS) * length(SUBSTANCES),
+         "cut-by-slider combinations is drawn, a stated choice: figure 4.3 summarises all",
+         "of them, the cut explorer below shows each, and figure 4.6 draws this cut for",
+         "the other eight sliders.")) +
+  policy_theme +
+  theme(axis.text.y = element_text(size = 5.8, lineheight = 0.85),
+        strip.text.y = element_text(angle = 0, hjust = 0, size = 8))
+png_wrap(p41, "fig_4_1_ps_forest.png")
+```
+
+### Figure 4.2
+
+```{r ps-by-cut, fig.width=18, fig.height=10.5}
+p42 <- ggplot(subset(ps_all, !is.na(ps)), aes(cut, ps, group = item, colour = block)) +
+  geom_hline(yintercept = 0.5, colour = "grey45", linewidth = 0.4) +
+  geom_line(linewidth = 0.35, alpha = 0.55) + geom_point(size = 0.5, alpha = 0.7) +
+  facet_grid(block ~ slider, labeller = ggplot2::labeller(slider = function(x) wrap(x, 16))) +
+  scale_colour_manual(values = LINE_COLOURS, guide = "none") +
+  scale_x_continuous(breaks = seq_along(CUTS), limits = c(0.7, length(CUTS) + 0.3)) +
+  labs(x = "cut of the policy slider (1 = ban | no sale, ..., 6 = sale with ads | free sale)",
+       y = "probability of superiority",
+       title = "Figure 4.2. The probability of superiority at every cut of every slider, every item",
+       caption = paste(
+         "One line per item. The horizontal axis is the", length(CUTS), "places the slider",
+         "is cut, each the midpoint between two adjacent labelled anchors, from the",
+         paste0("strictest (1) to the most permissive (", length(CUTS), ")."), "A flat line is an item",
+         "that separates respondents the same way wherever the slider is cut, which is",
+         "what a single summary statistic assumes; a line that crosses 0.5 orders",
+         "respondents one way at one end of the policy scale and the other way at the",
+         "other. A cut with fewer than", MIN_SIDE, "respondents on either side is not",
+         "estimated, so lines stop short where a slider has few answers above or below a",
+         "cut. Intervals are omitted because there are up to", length(ITEMS), "lines per",
+         "block row; figure 4.1 gives them at one cut and table 4.2 gives all of them.")) +
+  policy_theme +
+  theme(strip.text.y = element_text(angle = 0, hjust = 0, size = 8),
+        strip.text.x = element_text(size = 8), axis.text = element_text(size = 6.5))
+png_wrap(p42, "fig_4_2_ps_by_cut.png")
+```
+
+### Figure 4.3
+
+The largest $\lvert \widehat{\mathrm{PS}} - 0.5 \rvert$ each item reaches over the
+`r length(CUTS) * length(SUBSTANCES)` cut-by-slider combinations, with the cut in
+colour and the slider in shape, and the 95% DeLong interval of that one
+comparison truncated at zero. The interval describes the selected comparison,
+not the selection: as an interval for the maximum it is too narrow, and it is the
+permutation calibration of section 07 that accounts for the maximisation.
+
+```{r ps-best-cut, fig.width=10, fig.height=15}
+best_cut <- do.call(rbind, lapply(split(ps_all, ps_all$item), function(d) {
+  d <- d[!is.na(d$gap), ]
+  if (!nrow(d)) return(NULL)
+  d[which.max(d$gap), ]
+}))
+best_cut$label <- labeller(best_cut$item, ITEM_WORDING, 62,
+                           best_cut$item[order(best_cut$block, best_cut$gap)])
+
+p43 <- ggplot(best_cut, aes(gap, label)) +
+  geom_segment(aes(x = 0, xend = gap, yend = label), colour = "grey85", linewidth = 0.35) +
+  geom_errorbarh(aes(xmin = pmax(0, gap - 1.96 * se), xmax = gap + 1.96 * se),
+                 height = 0, colour = "grey65", linewidth = 0.4) +
+  geom_point(aes(colour = cut_label, shape = slider), size = 1.8) +
+  facet_grid(block ~ ., scales = "free_y", space = "free_y") +
+  scale_colour_manual(values = viridisLite::mako(length(CUTS), begin = 0.08, end = 0.8),
+                      name = "cut", drop = FALSE) +
+  scale_shape_manual(values = c(16, 17, 15, 18, 8, 3, 4, 6, 10), name = "slider",
+                     drop = FALSE) +
+  guides(colour = guide_legend(order = 1, ncol = 2, override.aes = list(shape = 16, size = 2)),
+         shape = guide_legend(order = 2, ncol = 3, override.aes = list(colour = "black", size = 2))) +
+  labs(x = paste("largest |probability of superiority - 0.5| over the",
+                 length(CUTS) * length(SUBSTANCES), "cut-by-slider combinations"),
+       y = NULL, title = "Figure 4.3. Where on which slider each item separates best",
+       caption = paste(
+         "The bar is the largest distance from 0.5 the item reaches over the", length(CUTS),
+         "cuts of the nine sliders, the rank statistic section 07 calibrates. Zero is an",
+         "item that orders respondents identically above and below every cut of every",
+         "slider; 0.5 is an item that separates them perfectly at some cut. The horizontal",
+         "bar is the 95% DeLong interval of that one comparison, truncated at zero: it is",
+         "the uncertainty of the selected value, not of the selection, and is therefore too",
+         "narrow as an interval for the maximum, which the permutation calibration of",
+         "section 07 accounts for. Colour is the cut and shape the slider at which the",
+         "maximum falls.")) +
+  policy_theme +
+  theme(axis.text.y = element_text(size = 5.8, lineheight = 0.85),
+        strip.text.y = element_text(angle = 0, hjust = 0, size = 8),
+        legend.position = "top", legend.box = "horizontal",
+        legend.text = element_text(size = 6.5), legend.title = element_text(size = 7.5),
+        legend.key.height = unit(0.6, "lines"))
+png_wrap(p43, "fig_4_3_ps_best_cut.png")
+```
+
+### The cut explorer
+
+An interactive companion to figures 4.1 and 4.2. Choose the slider, the cut and
+the block; hover over an item for its wording, its probability of superiority,
+its 95% interval and the share of pairs tied on it.
+
+```{r cut-explorer-data, echo=FALSE, results="asis"}
+explorer <- subset(ps_all, !is.na(ps), c(item, block, slider, cut, ps, se, ties))
+explorer$label <- unname(WORDING[explorer$item])
+explorer[] <- lapply(explorer, function(x) if (is.factor(x)) as.character(x) else x)
+cat('<script type="application/json" id="ps-data">',
+    jsonlite::toJSON(explorer, digits = 4, dataframe = "rows"), '</script>\n',
+    '<script type="application/json" id="ps-meta">',
+    jsonlite::toJSON(list(order = ORDER, blocks = ITEM_BLOCKS, cuts = CUT_LABELS,
+                          colours = as.list(LINE_COLOURS[ITEM_BLOCKS]),
+                          start = list(slider = SUBSTANCES[[FOREST_SLIDER]], cut = FOREST_CUT)),
+                     auto_unbox = TRUE), '</script>\n', sep = "")
+```
+
+```{=html}
+<style>
+.ia{border:1px solid #ddd;border-radius:4px;padding:12px;margin:14px 0 22px;background:#fff}
+.ia-controls{display:flex;flex-wrap:wrap;gap:10px 18px;font-size:13px;margin-bottom:8px}
+.ia-controls label{display:block;font-size:11px;color:#777;text-transform:uppercase;letter-spacing:.05em}
+.ia svg{width:100%;height:auto;display:block}
+.ia svg text{font-family:inherit;fill:#444}
+.ia .gl{stroke:#eee}.ia .ax{stroke:#999}.ia .pt{cursor:pointer}.ia .pt:hover{stroke:#000;stroke-width:1.5}
+.ia-legend{font-size:12px;color:#555;margin-top:6px}
+.ia-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 4px 0 12px}
+.ia-tip{position:fixed;pointer-events:none;opacity:0;background:#fff;border:1px solid #ccc;border-radius:4px;
+ padding:7px 9px;font-size:12px;max-width:340px;z-index:1000;box-shadow:0 4px 16px rgba(0,0,0,.15)}
+.ia-tip b{display:block;margin-bottom:3px}.ia-tip td{padding:0 6px 0 0}
+</style>
+<div class="ia" id="ps-explorer">
+  <div class="ia-controls">
+    <div><label for="ps-slider">slider</label><select id="ps-slider"></select></div>
+    <div><label for="ps-cut">cut</label><select id="ps-cut"></select></div>
+    <div><label for="ps-block">block</label><select id="ps-block"></select></div>
+    <div><label>&nbsp;</label><input type="checkbox" id="ps-sort" checked> sort by probability of superiority</div>
+  </div>
+  <div id="ps-plot"></div>
+  <div class="ia-legend" id="ps-legend"></div>
+</div>
+<div class="ia-tip" id="ps-tip"></div>
+<script>
+(function () {
+  var D = JSON.parse(document.getElementById("ps-data").textContent),
+      M = JSON.parse(document.getElementById("ps-meta").textContent),
+      NS = "http://www.w3.org/2000/svg", tip = document.getElementById("ps-tip");
+  function el(n, a, t) { var e = document.createElementNS(NS, n);
+    for (var k in a) e.setAttribute(k, a[k]); if (t !== undefined) e.textContent = t; return e; }
+  function f(x, d) { return Number(x).toFixed(d); }
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+  function wrap(s, w) { var out = [""]; String(s).split(/\s+/).forEach(function (x) {
+    var l = out[out.length - 1]; if (!l) out[out.length - 1] = x;
+    else if ((l + " " + x).length <= w) out[out.length - 1] = l + " " + x; else out.push(x); });
+    return out; }
+  var sSel = document.getElementById("ps-slider"), cSel = document.getElementById("ps-cut"),
+      bSel = document.getElementById("ps-block"), sort = document.getElementById("ps-sort");
+  M.order.forEach(function (s) { sSel.appendChild(new Option(s, s)); });
+  M.cuts.forEach(function (c, i) { cSel.appendChild(new Option(c, i + 1)); });
+  bSel.appendChild(new Option("all blocks", "all"));
+  M.blocks.forEach(function (b) { bSel.appendChild(new Option(b, b)); });
+  sSel.value = M.start.slider; cSel.value = String(M.start.cut);
+  function draw() {
+    var host = document.getElementById("ps-plot"); host.innerHTML = "";
+    var s = sSel.value, c = +cSel.value, b = bSel.value;
+    var d = D.filter(function (r) { return r.slider === s && r.cut === c && (b === "all" || r.block === b); });
+    if (!d.length) { host.innerHTML = "<p>No item has " + "enough respondents on both sides of this cut, so nothing is estimated.</p>"; return; }
+    d.sort(sort.checked ? function (x, y) { return x.ps - y.ps; } : function (x, y) {
+      var k = M.blocks.indexOf(x.block) - M.blocks.indexOf(y.block); return k || x.ps - y.ps; });
+    var rows = d.map(function (r) { return wrap(r.label, 62); }), lineH = 10,
+        W = 900, m = {t: 24, r: 16, b: 40, l: 380}, y = m.t, ys = [];
+    rows.forEach(function (l) { ys.push(y + l.length * lineH / 2 + 2); y += l.length * lineH + 4; });
+    var H = y + m.b, sx = function (v) { return m.l + v * (W - m.l - m.r); };
+    var svg = el("svg", {viewBox: "0 0 " + W + " " + H, role: "img"});
+    for (var t = 0; t <= 10; t++) { svg.appendChild(el("line", {x1: sx(t / 10), x2: sx(t / 10), y1: m.t, y2: H - m.b, "class": "gl"}));
+      svg.appendChild(el("text", {x: sx(t / 10), y: H - m.b + 14, "text-anchor": "middle", "font-size": 10}, f(t / 10, 1))); }
+    svg.appendChild(el("line", {x1: sx(0.5), x2: sx(0.5), y1: m.t, y2: H - m.b, "class": "ax"}));
+    svg.appendChild(el("text", {x: (m.l + W - m.r) / 2, y: H - 6, "text-anchor": "middle", "font-size": 12}, "probability of superiority"));
+    svg.appendChild(el("text", {x: m.l, y: 14, "font-size": 11}, s + " · cut at " + M.cuts[c - 1] + " · " + d.length + " items"));
+    d.forEach(function (r, i) {
+      var lo = Math.max(0, r.ps - 1.96 * r.se), hi = Math.min(1, r.ps + 1.96 * r.se);
+      svg.appendChild(el("line", {x1: sx(lo), x2: sx(hi), y1: ys[i], y2: ys[i], stroke: "#bbb", "stroke-width": 1.6}));
+      var tx = el("text", {x: m.l - 8, y: ys[i] - (rows[i].length - 1) * lineH / 2 + 3, "text-anchor": "end", "font-size": 9});
+      rows[i].forEach(function (l, k) { tx.appendChild(el("tspan", {x: m.l - 8, dy: k ? lineH : 0}, l)); });
+      svg.appendChild(tx);
+      var dot = el("circle", {cx: sx(r.ps), cy: ys[i], r: 3.6, fill: M.colours[r.block], "class": "pt"});
+      var html = "<b>" + esc(r.label) + "</b>" + r.block + "<table><tr><td>probability of superiority</td><td>" + f(r.ps, 3) +
+        "</td></tr><tr><td>95% interval</td><td>" + f(lo, 3) + " to " + f(hi, 3) + "</td></tr><tr><td>|PS − 0.5|</td><td>" +
+        f(Math.abs(r.ps - 0.5), 3) + "</td></tr><tr><td>pairs tied on the item</td><td>" + f(r.ties, 2) + "</td></tr></table>";
+      dot.addEventListener("mousemove", function (ev) { tip.innerHTML = html; tip.style.opacity = 1;
+        tip.style.left = Math.min(ev.clientX + 14, window.innerWidth - 360) + "px"; tip.style.top = (ev.clientY + 14) + "px"; });
+      dot.addEventListener("mouseleave", function () { tip.style.opacity = 0; });
+      svg.appendChild(dot);
+    });
+    host.appendChild(svg);
+  }
+  [sSel, cSel, bSel, sort].forEach(function (n) { n.addEventListener("change", draw); });
+  document.getElementById("ps-legend").innerHTML = "block" + M.blocks.map(function (b) {
+    return "<i style='background:" + M.colours[b] + "'></i>" + b; }).join("");
+  draw();
+})();
+</script>
+```
+
+## Appendix
+
+### Table 4.2
+
+The full table: for every item, slider and cut, the probability of superiority,
+its DeLong standard error, the share of tied pairs, and the number of respondents
+above and below the cut. One foldable table per block.
+
+```{r ps-full, results="asis"}
+full <- ps_all[order(ps_all$block, ps_all$item, ps_all$slider, ps_all$cut),
+               c("block", "item", "slider", "cut_label", "ps", "se", "ties", "n_above",
+                 "n_below")]
+full$wording <- unname(WORDING[full$item])
+for (b in ITEM_BLOCKS)
+  details(sprintf("<b>Table 4.2</b> (%s, %d rows)", b, sum(full$block == b)),
+          function() show_table(full[full$block == b, c("item", "wording", "slider",
+                                                          "cut_label", "ps", "se", "ties",
+                                                          "n_above", "n_below")], digits = 3))
+```
+
+### Table 4.3
+
+The cuts, and the number of respondents above and below each on each slider.
+
+```{r cut-definitions}
+cut_n <- do.call(rbind, lapply(ORDER, function(s) {
+  y <- pilot[[POLICY[[match(s, SUBSTANCES)]]]]; y <- y[!is.na(y)]
+  setNames(data.frame(s, t(vapply(CUTS, function(c0)
+    sprintf("%d / %d", sum(y > c0), sum(y <= c0)), character(1)))),
+    c("slider", sprintf("%s (%.1f)", CUT_LABELS, CUTS)))
+}))
+knitr::kable(cut_n, row.names = FALSE,
+             caption = "Table 4.3. Respondents above / below each cut; the cut value in brackets.")
+```
+
+### Figure 4.5
+
+The formal counterpart of figure 4.2: per slider, the Spearman correlation over
+items between the probabilities of superiority at two cuts, computed on the items
+estimable at both. A correlation near one means the items are ordered the same
+way wherever the slider is cut.
+
+```{r cut-correlation, fig.width=10, fig.height=9}
+cut_cor <- do.call(rbind, lapply(ORDER, function(s) {
+  w <- reshape(subset(ps_all, slider == s, c(item, cut, ps)), idvar = "item",
+               timevar = "cut", direction = "wide")
+  r <- suppressWarnings(cor(w[-1], use = "pairwise.complete.obs", method = "spearman"))
+  n <- crossprod(!is.na(as.matrix(w[-1])))
+  data.frame(slider = factor(s, levels = ORDER), a = rep(seq_along(CUTS), length(CUTS)),
+             b = rep(seq_along(CUTS), each = length(CUTS)),
+             rho = ifelse(as.vector(n) >= MIN_SIDE, as.vector(r), NA))
+}))
+
+p45 <- ggplot(subset(cut_cor, a != b), aes(a, b, fill = rho)) +
+  geom_tile(colour = "white") +
+  geom_text(aes(label = ifelse(is.na(rho), "", sprintf("%.2f", rho))), size = 2.1) +
+  facet_wrap(~ slider, nrow = 3) +
+  scale_fill_gradient2(low = WARM, mid = "grey97", high = DARK, midpoint = 0, limits = c(-1, 1),
+                       na.value = "white", name = "Spearman rho") +
+  scale_x_continuous(breaks = seq_along(CUTS)) + scale_y_continuous(breaks = seq_along(CUTS)) +
+  coord_equal() +
+  labs(x = "cut", y = "cut",
+       title = "Figure 4.5. How similarly the items are ordered at two cuts of a slider",
+       caption = paste(
+         "Each tile is the Spearman correlation, over the items, between the probability",
+         "of superiority at one cut and at another cut of the same slider. Cuts are",
+         "numbered from the strictest (1, ban | no sale) to the most permissive",
+         paste0("(", length(CUTS), ", sale with ads | free sale)."), "A blank tile is a pair of cuts that",
+         "fewer than", MIN_SIDE, "items can be estimated at.")) +
+  policy_theme + theme(panel.grid = element_blank(), legend.position = "right")
+png_wrap(p45, "fig_4_5_cut_correlation.png")
+```
+
+### Figure 4.6
+
+```{r ps-forest-rest, fig.width=20, fig.height=16}
+rest <- do.call(rbind, lapply(setdiff(names(SUBSTANCES), FOREST_SLIDER), function(s)
+  subset(ps_all, slider == SUBSTANCES[[s]] & cut == FOREST_CUT)))
+rest$label <- labeller(rest$item, ITEM_WORDING, 70,
+                       unique(c(forest$item[order(forest$block, forest$ps)], ITEMS)))
+rest$slider <- droplevels(rest$slider)
+
+p46 <- ggplot(subset(rest, !is.na(ps)), aes(ps, label)) +
+  geom_vline(xintercept = 0.5, colour = "grey45", linewidth = 0.4) +
+  geom_errorbarh(aes(xmin = ps - 1.96 * se, xmax = ps + 1.96 * se), height = 0,
+                 colour = "grey70", linewidth = 0.4) +
+  geom_point(aes(colour = block), size = 1.1) +
+  facet_grid(block ~ slider, scales = "free_y", space = "free_y",
+             labeller = ggplot2::labeller(slider = function(x) wrap(x, 16))) +
+  scale_colour_manual(values = LINE_COLOURS, guide = "none") +
+  scale_x_continuous(breaks = seq(0, 1, 0.25)) +
+  labs(x = "probability of superiority", y = NULL,
+       title = paste0("Figure 4.6. Probability of superiority at the cut '", CUT_LABELS[FOREST_CUT],
+                      "', the other eight sliders"),
+       caption = paste(
+         "As figure 4.1, for the other eight sliders, with the items in the order of figure",
+         "4.1. Bars are 95% DeLong intervals. An item is absent from a panel when fewer",
+         "than", MIN_SIDE, "of the respondents asked it are on one side of the cut.")) +
+  policy_theme +
+  theme(axis.text.y = element_text(size = 5.8, lineheight = 0.85),
+        strip.text.y = element_text(angle = 0, hjust = 0, size = 8),
+        axis.text.x = element_text(size = 6))
+png_wrap(p46, "fig_4_6_ps_forest_rest.png")
+```
+
+## References
+
+Bamber, D. (1975). The area above the ordinal dominance graph and the area below
+the receiver operating characteristic graph. *Journal of Mathematical
+Psychology, 12*(4), 387–415.
+
+DeLong, E. R., DeLong, D. M., & Clarke-Pearson, D. L. (1988). Comparing the
+areas under two or more correlated receiver operating characteristic curves: A
+nonparametric approach. *Biometrics, 44*(3), 837–845.
+
+Hanley, J. A., & McNeil, B. J. (1982). The meaning and use of the area under a
+receiver operating characteristic (ROC) curve. *Radiology, 143*(1), 29–36.
+
+Mann, H. B., & Whitney, D. R. (1947). On a test of whether one of two random
+variables is stochastically larger than the other. *The Annals of Mathematical
+Statistics, 18*(1), 50–60.
+
+McGraw, K. O., & Wong, S. P. (1992). A common language effect size statistic.
+*Psychological Bulletin, 111*(2), 361–365.
+
+Somers, R. H. (1962). A new asymmetric measure of association for ordinal
+variables. *American Sociological Review, 27*(6), 799–811.
+
+Vargha, A., & Delaney, H. D. (2000). A critique and improvement of the CL common
+language effect size statistics of McGraw and Wong. *Journal of Educational and
+Behavioral Statistics, 25*(2), 101–132.

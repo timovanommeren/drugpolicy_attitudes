@@ -1,0 +1,18 @@
+"node_1","node_2","EBIC 0.25 AND (main)","EBIC 0.25 OR","EBIC 0 AND","EBIC 0 OR","CV AND","in_main","in_all"
+"MDMA","hard",0.446,0.446,0.446,0.446,0.475,TRUE,TRUE
+"cannabis","MDMA",0.223,0.223,0.223,0.223,0.261,TRUE,TRUE
+"use_cannabis","cannabis",0.193,0.193,0.193,0.193,0.248,TRUE,TRUE
+"drugs_bad","MDMA",0.161,0.161,0.161,0.161,0.119,TRUE,TRUE
+"gateway","cannabis",0.154,0.154,0.154,0.154,0.2,TRUE,TRUE
+"heroin_rx","hard",0.154,0.154,0.181,0.181,0.206,TRUE,TRUE
+"use_mdma","MDMA",0.14,0.14,0.14,0.14,0.194,TRUE,TRUE
+"soft_happy","cannabis",0,0.06,0,0.06,0.144,FALSE,FALSE
+"pilot2","hard",0,-0.063,0,-0.065,-0.169,FALSE,FALSE
+"less_crime","cannabis",0,0.02,0,0.02,0,FALSE,FALSE
+"deterrence","MDMA",0,0.022,0,0.022,0,FALSE,FALSE
+"hard_unhealthy","MDMA",0,0.026,0,0.026,0,FALSE,FALSE
+"use_cannabis","MDMA",0,0.037,0,0.037,0,FALSE,FALSE
+"help_seeking","hard",0,0.019,0,0.024,0,FALSE,FALSE
+"heroin_rx","MDMA",0,0,0,0.025,0,FALSE,FALSE
+"hard_happy","MDMA",0,0,0,0,0.103,FALSE,FALSE
+"punishment","hard",0,0,0,0.034,0,FALSE,FALSE

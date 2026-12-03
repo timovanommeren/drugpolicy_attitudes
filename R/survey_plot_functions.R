@@ -375,19 +375,15 @@ count_values <- function(x, ordered_levels = NULL) {
 #
 # Completion times are very heavy-tailed: a few respondents leave the tab open
 # for hours, which would flatten everyone else onto the axis. So the y-axis is
-# capped at a sensible threshold; respondents above it are drawn at the cap in
-# orange and counted in the subtitle, keeping the bulk of the distribution
-# readable while still flagging the extreme cases. A dashed line marks the
-# median of the within-cap responses (the capped outliers are excluded from
-# that median). Sorted respondent ids carry no meaning, so the x-axis is blank.
+# capped at 45 minutes; respondents above it are drawn at the cap in orange and
+# counted in the subtitle, keeping the bulk of the distribution readable while
+# still flagging the extreme cases. A dashed line marks the median of ALL
+# responses, capped ones included. Sorted respondent ids carry no meaning, so
+# the x-axis is blank.
 #
 # Arguments:
 #   durations_seconds : the "Duration (in seconds)" column (character/numeric)
 #   title             : plot title
-#   cap_minutes       : y-axis cap; if NULL, uses the 85th percentile rounded
-#                       up to the nearest 5 minutes (at least 20). The tail of
-#                       completion times is so long (tab left open) that a
-#                       higher percentile would still flatten the bulk.
 # Returns:
 #   a ggplot object
 # -----------------------------------------------------------------------------
@@ -405,23 +401,28 @@ plot_duration_bars <- function(durations_seconds,
   # Median of all valid responses
   med <- median(minutes)
 
-  # THE AXIS STOPS AT 30 MINUTES; NOBODY IS DROPPED. One pilot-1 respondent left
+  # THE AXIS STOPS AT 45 MINUTES; NOBODY IS DROPPED. One pilot-1 respondent left
   # the survey open for 89 hours, and on a linear axis that single bar flattens
   # the other 241 into invisible lines. coord_cartesian() clips the VIEW rather
   # than the data, so the median, the n and every bar are still computed from
-  # all of it - the bars that run past the top are counted in the subtitle
-  # instead of silently deciding the scale for everyone else.
-  y_cap <- 30
+  # all of it. Bars past the cap are drawn AT the cap in orange, so a bar that
+  # hits the top reads as "longer than this" rather than as exactly 45 minutes,
+  # and the subtitle counts them instead of letting them set the scale.
+  y_cap <- 45
   over  <- sum(minutes > y_cap)
+  df$past_cap <- df$minutes > y_cap
+  df$minutes  <- pmin(df$minutes, y_cap)
 
   subtitle <- paste0("n = ", n, " respondents; median ", round(med, 1), " min")
   if (over > 0)
-    subtitle <- paste0(subtitle, "; ", over, " past the ", y_cap,
+    subtitle <- paste0(subtitle, "; ", over, " in orange past the ", y_cap,
                        "-minute axis (longest ", round(max(minutes)), " min)")
 
-  ggplot(df, aes(x = respondent, y = minutes)) +
-    # Use the default blue color from your original code directly
-    geom_col(width = 0.85, fill = "#3B6EA5") +
+  ggplot(df, aes(x = respondent, y = minutes, fill = past_cap)) +
+    # Orange is the Okabe-Ito colour-blind-safe orange, against the report blue.
+    geom_col(width = 0.85) +
+    scale_fill_manual(values = c(`FALSE` = "#3B6EA5", `TRUE` = "#E69F00"),
+                      guide = "none") +
     geom_hline(yintercept = med, linetype = "dashed", colour = "grey40") +
     coord_cartesian(ylim = c(0, y_cap)) +
     labs(
@@ -466,7 +467,12 @@ select_items <- function(prefix, all_names) {
   # any trailing segment swept those in - every caller then asked for
   # `beliefs_1_scored_scored`, which exists nowhere.
   # [A-Za-z0-9] works in both the base and stringr regex engines.
-  cols <- grep(paste0("^", prefix, "(_[A-Za-z0-9]+)*_[0-9]+$"), all_names,
+  #
+  # One lower-case letter may follow the number: the main study's soft-launch
+  # export carries `betrokkenheid_1b` and `_2b` beside `_1`, `_2`, `_3`. Such a
+  # segment is not numeric, so the ordering below falls back to the order of
+  # first appearance, which is the export's.
+  cols <- grep(paste0("^", prefix, "(_[A-Za-z0-9]+)*_[0-9]+[a-z]?$"), all_names,
                value = TRUE)
   if (!length(cols)) return(cols)
 

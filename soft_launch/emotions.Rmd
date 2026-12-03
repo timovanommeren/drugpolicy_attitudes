@@ -1,0 +1,222 @@
+---
+title: "network_analysis_per_block: emotions, main study"
+subtitle: '`r if (identical(getOption("soft_launch.dataset"), "full")) "full main study, delivered 22 October 2026" else "soft launch of 14 October 2026"`'
+author: "Timo van Ommeren"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+# Emotion block
+
+The soft-launch counterpart of per_block/emotions.Rmd. The four CFA models
+below are the ones specified on the pooled pilots. Here they are fitted to new
+respondents, so they are a test of the pilot structure rather than a model
+search: nothing in this document was chosen by looking at the soft launch.
+
+## Data cleaning
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE)
+library(IsingFit)
+library(lavaan)
+source(here::here("soft_launch", "R", "soft_launch_data.R"))
+
+sl <- soft_launch_data()$data
+
+# The pilots' selection: the four substance topics crossed with boos,
+# bang/bezorgd and blij. "Geen van deze" is the absence of the other three;
+# the policy topics (war on drugs, legalisering) are left out as they were in
+# the pilots, where they stood for drugsbeleid. "Hoop" was dropped from the
+# main study, so nothing is lost here that the pilot analysis used.
+EMOTION_ITEMS <- as.vector(outer(c("alc", "tab", "soft", "hard"),
+                                 c("boos", "bang_bezorgd", "blij"),
+                                 function(t, a) paste0("emo_", t, "_", a)))
+emotions <- na.omit(sl[EMOTION_ITEMS])
+```
+
+`r nrow(emotions)` of `r nrow(sl)` completers answered the emotion question;
+`r length(EMOTION_ITEMS)` items.
+
+## Means
+
+The share who ticked each feeling. A share near 0 or 1 leaves a binary item
+little to covary with, and makes tetrachoric correlations unstable.
+
+```{r}
+sort(round(colMeans(emotions), 3))
+```
+
+## Ising fit on all emotion items
+
+```{r ising}
+fit <- IsingFit(emotions, progressbar = FALSE)
+plot(fit)
+```
+
+```{r ising-pdf, include=FALSE}
+dir.create(here::here("soft_launch", "figures"), showWarnings = FALSE)
+pdf(here::here("soft_launch", "figures", "emotions_network.pdf"), width = 7, height = 7)
+plot(fit)
+dev.off()
+```
+
+## Dimension reduction
+
+Parallel analysis on the tetrachoric matrix (the items are binary), then an
+exploratory factor analysis with an oblique rotation, as in the pilots.
+
+```{r tetrachoric-parallel-analysis}
+tet <- psych::tetrachoric(emotions)$rho
+set.seed(2026)
+pa <- psych::fa.parallel(emotions, cor = "tet", fa = "fa")
+```
+
+The pilot EFA retained four factors. The same number is fitted here so the
+loadings can be set beside the pilot's; the parallel-analysis suggestion above
+is reported for comparison and does not change it.
+
+```{r efa}
+efa <- psych::fa(emotions, nfactors = 4, cor = "tet", rotate = "oblimin")
+print(efa$loadings, cutoff = 0.3)
+```
+
+## Confirmatory models from the pilots
+
+All four are fitted with WLSMV on the items declared ordered. A model that does
+not converge, or returns an improper solution, is reported as such rather than
+dropped.
+
+```{r cfa-helper}
+fit_cfa <- function(model) tryCatch(
+  cfa(model, data = emotions, ordered = names(emotions), estimator = "WLSMV",
+      std.lv = TRUE),
+  error = function(e) { message("did not fit: ", conditionMessage(e)); NULL })
+
+# The fit indices that matter for an ordinal CFA, and whether any residual
+# variance is negative (a Heywood case).
+FIT_MEASURES <- c("chisq.scaled", "df.scaled", "pvalue.scaled",
+                  "cfi.scaled", "tli.scaled", "rmsea.scaled", "srmr")
+fit_row <- function(f, name) {
+  converged <- !is.null(f) && lavInspect(f, "converged")
+  m <- if (converged) round(fitMeasures(f, FIT_MEASURES), 3) else
+    setNames(rep(NA_real_, length(FIT_MEASURES)), FIT_MEASURES)
+  pe <- if (converged) parameterEstimates(f)
+  data.frame(model = name, converged = converged, as.list(m),
+             heywood = converged && any(pe$op == "~~" & pe$lhs == pe$rhs & pe$est < 0))
+}
+```
+
+The four-factor model of the pilots: anger about the health costs of legal
+substances, hedonic, scared/worried, and anger about societal costs.
+
+```{r model-4f}
+model_4f <- '
+  angry_health   =~ emo_alc_boos + emo_tab_boos + emo_tab_blij
+  hedonic        =~ emo_alc_blij + emo_tab_blij + emo_soft_blij + emo_hard_blij
+  scared_worried =~ emo_alc_bang_bezorgd + emo_tab_bang_bezorgd + emo_soft_bang_bezorgd + emo_hard_bang_bezorgd
+  angry_society  =~ emo_alc_boos + emo_soft_boos + emo_hard_boos + emo_hard_bang_bezorgd
+'
+fit_4f <- fit_cfa(model_4f)
+if (!is.null(fit_4f)) summary(fit_4f, fit.measures = TRUE, standardized = TRUE)
+```
+
+The pilots' alternative without cross-loadings, with tobacco as its own factor:
+
+```{r model-4f-c}
+model_4f_c <- '
+  tabacco        =~ emo_tab_boos + emo_tab_blij
+  happy          =~ emo_alc_blij + emo_soft_blij + emo_hard_blij
+  scared_worried =~ emo_alc_bang_bezorgd + emo_tab_bang_bezorgd + emo_soft_bang_bezorgd + emo_hard_bang_bezorgd
+  angry_society  =~ emo_alc_boos + emo_soft_boos + emo_hard_boos
+'
+fit_4f_c <- fit_cfa(model_4f_c)
+if (!is.null(fit_4f_c)) summary(fit_4f_c, fit.measures = TRUE, standardized = TRUE)
+```
+
+The three-factor model of one factor per feeling:
+
+```{r model-3f}
+model_3f <- '
+  blij         =~ emo_alc_blij + emo_tab_blij + emo_soft_blij + emo_hard_blij
+  bang         =~ emo_alc_bang_bezorgd + emo_tab_bang_bezorgd + emo_soft_bang_bezorgd + emo_hard_bang_bezorgd
+  boos_illegal =~ emo_alc_boos + emo_tab_boos + emo_soft_boos + emo_hard_boos
+'
+fit_3f <- fit_cfa(model_3f)
+```
+
+And the pilots' simplification of the first model into anger about legal and
+about illegal substances:
+
+```{r model-4f-b}
+model_4f_b <- '
+  angry_legal    =~ emo_alc_boos + emo_tab_boos
+  hedonic        =~ emo_alc_blij + emo_tab_blij + emo_soft_blij + emo_hard_blij
+  scared_worried =~ emo_alc_bang_bezorgd + emo_tab_bang_bezorgd + emo_soft_bang_bezorgd + emo_hard_bang_bezorgd
+  angry_illegal  =~ emo_soft_boos + emo_hard_boos
+'
+fit_4f_b <- fit_cfa(model_4f_b)
+```
+
+### The four side by side
+
+```{r fit-table}
+fits <- list(`4f` = fit_4f, `4f_c` = fit_4f_c, `3f` = fit_3f, `4f_b` = fit_4f_b)
+knitr::kable(do.call(rbind, Map(fit_row, fits, names(fits))), row.names = FALSE)
+```
+
+### Nested comparisons
+
+The scaled chi-square difference tests the pilots ran. `4f_c` and `3f` are
+compared against `4f` as in the pilots; `4f_c` is not nested in `4f` in the
+strict sense (it drops loadings and splits a factor), so that test is
+descriptive only.
+
+```{r lrt}
+lrt <- function(a, b) if (is.null(a) || is.null(b)) "one of the two models did not fit" else
+  tryCatch(lavTestLRT(a, b), error = function(e) conditionMessage(e))
+lrt(fit_4f_c, fit_4f)
+lrt(fit_3f, fit_4f)
+lrt(fit_4f_b, fit_4f)
+```
+
+## Create new variables
+
+Factor scores from the pilots' four-factor model, one row per respondent in
+`emotions`, matched back to the completers by row name (`na.omit()` keeps the
+original row names).
+
+```{r scores}
+if (!is.null(fit_4f)) {
+  scores <- lavPredict(fit_4f)
+  sl[colnames(scores)] <- NA
+  sl[rownames(emotions), colnames(scores)] <- scores
+  summary(sl[colnames(scores)])
+}
+```
+
+## Appendix: is the tetrachoric matrix positive definite?
+
+`psych::tetrachoric()` smooths a matrix that is not positive definite, which
+happens when a 2x2 table has an empty cell. How far from positive definite the
+raw matrix is, and which pair moved most under smoothing:
+
+```{r appendix-eigen}
+tet_raw  <- psych::tetrachoric(emotions, smooth = FALSE)$rho
+smoothed <- psych::tetrachoric(emotions)$rho
+
+# One slightly negative eigenvalue is minor; several clearly negative ones
+# point to a real problem.
+round(eigen(tet_raw)$values, 3)
+
+# Item pairs pushed to the boundary, usually by an empty 2x2 cell
+which(abs(tet_raw) > 0.95 & upper.tri(tet_raw), arr.ind = TRUE)
+
+# The largest change smoothing made, and the 2x2 table behind it
+d <- abs(smoothed - tet_raw); diag(d) <- 0
+pair <- which(d == max(d), arr.ind = TRUE)[1, ]
+items <- colnames(tet_raw)[pair]
+c(raw = tet_raw[items[1], items[2]], smoothed = smoothed[items[1], items[2]])
+table(emotions[[items[1]]], emotions[[items[2]]], dnn = items)
+```

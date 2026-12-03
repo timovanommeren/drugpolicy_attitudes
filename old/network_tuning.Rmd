@@ -1,0 +1,582 @@
+---
+title: "Network analysis, step 1: tuning choices"
+subtitle: "Attitudes towards drug policy — each pilot on its own"
+author: "Timo van Ommeren"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    df_print: kable
+    code_folding: hide
+---
+
+```{r setup, include=FALSE}
+library(ggplot2)
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
+                      fig.width = 8, dpi = 110)
+```
+
+## Data
+
+```{r data}
+# The cleaned dataset and its codebook, as in data_analysis_both_pilots.Rmd; the
+# definitions below mirror that report so that the networks use the same items.
+pilot <- read.csv("Data/export/pilots_joined.csv")
+
+SUBSTANCES <- c(alcohol      = "Alcohol",
+                nicotine     = "Nicotine",
+                cannabis     = "Cannabis",
+                psychedelica = "Psychedelics",
+                mdma         = "MDMA",
+                cocaine      = "Cocaine / crack",
+                speed        = "Speed",
+                heroine      = "Heroin",
+                pijnstillers = "Painkillers / sleeping pills")
+POLICY <- setNames(paste0("beleid_",  names(SUBSTANCES)), names(SUBSTANCES))
+USE    <- setNames(paste0("gebruik_", names(SUBSTANCES)), names(SUBSTANCES))
+
+# Nicotine use is dichotomized (appendix A of the main report).
+pilot$gebruik_nicotine_dichotomized <- as.integer(pilot$gebruik_nicotine >= 2)
+USE[["nicotine"]] <- "gebruik_nicotine_dichotomized"
+
+# The items a pilot asked, in the blocks of the main report. Beliefs and
+# behaviour enter as their reverse-scored copies, so that a high score means the
+# same thing on every item.
+asked <- function(data)
+  names(data)[vapply(data, function(x) any(!is.na(x)), logical(1))]
+
+item_blocks <- function(data) {
+  items  <- asked(data)
+  scored <- function(prefix) {
+    it <- grep(prefix, items, value = TRUE)
+    if (!length(it)) return(character(0))
+    copy <- paste0(it, "_scored")
+    unique(ifelse(copy %in% items, copy, it))
+  }
+  blocks <- list(
+    beliefs     = scored("^beliefs"),
+    behaviour   = scored("^gedrag_beleid"),
+    `own use`   = intersect(unname(USE), items),
+    involvement = grep("^betrokkenheid_[0-9]+$", items, value = TRUE),
+    emotions    = grep("^emo_.*_(boos|bang_bezorgd|hoop|blij)$", items, value = TRUE))
+  blocks[lengths(blocks) > 0]
+}
+
+# A node's type follows how the item was measured, not the answers a pilot
+# happened to give: emotions and dichotomized nicotine use are binary and are
+# binary categorical nodes. Sliders, ratings and the 0-3 use levels are
+# Gaussian; use relates linearly to the sliders (appendix A of the main report).
+is_binary <- function(v) grepl("^emo_", v) | v == "gebruik_nicotine_dichotomized"
+
+# One network: the sliders given and every item the pilot asked, on the
+# respondents who answered all of them. Gaussian nodes are standardised once, on
+# the network's own rows, so that estimates, predictions and predictability share
+# one scale; mgm's internal scaling is switched off below.
+network_data <- function(p, sliders) {
+  d      <- pilot[pilot$pilot == p, ]
+  blocks <- item_blocks(d)
+  vars   <- c(unname(POLICY[sliders]), unlist(blocks, use.names = FALSE))
+  X      <- as.matrix(d[vars])
+  X      <- X[complete.cases(X), , drop = FALSE]
+  bin    <- is_binary(vars)
+  X[, !bin] <- scale(X[, !bin])
+  list(X = X, type = ifelse(bin, "c", "g"), level = ifelse(bin, 2L, 1L),
+       block = c(rep("policy", length(sliders)),
+                 rep(names(blocks), lengths(blocks))))
+}
+
+# Two kinds of network per pilot: one with all nine sliders, and one per
+# substance with that substance's slider only (the counterpart of figure 2a).
+NET_INFO <- rbind(
+  data.frame(pilot = 1:2, unit = "all sliders", substance = NA),
+  expand.grid(pilot = 1:2, unit = "per substance", substance = names(SUBSTANCES),
+              stringsAsFactors = FALSE))
+NET_INFO$id <- ifelse(NET_INFO$unit == "all sliders",
+                      paste0("pilot ", NET_INFO$pilot, ": all sliders"),
+                      paste0("pilot ", NET_INFO$pilot, ": ", NET_INFO$substance))
+NET_DATA <- setNames(lapply(seq_len(nrow(NET_INFO)), function(i) {
+  s <- if (is.na(NET_INFO$substance[i])) names(SUBSTANCES) else NET_INFO$substance[i]
+  network_data(NET_INFO$pilot[i], s)
+}), NET_INFO$id)
+
+BLOCK_COLOURS <- c(policy = "grey35",
+                   setNames(rev(viridisLite::mako(6, end = 0.9))[1:5],
+                            c("beliefs", "behaviour", "own use", "involvement", "emotions")))
+
+details <- function(label, body) {
+  cat("<details><summary>", label, "</summary>\n", sep = "")
+  body()
+  cat("</details>\n")
+}
+show_table <- function(x)
+  cat(knitr::kable(x, format = "html", table.attr = 'class="table"'), "\n")
+
+tuning_theme <- theme_minimal(base_size = 9) +
+  theme(plot.title       = element_text(face = "bold", size = 11),
+        plot.subtitle    = element_text(colour = "grey40", size = 8.5),
+        panel.grid.minor = element_blank(),
+        strip.text       = element_text(face = "bold"))
+```
+
+```{r data-table, results="asis"}
+full <- NET_INFO$unit == "all sliders"
+details("<b>The networks</b> (respondents and nodes)", function()
+  show_table(data.frame(network = NET_INFO$id,
+                        n = vapply(NET_DATA, function(d) nrow(d$X), 1L),
+                        nodes = vapply(NET_DATA, function(d) ncol(d$X), 1L),
+                        binary = vapply(NET_DATA, function(d) sum(d$type == "c"), 1L),
+                        row.names = NULL)))
+```
+
+Each pilot is analysed on its own: one network with all nine policy sliders and
+every item that pilot asked, and nine networks with one slider each.
+Respondents who left a slider or an item of the network empty are not in it.
+
+## Configurations
+
+```{r configurations}
+# Eighteen ways to choose the penalty: 10-fold cross-validation, and the EBIC at
+# the five values of gamma in Foygel & Drton (2010), each with the three
+# thresholds mgm offers. The AND rule throughout.
+CONFIGS <- rbind(
+  data.frame(sel = "CV", gamma = NA, threshold = c("LW", "HW", "none")),
+  expand.grid(sel = "EBIC", gamma = c(0, 0.25, 0.5, 0.75, 1),
+              threshold = c("LW", "HW", "none"), stringsAsFactors = FALSE))
+CONFIGS$id <- ifelse(CONFIGS$sel == "CV", paste0("CV, ", CONFIGS$threshold),
+                     paste0("EBIC ", CONFIGS$gamma, ", ", CONFIGS$threshold))
+CONFIGS$x  <- factor(ifelse(CONFIGS$sel == "CV", "CV", format(CONFIGS$gamma)),
+                     levels = c("CV", format(c(0, 0.25, 0.5, 0.75, 1))))
+CONFIGS$threshold <- factor(CONFIGS$threshold, levels = c("LW", "HW", "none"))
+```
+
+### Definitions
+
+Every node $j$ is regressed on all other nodes with a lasso penalty: a linear
+regression for a Gaussian node, a logistic regression for a binary one
+(Haslbeck & Waldorp, 2020):
+
+$$\hat\beta_j = \arg\min_\beta \; -\ell_j(\beta) + \lambda_j \lVert\beta\rVert_1 .$$
+
+The penalty $\lambda_j$ is chosen per node, either by
+
+- **10-fold cross-validation**: the $\lambda_j$ with the lowest prediction error on
+  held-out folds; or
+- **the EBIC**: the $\lambda_j$ minimising
+  $-2\ell_j + s\log n + 2\gamma s\log p$, with $s$ the number of non-zero
+  coefficients and $p$ the number of nodes. $\gamma = 0$ is the BIC; a larger
+  $\gamma$ penalises every extra edge more.
+
+Estimates with $|\hat\beta_{jk}| < \tau_j$ are then set to zero, which bounds the
+false-positive rate (the beta-min condition). With $P_j$ the number of
+parameters in node $j$'s regression, as mgm computes it:
+
+- **LW** (Loh & Wainwright, 2013): $\tau_j = \lVert\hat\beta_j\rVert_2 \sqrt{\log P_j / n}$,
+  so a node with larger estimates gets a higher bar;
+- **HW** (Haslbeck & Waldorp, 2016): $\tau_j = \sqrt{\log P_j / n}$, the same
+  bar for every node;
+- **none**: $\tau_j = 0$.
+
+An edge between $j$ and $k$ is kept only if both regressions give it a non-zero
+coefficient (the AND rule); its weight is the mean absolute coefficient, signed
+where the sign is defined.
+
+**Predictability** is how well a node is predicted by the rest of the network
+(Haslbeck & Waldorp, 2018):
+
+- Gaussian node: $R^2_j = 1 - \operatorname{Var}(x_j - \hat x_j)/\operatorname{Var}(x_j)$.
+- Binary node: accuracy $\mathrm{CC}_j$, the accuracy of always predicting the
+  most frequent answer $\mathrm{CCmarg}_j$, and the normalised accuracy
+  $\mathrm{nCC}_j = (\mathrm{CC}_j - \mathrm{CCmarg}_j)/(1 - \mathrm{CCmarg}_j)$.
+  Below zero, the network predicts the node worse than its most frequent answer
+  does.
+
+**In-sample** predictability predicts the rows the network was estimated on.
+**Out-of-sample** predictability splits the respondents into ten folds,
+estimates the network on nine and predicts the tenth, for each fold in turn;
+for a binary node $\mathrm{CCmarg}$ is then the most frequent answer of the nine
+estimation folds.
+
+mgm computes predictability from each node's own regression as estimated,
+before the threshold and the AND rule shape the network (`predict()` uses the
+nodewise models). Predictability is therefore the same under the three
+thresholds, and a node without edges can still be predictable.
+
+## Estimation
+
+```{r estimation}
+fit_mgm <- function(net, cfg, rows = seq_len(nrow(net$X))) {
+  set.seed(2026)     # the folds of mgm's own cross-validation
+  mgm::mgm(net$X[rows, , drop = FALSE], type = net$type, level = net$level,
+           lambdaSel = cfg$sel, lambdaFolds = 10,
+           lambdaGam = if (is.na(cfg$gamma)) 0.25 else cfg$gamma,
+           ruleReg = "AND", threshold = as.character(cfg$threshold),
+           scale = FALSE, binarySign = TRUE,
+           pbar = FALSE, warnings = FALSE, signInfo = FALSE)
+}
+
+# A fit that fails is a result, not an error: the message is kept, with the
+# nodes that cannot be regressed on those rows - a binary node with at most one
+# respondent in a category, or a Gaussian node with a single value. A fit that
+# fails inside mgm's own cross-validation folds (lambdaSel = "CV") is not caught
+# by this check, because the rare answer is still present on the estimation
+# rows; Data/network_tuning_1a/failed_fits.csv names those nodes.
+fit_or_fail <- function(net, cfg, rows = seq_len(nrow(net$X))) {
+  rare <- colnames(net$X)[vapply(seq_len(ncol(net$X)), function(j) {
+    x <- net$X[rows, j]
+    if (net$type[j] == "c") min(tabulate(x + 1L, 2L)) <= 1 else length(unique(x)) == 1
+  }, logical(1))]
+  fit <- tryCatch(fit_mgm(net, cfg, rows), error = function(e) conditionMessage(e))
+  if (is.character(fit)) list(fit = NULL, error = fit, rare = rare)
+  else list(fit = fit, error = NA_character_, rare = rare)
+}
+
+predictability <- function(obs, pred, marg, type) {
+  out <- data.frame(node = colnames(obs), R2 = NA_real_, CC = NA_real_,
+                    CCmarg = NA_real_, nCC = NA_real_)
+  for (j in seq_len(ncol(obs))) {
+    ok <- !is.na(pred[, j])
+    if (!any(ok)) next
+    if (type[j] == "g") {
+      out$R2[j] <- 1 - var(obs[ok, j] - pred[ok, j]) / var(obs[ok, j])
+    } else {
+      out$CC[j]     <- mean(obs[ok, j] == pred[ok, j])
+      out$CCmarg[j] <- mean(obs[ok, j] == marg[ok, j])
+      out$nCC[j]    <- (out$CC[j] - out$CCmarg[j]) / (1 - out$CCmarg[j])
+    }
+  }
+  out
+}
+
+# One network under one configuration: the fit on all rows, its in-sample
+# predictability, and its out-of-sample predictability over ten folds.
+run_one <- function(net_id, cfg_i) {
+  net <- NET_DATA[[net_id]]; cfg <- CONFIGS[cfg_i, ]; X <- net$X
+  start <- Sys.time()
+  full <- fit_or_fail(net, cfg)
+  res  <- list(net = net_id, cfg = cfg$id, error = full$error, rare = full$rare)
+  if (is.null(full$fit)) return(res)
+  res$W <- full$fit$pairwise$wadj *
+    ifelse(is.na(full$fit$pairwise$signs), 1, full$fit$pairwise$signs)
+  dimnames(res$W) <- list(colnames(X), colnames(X))
+  err <- predict(full$fit, X)$errors
+  res$pred_in <- data.frame(node = colnames(X), R2 = err$R2, CC = err$CC,
+                            CCmarg = err$CCmarg, nCC = err$nCC)
+
+  set.seed(7)
+  folds <- sample(rep_len(1:10, nrow(X)))
+  pred  <- marg <- matrix(NA_real_, nrow(X), ncol(X))
+  res$folds_failed <- list()
+  for (k in 1:10) {
+    train <- which(folds != k); test <- which(folds == k)
+    f <- fit_or_fail(net, cfg, train)
+    if (is.null(f$fit)) {
+      res$folds_failed[[length(res$folds_failed) + 1]] <-
+        data.frame(fold = k, error = f$error, rare = paste(f$rare, collapse = ", "))
+      next
+    }
+    # The held-out rows are predicted stacked on top of the estimation rows:
+    # mgm codes a binary node as a factor, and a small fold that holds only one
+    # of its two answers cannot be coded on its own. Only the held-out rows are
+    # kept.
+    p <- tryCatch(predict(f$fit, X[c(test, train), , drop = FALSE])$predicted[seq_along(test), , drop = FALSE],
+                  error = function(e) conditionMessage(e))
+    if (is.character(p)) {
+      res$folds_failed[[length(res$folds_failed) + 1]] <-
+        data.frame(fold = k, error = paste("predict:", p), rare = paste(f$rare, collapse = ", "))
+      next
+    }
+    pred[test, ] <- p
+    for (j in which(net$type == "c"))
+      marg[test, j] <- as.numeric(names(which.max(table(X[train, j]))))
+  }
+  res$pred_out <- predictability(X, pred, marg, net$type)
+  res$seconds  <- as.numeric(difftime(Sys.time(), start, units = "secs"))
+  res
+}
+```
+
+```{r run}
+# Every network under every configuration, in parallel. Each result is saved to
+# its own file the moment it is done, keyed to that network's data, the
+# configuration and the estimation code. An interrupted run therefore resumes
+# where it stopped, and a knit re-estimates only what has changed.
+#
+# Progress: Data/network_tuning_1a/progress.log gets one line per finished task.
+CORES     <- 8       # of the machine's cores; leaves room for everything else
+CACHE_DIR <- "Data/network_tuning_1a"
+dir.create(CACHE_DIR, showWarnings = FALSE)
+CODE_KEY  <- rlang::hash(lapply(list(fit_mgm, fit_or_fail, predictability, run_one), deparse))
+
+TASKS <- expand.grid(net = names(NET_DATA), cfg = seq_len(nrow(CONFIGS)),
+                     stringsAsFactors = FALSE)
+TASKS$file <- file.path(CACHE_DIR, paste0(gsub("[^A-Za-z0-9.]+", "_",
+                          paste(TASKS$net, CONFIGS$id[TASKS$cfg])), ".rds"))
+TASKS$key  <- vapply(seq_len(nrow(TASKS)), function(i)
+  rlang::hash(list(NET_DATA[[TASKS$net[i]]], CONFIGS[TASKS$cfg[i], ], CODE_KEY)), "")
+
+# 1a runs in stages, so the first results can be looked at before the rest is
+# estimated. Only the tasks matching these two switches are run and read; the
+# others keep their cache files for a later stage. CV always runs.
+#   all of 1a:  RUN_NETWORKS <- names(NET_DATA); RUN_GAMMAS <- c(0, 0.25, 0.5, 0.75, 1)
+RUN_NETWORKS <- c("pilot 1: all sliders", "pilot 2: all sliders")
+RUN_GAMMAS   <- c(0, 0.25, 0.5)
+TASKS <- TASKS[TASKS$net %in% RUN_NETWORKS &
+                 (CONFIGS$sel[TASKS$cfg] == "CV" | CONFIGS$gamma[TASKS$cfg] %in% RUN_GAMMAS), ]
+
+is_done <- function(i)
+  file.exists(TASKS$file[i]) && identical(readRDS(TASKS$file[i])$key, TASKS$key[i])
+
+run_task <- function(i) {
+  res <- run_one(TASKS$net[i], TASKS$cfg[i])
+  saveRDS(list(key = TASKS$key[i], res = res), TASKS$file[i])
+  cat(sprintf("%s  done %3d of %d  %-24s %-15s %5.0f s\n", format(Sys.time(), "%H:%M:%S"),
+              sum(file.exists(TASKS$file)), nrow(TASKS), TASKS$net[i],
+              CONFIGS$id[TASKS$cfg[i]], if (is.null(res$seconds)) NA else res$seconds),
+      file = file.path(CACHE_DIR, "progress.log"), append = TRUE)
+  NULL
+}
+
+run_pending <- function(todo, cores = CORES) {
+  if (!length(todo)) return(invisible())
+  cat(sprintf("%s  start: %d of %d tasks to run on %d cores\n", format(Sys.time(), "%H:%M:%S"),
+              length(todo), nrow(TASKS), min(cores, length(todo))),
+      file = file.path(CACHE_DIR, "progress.log"), append = TRUE)
+  cl <- parallel::makePSOCKcluster(min(cores, length(todo)))
+  on.exit(parallel::stopCluster(cl))
+  parallel::clusterExport(cl, c("NET_DATA", "CONFIGS", "fit_mgm", "fit_or_fail",
+                                "predictability", "run_one", "TASKS", "run_task",
+                                "CACHE_DIR"))
+  invisible(parallel::parLapplyLB(cl, todo, run_task))
+}
+
+run_pending(which(!vapply(seq_len(nrow(TASKS)), is_done, logical(1))))
+RES <- lapply(TASKS$file, function(f) readRDS(f)$res)
+
+# Tidy tables: one row per network x configuration, and one per node.
+info <- function(r) cbind(NET_INFO[match(r$net, NET_INFO$id), c("pilot", "unit", "substance")],
+                          CONFIGS[match(r$cfg, CONFIGS$id), c("id", "sel", "gamma", "threshold", "x")])
+SUMMARY <- do.call(rbind, lapply(RES, function(r) {
+  net <- NET_DATA[[r$net]]; W <- r$W
+  n_slider <- sum(net$block == "policy")
+  cbind(info(r), net = r$net, n = nrow(net$X), nodes = ncol(net$X),
+        failed = !is.na(r$error),
+        edges = if (is.null(W)) NA else sum(W[upper.tri(W)] != 0),
+        density = if (is.null(W)) NA else mean(W[upper.tri(W)] != 0),
+        isolated = if (is.null(W)) NA else sum(rowSums(W != 0) == 0),
+        slider_degree = if (is.null(W)) NA else mean(rowSums(W[seq_len(n_slider), , drop = FALSE] != 0)),
+        folds_failed = length(r$folds_failed), seconds = if (is.null(r$seconds)) NA else r$seconds)
+}))
+NODES <- do.call(rbind, lapply(RES, function(r) {
+  if (is.null(r$pred_in)) return(NULL)
+  net <- NET_DATA[[r$net]]
+  cbind(info(r), net = r$net, node = colnames(net$X), block = net$block, type = net$type,
+        setNames(r$pred_in[-1], paste0(names(r$pred_in)[-1], "_in")),
+        setNames(r$pred_out[-1], paste0(names(r$pred_out)[-1], "_out")))
+}))
+```
+
+`r sum(SUMMARY$failed)` of `r nrow(SUMMARY)` fits on the full data failed, and
+`r sum(SUMMARY$folds_failed)` of `r 10 * sum(!SUMMARY$failed)` fold fits did.
+Fits took `r round(median(SUMMARY$seconds, na.rm = TRUE))` seconds per network
+and configuration (median, including the ten fold fits).
+
+## Step 1a: one fit per configuration
+
+### P1. The networks side by side
+
+```{r p1-key, results="asis"}
+# The nodes are numbered in the figures; this is the key, with the item wording
+# from the codebook that ships with the cleaned dataset.
+codebook <- as.data.frame(readxl::read_excel("Data/export/codebook.xlsx"))
+wording  <- setNames(sub("^\\[[^]]*\\] ", "", codebook$label), codebook$variable)
+for (p in 1:2) {
+  net <- NET_DATA[[paste0("pilot ", p, ": all sliders")]]
+  v   <- colnames(net$X)
+  details(sprintf("<b>Node numbers, pilot %d</b>", p), function()
+    show_table(data.frame(nr = seq_along(v), node = v, block = net$block,
+                          type = ifelse(net$type == "g", "Gaussian", "binary"),
+                          wording = ifelse(v %in% names(wording), wording[v], ""),
+                          row.names = NULL)))
+}
+```
+
+```{r p1-networks, fig.width=9, fig.height=7.5}
+# One figure per network and configuration. One layout per pilot, averaged over
+# its configurations, so a node sits in the same place in every figure, and one
+# edge scale per pilot, so the same weight looks the same everywhere.
+# Rings: R-squared (blue) for Gaussian nodes; for binary nodes CCmarg (orange)
+# and what the network adds to it, CC - CCmarg (red). They come from the
+# nodewise regressions, so they are the same under every threshold.
+for (p in 1:2) {
+  id   <- paste0("pilot ", p, ": all sliders")
+  if (!id %in% SUMMARY$net) next
+  net  <- NET_DATA[[id]]
+  runs <- RES[vapply(RES, function(r) r$net == id, logical(1))]
+  cfgs <- CONFIGS[CONFIGS$id %in% vapply(runs, `[[`, "", "cfg"), ]   # the configurations run so far
+  xs   <- levels(droplevels(cfgs$x))
+  runs <- runs[match(cfgs$id, vapply(runs, `[[`, "", "cfg"))]
+  Ws   <- lapply(runs, `[[`, "W")
+  used <- Filter(function(W) !is.null(W) && any(W != 0), Ws)
+  L    <- qgraph::averageLayout(lapply(used, abs))
+  top  <- max(vapply(used, function(W) max(abs(W)), 1))
+  blocks <- intersect(names(BLOCK_COLOURS), net$block)
+  groups <- setNames(lapply(blocks, function(b) which(net$block == b)), blocks)
+  pcol   <- lapply(net$type, function(t) if (t == "g") "#90B4D4" else c("#ffa500", "#ff4300"))
+  for (i in order(match(cfgs$threshold, levels(CONFIGS$threshold)), cfgs$x)) {
+    r <- runs[[i]]
+    if (is.null(r$W)) { plot.new(); title(sprintf("Pilot %d, %s: the fit failed", p, cfgs$id[i])); next }
+    pin <- r$pred_in
+    pie <- lapply(seq_len(nrow(pin)), function(j)
+      if (net$type[j] == "g") max(0, pin$R2[j])
+      else c(pin$CCmarg[j], max(0, pin$CC[j] - pin$CCmarg[j])))
+    qgraph::qgraph(r$W, layout = L, maximum = top, groups = groups,
+                   color = unname(BLOCK_COLOURS[blocks]), labels = seq_len(ncol(net$X)),
+                   label.cex = 0.9, vsize = 4.2, pie = pie, pieColor = pcol, pieBorder = 0.3,
+                   border.width = 0.6, legend = TRUE, legend.cex = 0.55,
+                   title = sprintf("Pilot %d, %s: %d edges, %d nodes without an edge", p, cfgs$id[i],
+                                   sum(r$W[upper.tri(r$W)] != 0), sum(rowSums(r$W != 0) == 0)),
+                   title.cex = 0.9)
+  }
+}
+```
+
+### P2. Edges and isolated nodes
+
+```{r p2-sparsity, fig.height=6}
+d <- SUMMARY[SUMMARY$unit == "all sliders", ]
+long <- rbind(data.frame(d[c("pilot", "sel", "threshold", "x")], metric = "edges", value = d$edges),
+              data.frame(d[c("pilot", "sel", "threshold", "x")], metric = "isolated nodes", value = d$isolated),
+              data.frame(d[c("pilot", "sel", "threshold", "x")], metric = "edges per slider", value = d$slider_degree))
+long$metric <- factor(long$metric, levels = c("edges", "isolated nodes", "edges per slider"))
+long$pilot  <- paste("pilot", long$pilot)
+ggplot(long, aes(x, value, colour = threshold, group = threshold)) +
+  geom_line(data = long[long$sel == "EBIC", ]) +
+  geom_point(size = 1.8) +
+  facet_grid(metric ~ pilot, scales = "free_y") +
+  scale_colour_viridis_d(option = "mako", end = 0.8) +
+  labs(x = "cross-validation, or EBIC gamma", y = NULL,
+       title = "P2. Sparsity under each configuration",
+       subtitle = "Network with all sliders and every item. Lines connect the EBIC gammas of one threshold.") +
+  tuning_theme
+```
+
+```{r p2b-per-substance, fig.height=5, eval=any(SUMMARY$unit == "per substance")}
+d <- SUMMARY
+d$pilot <- paste("pilot", d$pilot)
+ggplot(d, aes(x, density, group = net)) +
+  geom_line(data = d[d$unit == "per substance" & d$sel == "EBIC", ], colour = "grey70") +
+  geom_line(data = d[d$unit == "all sliders" & d$sel == "EBIC", ], colour = "black", linewidth = 0.8) +
+  geom_point(aes(colour = unit), size = 1.3) +
+  facet_grid(pilot ~ threshold) +
+  scale_colour_manual(values = c(`all sliders` = "black", `per substance` = "grey55"), name = NULL) +
+  labs(x = "cross-validation, or EBIC gamma", y = "share of possible edges that is non-zero",
+       title = "P2b. Does the pattern carry over to the networks per substance?",
+       subtitle = "Grey: the nine networks with one slider each. Black: the network with all sliders.") +
+  tuning_theme + theme(legend.position = "top")
+```
+
+### P3. Predictability in and out of sample
+
+```{r p3-predictability, fig.height=5.5}
+d <- NODES[NODES$unit == "all sliders", ]
+long <- rbind(
+  data.frame(d[c("pilot", "sel", "threshold", "x", "type")], sample = "in sample",
+             value = ifelse(d$type == "g", d$R2_in, d$nCC_in)),
+  data.frame(d[c("pilot", "sel", "threshold", "x", "type")], sample = "out of sample",
+             value = ifelse(d$type == "g", d$R2_out, d$nCC_out)))
+avg <- aggregate(value ~ pilot + sel + threshold + x + type + sample, long, mean)
+avg$measure <- ifelse(avg$type == "g", "Gaussian nodes: mean R²", "binary nodes: mean nCC")
+avg$pilot   <- paste("pilot", avg$pilot)
+ggplot(avg, aes(x, value, colour = threshold, linetype = sample,
+                group = interaction(threshold, sample))) +
+  geom_hline(yintercept = 0, colour = "grey60") +
+  geom_line(data = avg[avg$sel == "EBIC", ]) +
+  geom_point(size = 1.5) +
+  facet_grid(measure ~ pilot, scales = "free_y") +
+  scale_colour_viridis_d(option = "mako", end = 0.8) +
+  labs(x = "cross-validation, or EBIC gamma", y = NULL,
+       title = "P3. Predictability of the nodes, in and out of sample",
+       subtitle = "Network with all sliders and every item; mean over its nodes.") +
+  tuning_theme
+```
+
+```{r p3b-sliders, fig.height=11, eval=any(SUMMARY$unit == "per substance")}
+# The linear model of figure 2a, on the same respondents: the slider on all items,
+# adjusted R-squared. A reference line, not a target.
+ols <- do.call(rbind, lapply(which(NET_INFO$unit == "per substance"), function(i) {
+  X <- as.data.frame(NET_DATA[[i]]$X)
+  data.frame(pilot = NET_INFO$pilot[i], substance = NET_INFO$substance[i],
+             r2 = summary(lm(reformulate(names(X)[-1], names(X)[1]), X))$adj.r.squared)
+}))
+d <- NODES[NODES$unit == "per substance" & NODES$block == "policy", ]
+long <- rbind(data.frame(d[c("pilot", "substance", "sel", "threshold", "x")], sample = "in sample", R2 = d$R2_in),
+              data.frame(d[c("pilot", "substance", "sel", "threshold", "x")], sample = "out of sample", R2 = d$R2_out))
+long$substance <- factor(SUBSTANCES[long$substance], levels = SUBSTANCES)
+ols$substance  <- factor(SUBSTANCES[ols$substance], levels = SUBSTANCES)
+long$pilot <- paste("pilot", long$pilot); ols$pilot <- paste("pilot", ols$pilot)
+ggplot(long, aes(x, R2, colour = threshold, linetype = sample,
+                 group = interaction(threshold, sample))) +
+  geom_hline(yintercept = 0, colour = "grey60") +
+  geom_hline(data = ols, aes(yintercept = r2), linetype = "dashed", colour = "firebrick") +
+  geom_line(data = long[long$sel == "EBIC", ]) +
+  geom_point(size = 1.2) +
+  facet_grid(substance ~ pilot) +
+  scale_colour_viridis_d(option = "mako", end = 0.8) +
+  labs(x = "cross-validation, or EBIC gamma", y = "R² of the slider",
+       title = "P3b. Predictability of each slider, in its own network",
+       subtitle = "One network per substance: its slider and every item. Red dashed: adjusted R² of the linear model with all items (figure 2a).") +
+  tuning_theme + theme(strip.text.y = element_text(angle = 0, hjust = 0))
+```
+
+```{r p3-table, results="asis"}
+d <- NODES[NODES$unit == "all sliders", ]
+# R-squared exists only for Gaussian nodes and CC / nCC only for binary ones, so
+# each mean is over the nodes the measure applies to.
+tab <- aggregate(cbind(R2_in, R2_out, CC_in, CC_out, CCmarg_out, nCC_in, nCC_out) ~ pilot + id,
+                 d, function(v) mean(v, na.rm = TRUE), na.action = na.pass)
+tab$`binary nodes with nCC < 0 out of sample` <-
+  aggregate(nCC_out ~ pilot + id, d, function(v) sum(v < 0, na.rm = TRUE), na.action = na.pass)$nCC_out
+tab <- tab[order(tab$pilot, match(tab$id, CONFIGS$id)), ]
+tab[3:9] <- round(tab[3:9], 3)
+details("<b>P3 in numbers</b> (means over the nodes of the network with all sliders)",
+        function() show_table(tab))
+```
+
+### P4. How much do the configurations agree?
+
+```{r p4-agreement, fig.width=10, fig.height=5.5}
+# Lower triangle: correlation of the edge weights of two configurations (all
+# pairs of nodes, zeros included). Upper triangle: the share of the edges of
+# either configuration that both estimate (Jaccard).
+agree <- do.call(rbind, lapply(1:2, function(p) {
+  id <- paste0("pilot ", p, ": all sliders")
+  ids <- CONFIGS$id[CONFIGS$id %in% SUMMARY$id[SUMMARY$net == id]]   # the configurations run so far
+  if (!length(ids)) return(NULL)
+  Ws <- lapply(ids, function(c) {
+    r <- RES[[which(vapply(RES, function(r) r$net == id && r$cfg == c, TRUE))]]
+    if (is.null(r$W)) NULL else r$W[upper.tri(r$W)]
+  })
+  g <- expand.grid(a = seq_along(Ws), b = seq_along(Ws))
+  g$value <- mapply(function(a, b) {
+    if (is.null(Ws[[a]]) || is.null(Ws[[b]]) || a == b) return(NA)
+    if (a > b) suppressWarnings(cor(Ws[[a]], Ws[[b]]))
+    else { u <- sum(Ws[[a]] != 0 | Ws[[b]] != 0); if (u == 0) NA else sum(Ws[[a]] != 0 & Ws[[b]] != 0) / u }
+  }, g$a, g$b)
+  data.frame(pilot = paste("pilot", p), a = factor(ids[g$a], levels = ids),
+             b = factor(ids[g$b], levels = rev(ids)), value = g$value)
+}))
+ggplot(agree, aes(a, b, fill = value)) +
+  geom_tile(colour = "white") +
+  geom_text(aes(label = ifelse(is.na(value), "", sprintf("%.2f", value))), size = 1.9) +
+  facet_wrap(~ pilot) +
+  scale_fill_viridis_c(option = "mako", direction = -1, limits = c(0, 1), na.value = "grey95",
+                       name = NULL) +
+  labs(x = NULL, y = NULL, title = "P4. Agreement between configurations",
+       subtitle = "Below the diagonal: correlation of edge weights. Above: Jaccard overlap of the edge sets.") +
+  tuning_theme + theme(axis.text.x = element_text(angle = 60, hjust = 1, size = 6),
+                       axis.text.y = element_text(size = 6))
+```
+

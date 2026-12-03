@@ -1,0 +1,6 @@
+"block","items","pairs","pairs_no_overlap","median_n","smallest_eigenvalue"
+"beliefs",21,210,14,121,-0.026
+"behaviour (pilot 1)",4,6,0,121,0.4322
+"behaviour (pilot 2)",3,3,0,120,0.6765
+"own use",9,36,0,240,0.2494
+"emotions",26,325,48,121,0.2347

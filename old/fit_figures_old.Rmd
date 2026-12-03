@@ -1,0 +1,186 @@
+---
+title: "fit"
+author: "Timo van Ommeren"
+date: "2026-09-17"
+output: html_document
+---
+
+
+```{r slider-setup}
+# Everything in this section and the next is read off the pooled models of
+# figure 2c: their fitted values, their coefficients, and the same leave-one-out
+# refits. Nothing is estimated twice.
+pooled_fits <- setNames(pooled$fits,
+                        paste(unname(SUBSTANCES[pooled$grid$substance]),
+                              pooled$grid$block, sep = " | "))
+model_of <- function(substance, block)
+  pooled_fits[[paste(substance, block, sep = " | ")]]
+
+# The order of figure 1: the median of the pooled slider, most permissive first.
+# Figure 1 drops painkillers; here they are kept and fall where that rule puts
+# them. The check is that the other eight keep figure 1's order exactly.
+slider_medians <- vapply(POLICY, function(v) median(pilot[[v]], na.rm = TRUE),
+                         numeric(1))
+SLIDER_ORDER <- unname(SUBSTANCES[names(sort(slider_medians, decreasing = TRUE))])
+stopifnot(identical(setdiff(SLIDER_ORDER, SUBSTANCES[["pijnstillers"]]),
+                    POOLED_ORDER))
+
+# Ten-fold cross-validation: the coefficients that predict a respondent are
+# estimated without that respondent. The refit goes through formula(fit) rather
+# than update(), because these objects were built inside policy_fit() and their
+# call refers to variables that no longer exist.
+set.seed(1)
+cv_fitted <- function(fit, folds = 10) {
+  frame <- model.frame(fit)
+  fold  <- sample(rep_len(seq_len(folds), nrow(frame)))
+  out   <- numeric(nrow(frame))
+  for (k in seq_len(folds))
+    out[fold == k] <- suppressWarnings(
+      predict(lm(formula(fit), frame[fold != k, ]), frame[fold == k, ]))
+  out
+}
+
+# One row per respondent per substance per block: the answer and the two fitted
+# values. Each model keeps its own complete cases, so the blocks of one
+# substance do not all have the same rows.
+PRED <- do.call(rbind, Map(function(s, b, f) data.frame(
+  substance = unname(SUBSTANCES[s]), block = b, y = model.frame(f$full)[[1]],
+  fit = fitted(f$full), cv = cv_fitted(f$full)),
+  pooled$grid$substance, pooled$grid$block, pooled$fits))
+PRED$substance <- factor(PRED$substance, levels = SLIDER_ORDER)
+PRED$block     <- factor(PRED$block, levels = BLOCK_LEVELS)
+rownames(PRED) <- NULL
+
+# The cuts of figure 6: midway between two labelled points of the slider.
+CUTS       <- (anchors$pos[-1] + anchors$pos[-nrow(anchors)]) / 2
+CUT_LABELS <- paste(anchors$label[-nrow(anchors)], "|", anchors$label[-1])
+
+# The Mann-Whitney statistic, which is the empirical AUC (Hanley & McNeil 1982):
+# the probability that a respondent from above the cut has the higher fitted
+# value. A cut needs respondents on both sides to say anything.
+auc <- function(score, above, min_n = 10) {
+  n1 <- sum(above); n0 <- sum(!above)
+  if (n1 < min_n || n0 < min_n) return(NA_real_)
+  (sum(rank(score)[above]) - n1 * (n1 + 1) / 2) / (n1 * n0)
+}
+
+# The block colours of figure 2, pulled in off the pale end: as thin lines
+# rather than bar fills the lightest mako step disappears against white.
+LINE_COLOURS <- setNames(rev(viridisLite::mako(length(BLOCK_LEVELS),
+                                               begin = 0.08, end = 0.80)),
+                         BLOCK_LEVELS)
+LINE_COLOURS[["all together"]] <- "#111111"
+DARK <- "#1D4E62"; WARM <- "#A6572F"
+
+anchor_x <- scale_x_continuous(breaks = anchors$pos,
+                               labels = gsub(", ", ",\n", anchors$label),
+                               limits = c(-3, 103), expand = expansion(0))
+```
+
+
+```{r fig4-answer-vs-fitted, fig.height=8, fig.width=10}
+all_items <- droplevels(subset(PRED, block == "all together"))
+
+# The two fit types stacked, so that one loess is drawn per type on a shared
+# axis.
+fitted_long <- rbind(
+  data.frame(all_items[c("substance", "y")], yhat = all_items$fit,
+             kind = "in sample"),
+  data.frame(all_items[c("substance", "y")], yhat = all_items$cv,
+             kind = "cross-validated (10-fold)"))
+fitted_long$kind <- factor(fitted_long$kind,
+                           levels = c("in sample", "cross-validated (10-fold)"))
+FIT_COLOURS <- setNames(c(DARK, WARM), levels(fitted_long$kind))
+
+ggplot(fitted_long, aes(yhat, y, colour = kind)) +
+  geom_abline(slope = 1, intercept = 0, colour = "grey55", linewidth = 0.4) +
+  geom_point(size = 0.6, alpha = 0.35) +
+  geom_smooth(method = "loess", formula = y ~ x, se = FALSE,
+              linewidth = 0.7, span = 1) +
+  facet_wrap(~ substance, nrow = 3) +
+  scale_colour_manual(values = FIT_COLOURS, name = NULL) +
+  coord_cartesian(xlim = c(-5, 105), ylim = c(-5, 105)) +
+  scale_x_continuous(breaks = seq(0, 100, 25)) +
+  scale_y_continuous(breaks = anchors$pos, labels = anchors$label) +
+  labs(x = "fitted value (points of the slider)", y = "answer given",
+       title = "Figure 4. Answer against fitted value, all items together",
+       subtitle = paste("One point per respondent, all 66 items plus the pilot",
+                        "dummy. Grey line: answer = fitted value.",
+                        "\nCurves: loess of the answer on the fitted value,",
+                        "span 1, one per fit type. A horizontal stretch is a",
+                        "range\nof fitted values over which the mean answer does",
+                        "not change.")) +
+  policy_theme +
+  theme(axis.text.y = element_text(size = 6), legend.position = "top")
+```
+
+```{r fig5-distributions, fig.height=7.5, fig.width=10}
+# The two marginal distributions of figure 4 on one axis. In sample
+# sd(fitted) = R * sd(answers) exactly, so the fitted values are narrower than
+# the answers by a factor the fit fixes, and centred on the same mean.
+spread_long <- rbind(
+  data.frame(all_items["substance"], v = all_items$y, kind = "answers"),
+  data.frame(all_items["substance"], v = all_items$fit,
+             kind = "fitted values (in sample)"),
+  data.frame(all_items["substance"], v = all_items$cv,
+             kind = "fitted values (cross-validated)"))
+spread_long$kind <- factor(spread_long$kind, levels = unique(spread_long$kind))
+SPREAD_COLOURS <- setNames(c("grey60", DARK, WARM), levels(spread_long$kind))
+
+ggplot(spread_long, aes(v, colour = kind, fill = kind)) +
+  geom_vline(xintercept = anchors$pos, colour = "grey90", linewidth = 0.3) +
+  geom_density(bw = 5, linewidth = 0.6, alpha = 0.12) +
+  facet_wrap(~ substance, nrow = 3, scales = "free_y") +
+  scale_colour_manual(values = SPREAD_COLOURS, name = NULL,
+                      aesthetics = c("colour", "fill")) +
+  scale_x_continuous(breaks = seq(0, 100, 50), limits = c(-10, 110)) +
+  labs(x = "position on the slider (0 = ban, 100 = free sale)", y = "density",
+       title = "Figure 5. Distribution of the answers and of the fitted values",
+       subtitle = paste("Gaussian kernel densities, bandwidth 5, each",
+                        "integrating to 1 over the same axis; y axis free per",
+                        "panel.\nVertical lines: the seven labelled points of",
+                        "the slider. The fitted values are those of figure 4.")) +
+  policy_theme +
+  theme(axis.text.y = element_blank(), legend.position = "top")
+```
+
+
+
+```{r fig8-reach, fig.height=6.5, fig.width=9.5}
+# The stretch of the slider the fitted values cover: percentiles of the fitted
+# values over the respondents in the model, not sum_j |b_j| range(x_j), which
+# would be the largest swing the coefficients allow rather than the one the
+# sample shows.
+span <- function(v)
+  as.list(setNames(quantile(v, c(0.05, 0.95)), c("lo", "hi")))
+
+reach <- do.call(rbind, lapply(split(PRED, ~ substance + block), function(d)
+  if (!nrow(d)) NULL else
+    data.frame(substance = d$substance[1], block = d$block[1], span(d$fit))))
+answer_reach <- do.call(rbind, lapply(split(all_items, ~ substance), function(d)
+  data.frame(substance = d$substance[1], span(d$y))))
+
+ggplot(reach, aes(y = substance, colour = block)) +
+  geom_segment(data = answer_reach, inherit.aes = FALSE,
+               aes(y = substance, yend = substance, x = lo, xend = hi),
+               colour = "grey85", linewidth = 6, lineend = "round") +
+  geom_linerange(aes(xmin = lo, xmax = hi),
+                 position = position_dodge(width = 0.8), linewidth = 1.4) +
+  scale_colour_manual(values = LINE_COLOURS, name = NULL, drop = FALSE) +
+  scale_y_discrete(limits = rev) +
+  anchor_x +
+  labs(x = NULL, y = NULL,
+       title = "Figure 8. Interval the fitted values occupy, per block",
+       subtitle = paste("Coloured bar: the 5th to 95th percentile of the fitted",
+                        "values over the respondents in that model.",
+                        "\nGrey bar: the 5th to 95th percentile of the answers",
+                        "for the same substance. Both in points of the slider."),
+       caption = paste("In-sample fitted values, both pilots pooled. The pilot",
+                       "dummy is inside the fitted value, so where the two",
+                       "samples differ the interval covers both their means.")) +
+  policy_theme +
+  theme(axis.text.x = element_text(size = 6, colour = "grey25"),
+        legend.position = "top", panel.grid.major.y = element_blank())
+```
+
+

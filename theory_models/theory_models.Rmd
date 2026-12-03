@@ -1,0 +1,362 @@
+---
+title: "Theory-driven models of the policy sliders"
+subtitle: "Attitudes towards drug policy: pilots 1 and 2 pooled"
+author: "Timo van Ommeren"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    df_print: kable
+    code_folding: hide
+---
+
+```{r setup, include=FALSE}
+library(ggplot2)
+library(here)
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, dpi = 110)
+source(here("theory_models", "R", "theory_models.R"))
+
+CSV      <- here("Data", "export", "pilots_joined.csv")
+CODEBOOK <- here("Data", "export", "codebook.xlsx")
+TD <- theory_data(CSV, CODEBOOK)
+```
+
+*Which predictors of each policy slider survive a selection that admits only
+items with the sign theory predicts, and that keeps an item only when it leaves
+the others intact, and which of the resulting models is best?*
+
+## Settings
+
+```{r settings}
+# Paths per slider, and the seed: path r runs set.seed(SEED + r).
+R_PATHS <- 1000
+SEED <- 20260924
+
+# One-sided significance level; the sign condition is part of the test.
+ALPHA <- 0.05
+
+# An incumbent is disturbed when its coefficient moves by more than this share
+# of its size (change-in-estimate; Maldonado & Greenland 1993).
+TAU <- 0.25
+
+MAX_PASSES <- 100
+
+CACHE <- here("theory_models", "cache", "theory_models.rds")
+CACHE_KEY <- paste(tools::md5sum(c(CSV, CODEBOOK,
+                                   here("theory_models", "R", "theory_models.R"))),
+                   R_PATHS, SEED, ALPHA, TAU, MAX_PASSES, collapse = "|")
+```
+
+```{r helpers, include=FALSE}
+# A collapsed block. Tables are emitted as HTML, because markdown inside a raw
+# HTML block is not processed.
+details <- function(label, body) {
+  cat("<details><summary>", label, "</summary>\n", sep = "")
+  body()
+  cat("</details>\n")
+}
+show_table <- function(x, digits = 3)
+  cat(knitr::kable(x, format = "html", digits = digits, row.names = FALSE,
+                   table.attr = 'class="table table-condensed"'), "\n")
+
+wrap <- function(x, width = 60) vapply(as.character(x), function(s)
+  paste(strwrap(s, width), collapse = "\n"), character(1), USE.NAMES = FALSE)
+
+# Inclusion frequencies in long form, one row per candidate and slider.
+long_freq <- function(runs) {
+  out <- merge(cand, do.call(rbind, lapply(names(runs), function(s)
+    data.frame(slider = s, item = names(runs[[s]]$freq), freq = runs[[s]]$freq))))
+  out$slider <- factor(SUBSTANCES[out$slider], levels = SUBSTANCES)
+  out
+}
+
+# `chosen` is a data frame of slider and item: the cells to outline.
+heat <- function(runs, chosen, title) {
+  d <- long_freq(runs)
+  d$chosen <- paste(d$slider, d$item) %in%
+    paste(SUBSTANCES[chosen$slider], chosen$item)
+  # Rows grouped by block, and within a block by mean frequency.
+  key <- aggregate(freq ~ row + block, d, mean)
+  key <- key[order(factor(key$block, c("beliefs", "behaviour", "own use", "emotions")),
+                   -key$freq), ]
+  d$row <- factor(wrap(d$row), levels = rev(unique(wrap(key$row))))
+  ggplot(d, aes(slider, row, fill = freq)) +
+    geom_tile(colour = "white") +
+    geom_tile(data = d[d$chosen, ], colour = "black", fill = NA,
+              linewidth = 0.6) +
+    geom_text(aes(label = round(100 * freq), colour = freq > 0.5), size = 2.6) +
+    scale_colour_manual(values = c(`FALSE` = "grey20", `TRUE` = "white"), guide = "none") +
+    scale_fill_gradient(low = "#F4F7F8", high = "#1D4E62", limits = c(0, 1),
+                        name = "inclusion\nfrequency") +
+    scale_x_discrete(position = "top") +
+    labs(x = NULL, y = NULL, title = title) +
+    theme_minimal(base_size = 9) +
+    theme(panel.grid = element_blank(),
+          axis.text.x = element_text(angle = 30, hjust = 0),
+          plot.title = element_text(face = "bold", size = 11),
+          plot.title.position = "plot")
+}
+```
+
+## Candidates
+
+Every predictor enters with a sign fixed before the data are seen. The sliders
+run from a ban (0) to free sale (100), so an expected $+$ means the item is
+expected to go with a looser policy.
+
+- **Beliefs and behaviour.** All items with a direction (Pro or Anti) in the
+  codebook, entered as their reverse-scored copies, so that every one expects
+  $+$. The sign is derived from the codebook's `richting` column and from
+  whether the copy was reversed.
+- **Own use.** Use of the slider's own substance only, expected $+$. Nicotine
+  use is dichotomised as use in the past year, as elsewhere in the project.
+- **Emotions about a substance** (alcohol, tobacco, soft drugs, hard drugs) enter
+  only the sliders of that substance: soft drugs are cannabis; hard drugs are
+  psychedelics, MDMA, cocaine, speed and heroin. Anger and fear expect $-$, joy
+  $+$. Painkillers have no such emotion.
+- **Emotions about legalisation** (pilot 2) enter every slider: anger and fear
+  $-$, joy $+$. **Emotions about the war on drugs** (pilot 2) enter every
+  slider with the opposite signs.
+- **Left out:** involvement, politics, hope, the pilot 1 emotions about current
+  drug policy, and "none of these".
+
+An item that only one pilot asked is set to zero for the other pilot's
+respondents, and the pilot indicator, which every model contains, absorbs the
+constant (dummy-variable adjustment). Such an item is in effect estimated on its
+own pilot. Each slider's sample is fixed before selection to the respondents
+with complete answers on the slider and all its candidates, so that every model
+compared during selection is fitted to the same rows.
+
+```{r candidates, results="asis"}
+cand <- TD$candidates
+details("The candidates, their expected sign and their sliders", function() {
+  tab <- aggregate(slider ~ item + row + block + sign, cand,
+                   function(s) if (length(s) == length(SUBSTANCES)) "all" else paste(s, collapse = ", "))
+  names(tab) <- c("item", "wording", "block", "expected sign", "sliders")
+  show_table(tab[order(tab$block, tab$item), ])
+})
+```
+
+## The algorithm
+
+One **path** offers the candidates to the model one at a time, in a random
+order, starting from a model with only the intercept and the pilot indicator.
+
+1. A candidate passes when its coefficient has the expected sign and is
+   significant, one-sided at $\alpha$ = `r ALPHA`.
+2. An item already in the model is *disturbed* by the newcomer when it no longer
+   passes (its sign flipped or it lost significance), or when its coefficient
+   moved by more than $\tau$ = `r TAU` of its size.
+3. A candidate that passes and disturbs nothing is kept. A candidate that fails
+   stays out, and is offered again on the next pass through the candidates,
+   since a changed model can reveal it.
+4. A candidate that passes but disturbs one or more items is in conflict with
+   them, and a coin flip decides. Either the model stays as it was, or the
+   newcomer replaces the disturbed items, provided every item of the resulting
+   model passes. The loser is not offered again in this path.
+5. The path stops after a full pass in which the model did not change. Every item
+   in the final model then passes, and no candidate left out can join without
+   failing or disturbing an item.
+
+One path is reproducible from its seed, but where it ends depends on the order
+in which the candidates happened to be offered, and stepwise selection is known
+to be order-dependent and unstable (Harrell 2015; Heinze, Wallisch & Dunkler
+2018). Each slider is therefore run `r R_PATHS` times on the full sample, each
+path with its own order. Every path ends in a model that meets the rules above,
+so together the paths are a search that collects the admissible models. The
+**inclusion frequency** of an item is the share of paths that end with it in the
+model.
+
+Of the distinct final models, each is refitted on the full sample and the one
+with the lowest BIC is the slider's model. BIC weighs fit against the number of
+predictors with a penalty that grows with the sample size, so of two models that
+fit about as well it takes the smaller (Schwarz 1978). AIC, which aims at
+prediction and favours larger models (Burnham & Anderson 2004), is reported
+alongside as a check. No frequency cut-off is involved, so the number of
+predictors follows from the data and differs between substances.
+
+The $p$-values of the chosen models are descriptive. They take no account of the
+selection that produced the model, and are smaller than a test of a pre-specified
+model would give (Berk et al. 2013).
+
+```{r select}
+frames <- lapply(setNames(names(SUBSTANCES), names(SUBSTANCES)), function(s) {
+  c_s <- cand[cand$slider == s, ]
+  fr <- TD$data[c(POLICY[[s]], "pilot2", c_s$item)]
+  fr <- fr[complete.cases(fr), ]
+  list(y = fr[[POLICY[[s]]]], X = as.matrix(fr[c_s$item]),
+       Z = as.matrix(fr["pilot2"]), sign = setNames(c_s$sign, c_s$item))
+})
+
+cached <- if (file.exists(CACHE)) readRDS(CACHE)
+if (is.null(cached) || !identical(cached$key, CACHE_KEY)) {
+  runs <- lapply(frames, function(f)
+    select_stable(f$y, f$X, f$sign, f$Z, R = R_PATHS, seed = SEED,
+                  alpha = ALPHA, tau = TAU,
+                  max_passes = MAX_PASSES)[c("freq", "sets", "passes", "converged")])
+  cached <- list(key = CACHE_KEY, runs = runs)
+  dir.create(dirname(CACHE), showWarnings = FALSE)
+  saveRDS(cached, CACHE)
+}
+RUNS <- cached$runs
+
+RANKED <- lapply(names(SUBSTANCES), function(s)
+  best_model(RUNS[[s]]$sets, frames[[s]]$y, frames[[s]]$X, frames[[s]]$Z))
+names(RANKED) <- names(SUBSTANCES)
+
+items_of <- function(set) if (set == "") character(0) else strsplit(set, " + ", fixed = TRUE)[[1]]
+CHOSEN <- do.call(rbind, lapply(names(SUBSTANCES), function(s)
+  data.frame(slider = s, item = items_of(RANKED[[s]]$set[1]))))
+```
+
+## The chosen models
+
+```{r models}
+# The chosen model refitted with lm(). The standardised beta puts slider and
+# item in standard-deviation units of this sample, so items on different
+# response scales can be compared within a slider.
+MODELS <- do.call(rbind, lapply(names(SUBSTANCES), function(s) {
+  f <- frames[[s]]
+  keep <- items_of(RANKED[[s]]$set[1])
+  if (!length(keep)) return(NULL)
+  m <- lm(f$y ~ f$Z + f$X[, keep, drop = FALSE])
+  co <- summary(m)$coefficients[-(1:2), , drop = FALSE]
+  ci <- confint(m)[-(1:2), , drop = FALSE]
+  sg <- f$sign[keep]
+  scale <- apply(f$X[, keep, drop = FALSE], 2, sd) / sd(f$y)
+  data.frame(slider = SUBSTANCES[[s]], item = keep,
+             wording = cand$row[match(keep, cand$item)],
+             `expected sign` = ifelse(sg > 0, "+", "−"),
+             B = co[, 1], SE = co[, 2],
+             beta = co[, 1] * scale,
+             lo = ci[, 1] * scale, hi = ci[, 2] * scale,
+             `p (one-sided)` = pt(sg * co[, 3], df.residual(m), lower.tail = FALSE),
+             `inclusion frequency` = RUNS[[s]]$freq[keep],
+             check.names = FALSE)
+}))
+rownames(MODELS) <- NULL
+```
+
+```{r fig-models, fig.width=10, fig.height=11}
+d <- MODELS
+d$slider <- factor(d$slider, levels = SUBSTANCES)
+d$direction <- ifelse(d$beta > 0, "towards free sale (+)", "towards a ban (−)")
+# One y level per slider and item, so the same wording in two panels is two
+# rows; the label drops the slider prefix again.
+d$y <- reorder(factor(paste(d$slider, wrap(d$wording, 34), sep = "|")), d$beta)
+ggplot(d, aes(beta, y, colour = direction)) +
+  geom_vline(xintercept = 0, colour = "grey70") +
+  geom_errorbarh(aes(xmin = lo, xmax = hi), height = 0.25) +
+  geom_point(size = 2) +
+  facet_wrap(~ slider, ncol = 3, scales = "free_y") +
+  scale_y_discrete(labels = function(x) sub("^[^|]*\\|", "", x)) +
+  scale_colour_manual(values = c("towards free sale (+)" = "#1D4E62",
+                                 "towards a ban (−)" = "#A6572F"), name = NULL) +
+  labs(x = "standardised coefficient (95% CI)", y = NULL,
+       title = "The chosen model of each policy slider") +
+  theme_minimal(base_size = 8.5) +
+  theme(legend.position = "top", strip.text = element_text(face = "bold"),
+        panel.grid.minor = element_blank(),
+        plot.title = element_text(face = "bold", size = 11),
+        plot.title.position = "plot")
+```
+
+*Figure 1.* The predictors of the lowest-BIC model per slider, as standardised
+coefficients with 95% confidence intervals, adjusted for pilot. A positive
+coefficient goes with a slider set further towards free sale. Every predictor
+has the sign that was expected of it; for an emotion expected to be negative the
+point lies left of zero. The intervals are not corrected for selection.
+
+```{r summary}
+summ <- do.call(rbind, lapply(names(SUBSTANCES), function(s) {
+  r <- RANKED[[s]]
+  f <- frames[[s]]
+  keep <- items_of(r$set[1])
+  m <- lm(f$y ~ f$Z + f$X[, keep, drop = FALSE])
+  data.frame(slider = SUBSTANCES[[s]],
+             n = length(f$y),
+             candidates = ncol(f$X),
+             `distinct final models` = nrow(r),
+             predictors = r$k[1],
+             R2 = summary(m)$r.squared,
+             `share of paths ending in it` = r$share[1],
+             `BIC gap to next` = if (nrow(r) > 1) r$bic[2] - r$bic[1] else NA,
+             `predictors of the AIC-best` = r$k[which.min(r$aic)],
+             `paths converged` = sum(RUNS[[s]]$converged),
+             check.names = FALSE)
+}))
+summ
+```
+
+*Table 1.* Per slider: the complete-case sample, the number of candidates, the
+number of distinct models the `r R_PATHS` paths ended in, and for the chosen
+(lowest-BIC) model its number of predictors, its $R^2$ (pilot indicator
+included), the share of paths that ended in exactly this model, and how much
+higher the BIC of the next-best model is. The number of predictors of the
+AIC-best model shows how much the choice rests on the criterion. The last column
+counts the paths that stopped at a fixed point rather than at the cap of
+`r MAX_PASSES` passes.
+
+```{r table-models}
+MODELS[c("slider", "wording", "expected sign", "B", "SE", "beta",
+         "p (one-sided)", "inclusion frequency")]
+```
+
+*Table 2.* The chosen model of each slider. *B* is in slider points per scale
+point of the item (for an emotion: for ticking it); *beta* is standardised as in
+figure 1. The one-sided $p$ tests the expected direction and is descriptive. The
+*inclusion frequency* is the share of all paths that ended with the item in the
+model, whichever model that was: a low value means the item's place is taken by
+a correlated item in most orders.
+
+```{r alternatives, results="asis"}
+details("The five lowest-BIC models per slider, and the AIC-best", function() {
+  for (s in names(SUBSTANCES)) {
+    r <- RANKED[[s]]
+    top <- rbind(head(r, 5), r[which.min(r$aic), ])
+    cat("<p><b>", SUBSTANCES[[s]], "</b></p>\n", sep = "")
+    show_table(data.frame(model = ifelse(top$set == "", "(empty)", top$set),
+                          criterion = c(rep("BIC", nrow(top) - 1), "AIC-best"),
+                          predictors = top$k,
+                          `delta BIC` = top$bic - r$bic[1],
+                          `share of paths` = top$share,
+                          check.names = FALSE))
+  }
+})
+```
+
+## Inclusion frequencies
+
+```{r fig-inclusion, fig.width=9, fig.height=12}
+heat(RUNS, CHOSEN, "Share of paths that select each item, per slider")
+```
+
+*Figure 2.* Each cell gives the percentage of the `r R_PATHS` paths whose final
+model contains the item. An empty cell is an item that is not a candidate for
+that slider. A black outline marks the items of the chosen model. The rows "own
+use of this substance" and "this substance: …" hold a different item in each
+column: the slider's own substance.
+
+## References
+
+Berk, R., Brown, L., Buja, A., Zhang, K., & Zhao, L. (2013). Valid
+post-selection inference. *The Annals of Statistics, 41*(2), 802–837.
+
+Burnham, K. P., & Anderson, D. R. (2004). Multimodel inference: Understanding
+AIC and BIC in model selection. *Sociological Methods & Research, 33*(2),
+261–304.
+
+Harrell, F. E. (2015). *Regression modeling strategies* (2nd ed.). Springer.
+
+Heinze, G., Wallisch, C., & Dunkler, D. (2018). Variable selection – a review
+and recommendations for the practicing statistician. *Biometrical Journal,
+60*(3), 431–449.
+
+Maldonado, G., & Greenland, S. (1993). Simulation study of confounder-selection
+strategies. *American Journal of Epidemiology, 138*(11), 923–936.
+
+Schwarz, G. (1978). Estimating the dimension of a model. *The Annals of
+Statistics, 6*(2), 461–464.

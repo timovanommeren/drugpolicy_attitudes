@@ -1,0 +1,8 @@
+"node_1","node_2","weight","block_1","block_2"
+"MDMA","hard",0.446,"policy","policy"
+"cannabis","MDMA",0.223,"policy","policy"
+"use_cannabis","cannabis",0.193,"use","policy"
+"drugs_bad","MDMA",0.161,"belief","policy"
+"gateway","cannabis",0.154,"belief","policy"
+"heroin_rx","hard",0.154,"belief","policy"
+"use_mdma","MDMA",0.14,"use","policy"

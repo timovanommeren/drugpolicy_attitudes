@@ -2,7 +2,7 @@
 
 Instrument development for a Dutch survey on attitudes towards drug policy
 (Utrecht University). The repository holds the Qualtrics survey definition, the
-analysis code, and three modular R Markdown reports — one per pilot, and one
+analysis code, and three modular R Markdown reports — one per pilot and one
 over both pooled.
 
 The question these pilots are answering is **how the instrument behaves**, not
@@ -21,16 +21,15 @@ questions can be dropped before the main study.
 The instrument changed between the pilots — the belief items were regrouped into
 four matrix blocks, an emotion option was dropped, two topics were added, and an
 education question appeared — so each has its own data layer. Everything
-downstream is shared: all three reports knit the same files from `sections/`,
-against whichever dataset is in scope.
+downstream is shared: the three pilot reports knit the same files from
+`sections/`, against whichever dataset is in scope.
 
-Each report is a single self-contained HTML file with four tabs:
+Each is a single self-contained HTML file, with four tabs:
 
 - **Descriptive report** — every item, with charts that split by demographic
   group at the click of a button
 - **Involvement × bimodality** — the involvement–polarisation analysis
-- **Analyses** — correlations, PCA, item/sub-scale analysis, trend tests,
-  regressions, network
+- **Analyses** — correlations, PCA, trend tests, regressions, network
 - **Appendix** (pilot 1) / **Invultijd** — substance and emotion groupings,
   respectively completion-time analysis
 
@@ -52,6 +51,30 @@ analysis uses was decided one at a time:
 | descriptives, correlations, involvement | **everything** — each is computed per item, and an undefined cell is drawn as such |
 | PCA, factor structure, item analysis, regressions | the shared columns — `psych::principal()` refuses a correlation matrix containing `NA` |
 
+## The LISS benchmark lives next door
+
+The instrument is also set beside the **LISS panel**, a Dutch probability panel,
+to ask whether our two non-probability samples reproduce what a gold-standard
+sample says — and to measure how much of our instrument LISS already asks, which
+is what a proposal to field it in the panel is judged on.
+
+**That analysis is not in this repository.** LISS microdata is licensed and this
+repository is public, so the data could never be committed here; the code that
+does nothing but read it now sits beside it, with a history of its own:
+
+```
+../secondary_data/LISS/          the report, its code, and the microdata
+```
+
+It reaches back into this repository for five things — `Data/pilots_analysis.rds`,
+`R/involvement.R`, `R/survey_plot_functions.R`, `subscale_labels.csv` and
+`involvement_browser.js` — through `R/paths.R` there. Two constants in
+`R/involvement.R` here are settable from outside for that reason.
+
+Run `Rscript R/export_datasets.R` in this repository before the comparison has
+anything to compare against: the pooled dataset it reads is built, not checked
+out.
+
 ## Layout
 
 ```
@@ -61,12 +84,16 @@ R/                  computation: builds data structures, returns objects
   joined_data.R       both pooled: same contract again
   codebook.R          the item crosswalk and the codebook built from it
   export_datasets.R   the shareable datasets + codebook.xlsx
+  itempool_export.R   every per-item result, written onto the item pool
   qualtrics_qsf.R     answer labels read from the .qsf survey definition
   *.R                 one file per analysis (time, trends, factors, ...)
 sections/           presentation: one .Rmd per report section, shared by all
 tests/              testthat; `Rscript tests/run_tests.R`
 *.Rmd               the three parent reports that knit the sections
 descriptives_browser.js   draws the interactive charts client-side
+involvement_browser.js    draws the involvement x bimodality browser; inlined
+                          by sections/involvement.Rmd, and by the LISS report
+                          from the repository next door
 ```
 
 The dividing line is deliberate: a chunk that ends in `ggplot()` or `kable()`
@@ -92,10 +119,17 @@ The three datasets and their codebook, for sharing:
 Rscript R/export_datasets.R    # -> Data/export/
 ```
 
+Every per-item result written back onto the item pool as a colour-coded
+workbook — one dataset at a time, defaulting to the pooled one:
+
+```
+Rscript R/itempool_export.R    # -> drugsbeleid_itempool_results.xlsx
+```
+
 Tests:
 
 ```
-Rscript tests/run_tests.R      # 878 tests
+Rscript tests/run_tests.R      # 922 tests
 ```
 
 They assert against known answers and partition identities rather than against

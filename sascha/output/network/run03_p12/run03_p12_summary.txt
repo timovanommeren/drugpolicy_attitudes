@@ -1,0 +1,19 @@
+Run: run03_p12   Date: 2026-10-19 14:23:40.358309
+Respondents: 230   Nodes: 22
+Items dropped as rare (step 2): soft_angry
+Item pairs flagged as possibly redundant (step 2): 4
+Composites formed (step 3): hard (alpha 0.89, formed)
+Edges in main network (step 4): 26 of 231
+Main edges found under every tuning setting (step 5): 26 of 26
+CS strength: 0   CS expected influence: 0 (below 0.25: do not interpret centrality)
+
+Policy predictability (R2, step 4):
+  cannabis: 0.34
+  MDMA: 0.58
+  hard: 0.52
+
+Edges between attitudes and policy (step 4, with bootstrap inclusion from step 6):
+  use_cannabis - cannabis: weight 0.181, inclusion 0.66
+  drugs_bad - MDMA: weight 0.165, inclusion 0.87
+  heroin_rx - hard: weight 0.154, inclusion 0.84
+  gateway - cannabis: weight 0.154, inclusion 0.78

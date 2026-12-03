@@ -1,0 +1,67 @@
+"item","wording","block","asked","n","levels_used","mean","sd","skewness","kurtosis","off_mode"
+"beliefs_soci_4_scored","Als de verkoop van drugs wordt toegestaan, profiteren vooral grote bedrijven ervan.","beliefs","pilot 2 only",120,7,0.639,0.222,-0.61,2.88,0.7
+"beliefs_12_scored","Het legaliseren van 'softdrugs' leidt uiteindelijk tot het legaliseren van harddrugs","beliefs","pilot 1 only",121,7,0.326,0.242,0.46,2.35,0.686
+"beliefs_harm_1_scored","Wie cannabis gebruikt, gaat later ook harddrugs gebruiken.","beliefs","both pilots",241,7,0.333,0.243,0.51,2.3,0.66
+"beliefs_19_scored","Legalisering is gunstig voor de staatkas","beliefs","pilot 1 only",121,7,0.658,0.252,-0.75,2.96,0.686
+"beliefs_13_scored","Echt vrije keuzes over persoonlijk drugsgebruik zijn zeldzaam","beliefs","pilot 1 only",121,7,0.466,0.255,-0.14,1.99,0.777
+"beliefs_crim_3_scored","Hogere straffen hebben weinig invloed op hoeveel mensen drugs gebruiken.","beliefs","both pilots",241,7,0.695,0.26,-1.07,3.34,0.589
+"beliefs_soci_1_scored","Mensen mogen zelf beslissen of ze ongezonde middelen gebruiken.","beliefs","both pilots",241,7,0.621,0.273,-0.54,2.41,0.697
+"beliefs_soci_2_scored","We krijgen problemen met andere landen, als Nederland de verkoop van drugs toestaat.","beliefs","both pilots",241,7,0.574,0.275,-0.2,2.11,0.776
+"beliefs_8_scored","Het legaliseren van drugs zou corruptie onder politieagenten en overheidsfunctionarissen verminderen","beliefs","pilot 1 only",121,7,0.587,0.276,-0.48,2.5,0.719
+"beliefs_crim_2_scored","Met meer politie zouden er minder problemen met drugs zijn","beliefs","both pilots",241,7,0.336,0.281,0.63,2.36,0.693
+"beliefs_14_scored","Het legaliseren van drugs zou drugsgebruik normaliseren","beliefs","pilot 1 only",121,7,0.541,0.281,-0.1,1.84,0.719
+"beliefs_crim_1_scored","Er zou in Nederland minder criminaliteit zijn als de verkoop van drugs wordt toegestaan","beliefs","both pilots",241,7,0.624,0.285,-0.76,2.62,0.718
+"beliefs_heal_3_scored","Jongeren komen makkelijker aan drugs als de verkoop wordt toegestaan.","beliefs","both pilots",241,7,0.649,0.291,-0.57,2.17,0.751
+"beliefs_heal_1_scored","Als de verkoop van bepaalde drugs wordt toegestaan, zullen deze drugs meer gebruikt worden.","beliefs","both pilots",241,7,0.544,0.292,-0.13,1.8,0.772
+"beliefs_harm_2_scored","Verboden harddrugs zijn ongezonder dan alcohol en tabak","beliefs","both pilots",241,7,0.447,0.294,0.17,1.98,0.805
+"beliefs_11_scored","Drugsbeleid moet naar een drugsvrije samenleving toe werken.","beliefs","pilot 1 only",121,7,0.337,0.306,0.64,2.22,0.752
+"beliefs_harm_3_scored","Drugsgebruik is minder gevaarlijk als de verkoop wordt toegestaan","beliefs","pilot 2 only",120,7,0.454,0.308,-0.07,1.67,0.783
+"beliefs_heal_2_scored","Verslaafden zoeken eerder hulp als drugs niet verboden zijn.","beliefs","both pilots",241,7,0.587,0.313,-0.46,2.04,0.763
+"beliefs_heal_4_scored","Het is verstandig om heroine te geven aan mensen die eraan verslaafd zijn.","beliefs","both pilots",241,7,0.464,0.318,0.01,1.85,0.801
+"beliefs_soci_3_scored","Drugsgebruik is slecht voor de normen en waarden van onze samenleving.","beliefs","both pilots",241,7,0.499,0.322,0.04,1.69,0.788
+"beliefs_18_scored","Sommige mensen gebruiken harddrugs zonder nadelige gevolgen","beliefs","pilot 1 only",121,7,0.566,0.325,-0.34,1.78,0.769
+"gedrag_beleid_p2_3_scored","Als iemand een drug heeft gebruikt die ik niet ken, zou ik ernaar vragen.","behaviour","pilot 2 only",120,7,0.368,0.29,0.31,1.74,0.708
+"gedrag_beleid_4_scored","Ik experimenteer graag","behaviour","pilot 1 only",121,7,0.599,0.294,-0.73,2.36,0.678
+"gedrag_beleid_p2_1_scored","Als ik zag dat iemand op een feest drugs verkocht, zou ik dat melden.","behaviour","pilot 2 only",120,7,0.364,0.295,0.51,2.21,0.733
+"gedrag_beleid_p1_1_scored","Ik vermijd drugsgebruikers","behaviour","pilot 1 only",121,7,0.298,0.297,0.75,2.18,0.661
+"gedrag_beleid_p1_3_scored","Ik houd mij aan regels","behaviour","pilot 1 only",121,6,0.54,0.305,-0.43,2.06,0.686
+"gedrag_beleid_p1_2_scored","Ik spreek rokers aan in niet-rookruimtes","behaviour","pilot 1 only",121,7,0.398,0.312,0.34,1.69,0.661
+"gedrag_beleid_p2_2_scored","Dat sommige drugs illegaal zijn is voor mij een reden om ze niet te gebruiken.","behaviour","pilot 2 only",120,7,0.476,0.365,0.01,1.48,0.783
+"gebruik_heroine","own use: Heroine","own use","both pilots",240,3,0.023,0.114,5.32,33.6,0.042
+"gebruik_speed","own use: Speed","own use","both pilots",240,4,0.136,0.234,1.55,4.35,0.292
+"gebruik_psychedelica","own use: Psychodelica","own use","both pilots",240,4,0.183,0.276,1.12,2.8,0.346
+"gebruik_cocaine","own use: Cocaine / crack","own use","both pilots",240,4,0.176,0.286,1.42,3.81,0.325
+"gebruik_pijnstillers","own use: Zware pijnstiller","own use","both pilots",239,4,0.216,0.289,0.97,2.65,0.414
+"gebruik_alcohol","own use: Alcohol","own use","both pilots",240,4,0.776,0.29,-1.33,4.12,0.475
+"gebruik_cannabis","own use: Cannabis","own use","both pilots",240,4,0.346,0.316,0.57,2.37,0.621
+"gebruik_mdma","own use: MDMA","own use","both pilots",240,4,0.244,0.318,0.84,2.26,0.421
+"gebruik_nicotine_current","own use: Nicotineproducten","own use","both pilots",239,2,0.414,0.494,0.35,1.11,0.414
+"betrokkenheid_2","Over drugs of over het drugsbeleid weet ik meer dan de meeste mensen.","involvement","both pilots",241,81,0.476,0.3,-0.02,1.85,0.925
+"betrokkenheid_3","Het standpunt van een partij over drugs weegt mee bij mijn stemkeuze.","involvement","both pilots",241,77,0.527,0.308,-0.22,1.96,0.905
+"betrokkenheid_1","In mijn omgeving heb ik te maken met drugs of met criminaliteit door drugs.","involvement","both pilots",241,72,0.448,0.33,0.03,1.62,0.851
+"emo_beleid_blij","drugsbeleid: blij","emotions","pilot 1 only",121,2,0.033,0.18,5.16,27.82,0.033
+"emo_tab_hoop","tabak: hoop","emotions","pilot 1 only",121,2,0.041,0.2,4.55,21.88,0.041
+"emo_alc_hoop","alcohol: hoop","emotions","pilot 1 only",121,2,0.05,0.218,4.1,17.92,0.05
+"emo_soft_boos","softdrugs: boos","emotions","both pilots",241,2,0.066,0.249,3.46,13.02,0.066
+"emo_hard_hoop","harddrugs: hoop","emotions","pilot 1 only",121,2,0.066,0.25,3.45,12.98,0.066
+"emo_soft_hoop","softdrugs: hoop","emotions","pilot 1 only",121,2,0.091,0.289,2.81,8.95,0.091
+"emo_alc_boos","alcohol: boos","emotions","both pilots",241,2,0.104,0.306,2.58,7.69,0.104
+"emo_tab_blij","tabak: blij","emotions","both pilots",241,2,0.116,0.321,2.38,6.68,0.116
+"emo_wod_blij","war on drugs: blij","emotions","pilot 2 only",120,2,0.133,0.341,2.13,5.56,0.133
+"emo_leg_blij","legalisering van drugs: blij","emotions","pilot 2 only",120,2,0.133,0.341,2.13,5.56,0.133
+"emo_hard_blij","harddrugs: blij","emotions","both pilots",241,2,0.162,0.369,1.83,4.34,0.162
+"emo_leg_boos","legalisering van drugs: boos","emotions","pilot 2 only",120,2,0.167,0.374,1.77,4.13,0.167
+"emo_beleid_boos","drugsbeleid: boos","emotions","pilot 1 only",121,2,0.174,0.38,1.7,3.91,0.174
+"emo_wod_boos","war on drugs: boos","emotions","pilot 2 only",120,2,0.208,0.408,1.42,3.01,0.208
+"emo_hard_boos","harddrugs: boos","emotions","both pilots",241,2,0.22,0.415,1.34,2.81,0.22
+"emo_beleid_bang_bezorgd","drugsbeleid: bang / bezorgd","emotions","pilot 1 only",121,2,0.231,0.423,1.26,2.58,0.231
+"emo_tab_bang_bezorgd","tabak: bang / bezorgd","emotions","both pilots",241,2,0.241,0.428,1.21,2.45,0.241
+"emo_alc_bang_bezorgd","alcohol: bang / bezorgd","emotions","both pilots",241,2,0.249,0.433,1.15,2.33,0.249
+"emo_tab_boos","tabak: boos","emotions","both pilots",241,2,0.266,0.443,1.06,2.11,0.266
+"emo_soft_bang_bezorgd","softdrugs: bang / bezorgd","emotions","both pilots",241,2,0.278,0.449,0.98,1.97,0.278
+"emo_soft_blij","softdrugs: blij","emotions","both pilots",241,2,0.278,0.449,0.98,1.97,0.278
+"emo_wod_bang_bezorgd","war on drugs: bang / bezorgd","emotions","pilot 2 only",120,2,0.367,0.484,0.55,1.28,0.367
+"emo_leg_bang_bezorgd","legalisering van drugs: bang / bezorgd","emotions","pilot 2 only",120,2,0.375,0.486,0.51,1.25,0.375
+"emo_hard_bang_bezorgd","harddrugs: bang / bezorgd","emotions","both pilots",241,2,0.394,0.49,0.43,1.18,0.394
+"emo_beleid_hoop","drugsbeleid: hoop","emotions","pilot 1 only",121,2,0.397,0.491,0.42,1.16,0.397
+"emo_alc_blij","alcohol: blij","emotions","both pilots",241,2,0.568,0.496,-0.27,1.07,0.432

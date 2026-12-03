@@ -68,3 +68,29 @@ remode_stability_cache.rds
 # ---- files -----------------------------------------------------
 affectiveslider
 images
+
+# ---- Theory-driven slider models: selection paths, rebuilt by the report ----
+theory_models/cache/
+theory_models/theory_models.html
+
+# ---- Convergence to the middle: rebuilt from the data by the report ----------
+# twolines.R is Simonsohn's published code, downloaded, not ours to redistribute
+middle_convergence/cache/
+middle_convergence/figures/
+middle_convergence/middle_convergence.html
+middle_convergence/R/twolines.R
+.Rproj.user
+
+# ---- Soft launch of the main study: rebuilt from the data by the reports -----
+soft_launch/*.html
+soft_launch/*.pdf
+soft_launch/*_files/
+soft_launch/*_cache/
+soft_launch/figures/
+
+soft_launch/cache/
+
+# ---- The panel agency's full main-study delivery (respondent-level) ---------
+NLOZ26-10_Attitudes_Drugsbeleid/
+NLOZ26-10_Attitudes_Drugsbeleid.zip
+soft_launch/full_data/

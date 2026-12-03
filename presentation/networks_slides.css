@@ -1,0 +1,46 @@
+/* spectrum image with white covers; % are relative to the 1024 x 768 image */
+.spectrum { position: relative; width: 860px; margin: 0 auto; }
+.spectrum img { width: 100%; display: block; margin: 0; }
+.cover { position: absolute; background: rgba(255, 255, 255, .9); }
+
+/* only the two outer ticks (Prohibition, Unrestricted Access) */
+.hide-middle        { left: 28.3%; right: 16.2%; top: 20.8%; bottom: 0; }
+
+/* prohibitionists: left two ticks, then the left side up to the middle tick */
+.hide-right         { left: 49.3%; right: 0;     top: 11.7%; bottom: 0; }
+.hide-right-of-mid  { left: 70.3%; right: 0;     top: 11.7%; bottom: 0; }
+
+/* legalizers: right two ticks, then the right side from the middle tick
+   (the y-axis stays; .hide-left-labels covers the start of "Prohibition") */
+.hide-left          { left: 15.8%; right: 31.6%; top: 11.7%; bottom: 0; }
+.hide-left-of-mid   { left: 15.8%; right: 50.7%; top: 11.7%; bottom: 0; }
+.hide-left-labels   { left: 13.7%; right: 84.2%; top: 83.3%; bottom: 0; }
+
+/* item tables below the networks: fixed column widths */
+.items { font-size: .42em; }
+.items table { width: 100%; table-layout: fixed; }
+.items th:nth-child(1) { width: 10%; }
+.items th:nth-child(2) { width: 34%; }
+.items th:nth-child(3), .items th:nth-child(4), .items th:nth-child(6) { width: 4%; }
+.items th:nth-child(5) { width: 6%; }
+.items th:nth-child(7) { width: 38%; }
+.items td { padding: 2px 6px !important; }
+.items th:nth-child(n+3):nth-child(-n+6), .items td:nth-child(n+3):nth-child(-n+6) { text-align: left; white-space: nowrap; }
+.items td:nth-child(7), .items th:nth-child(7) { padding-left: 14px !important; }
+
+/* spectrum next to a network */
+.spectrum.small { width: 100%; }
+
+/* click-in points above the networks (block, so the plots start on a new line) */
+.points ul { display: block; margin: 0 0 .2em 0; font-size: .8em; }
+
+/* approach slide: smaller list, grey asides */
+.approach ol { font-size: .75em; }
+.aside-grey { color: #8a8a8a; }
+
+/* final survey items slide */
+.final-items { font-size: .4em; }
+.final-items table { width: 100%; margin-bottom: .6em; }
+.final-items th:first-child, .final-items td:first-child { width: 22%; }
+.final-items td { padding: 1px 6px !important; }
+.final-items p { margin: .5em 0 .2em 0; }

@@ -1,0 +1,10 @@
+"label","block","share_yes","kept"
+"use_cannabis","use",0.283,TRUE
+"use_psychedelica","use",0.191,TRUE
+"use_mdma","use",0.278,TRUE
+"soft_happy","emotion",0.287,TRUE
+"soft_worried","emotion",0.278,TRUE
+"soft_angry","emotion",0.07,FALSE
+"hard_happy","emotion",0.17,TRUE
+"hard_worried","emotion",0.4,TRUE
+"hard_angry","emotion",0.222,TRUE

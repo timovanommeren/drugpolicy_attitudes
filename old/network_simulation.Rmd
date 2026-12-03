@@ -1,0 +1,591 @@
+---
+title: "Network analysis, step 1b: simulation study of mgm tuning"
+subtitle: "Attitudes towards drug policy — each pilot on its own"
+author: "Timo van Ommeren"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    df_print: kable
+    code_folding: hide
+---
+
+```{r setup, include=FALSE}
+library(ggplot2)
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
+                      fig.width = 8, dpi = 110)
+```
+
+## Data
+
+```{r data}
+# The cleaned dataset and its definitions, as in network_tuning.Rmd (step 1a),
+# so that the simulated networks are the networks of step 1a.
+pilot <- read.csv("Data/export/pilots_joined.csv")
+
+SUBSTANCES <- c(alcohol      = "Alcohol",
+                nicotine     = "Nicotine",
+                cannabis     = "Cannabis",
+                psychedelica = "Psychedelics",
+                mdma         = "MDMA",
+                cocaine      = "Cocaine / crack",
+                speed        = "Speed",
+                heroine      = "Heroin",
+                pijnstillers = "Painkillers / sleeping pills")
+POLICY <- setNames(paste0("beleid_",  names(SUBSTANCES)), names(SUBSTANCES))
+USE    <- setNames(paste0("gebruik_", names(SUBSTANCES)), names(SUBSTANCES))
+
+# Nicotine use is dichotomized (appendix A of the main report).
+pilot$gebruik_nicotine_dichotomized <- as.integer(pilot$gebruik_nicotine >= 2)
+USE[["nicotine"]] <- "gebruik_nicotine_dichotomized"
+
+asked <- function(data)
+  names(data)[vapply(data, function(x) any(!is.na(x)), logical(1))]
+
+item_blocks <- function(data) {
+  items  <- asked(data)
+  scored <- function(prefix) {
+    it <- grep(prefix, items, value = TRUE)
+    if (!length(it)) return(character(0))
+    copy <- paste0(it, "_scored")
+    unique(ifelse(copy %in% items, copy, it))
+  }
+  blocks <- list(
+    beliefs     = scored("^beliefs"),
+    behaviour   = scored("^gedrag_beleid"),
+    `own use`   = intersect(unname(USE), items),
+    involvement = grep("^betrokkenheid_[0-9]+$", items, value = TRUE),
+    emotions    = grep("^emo_.*_(boos|bang_bezorgd|hoop|blij)$", items, value = TRUE))
+  blocks[lengths(blocks) > 0]
+}
+
+# A node's type follows how the item was measured: ticked-or-not items are
+# binary categorical nodes, everything else is Gaussian. Items with five or more
+# categories can be treated as continuous (Blanken et al., 2022; Rhemtulla et
+# al., 2012); the 0-3 use items are borderline, as in step 1a.
+is_binary <- function(v) grepl("^emo_", v) | v == "gebruik_nicotine_dichotomized"
+
+# The network of step 1a: all nine sliders and every item the pilot asked, on the
+# respondents who answered all of them. Kept on the original scale, because the
+# true network is built from its rank correlations and its category proportions.
+network_data <- function(p) {
+  d      <- pilot[pilot$pilot == p, ]
+  blocks <- item_blocks(d)
+  vars   <- c(unname(POLICY), unlist(blocks, use.names = FALSE))
+  X      <- as.matrix(d[vars])
+  X      <- X[complete.cases(X), , drop = FALSE]
+  bin    <- is_binary(vars)
+  list(X = X, type = ifelse(bin, "c", "g"), level = ifelse(bin, 2L, 1L),
+       block = c(rep("policy", length(POLICY)), rep(names(blocks), lengths(blocks))),
+       n_slider = length(POLICY))
+}
+NETS <- list(`pilot 1` = network_data(1), `pilot 2` = network_data(2))
+
+BLOCK_COLOURS <- c(policy = "grey35",
+                   setNames(rev(viridisLite::mako(6, end = 0.9))[1:5],
+                            c("beliefs", "behaviour", "own use", "involvement", "emotions")))
+
+details <- function(label, body) {
+  cat("<details><summary>", label, "</summary>\n", sep = "")
+  body()
+  cat("</details>\n")
+}
+show_table <- function(x)
+  cat(knitr::kable(x, format = "html", table.attr = 'class="table"'), "\n")
+
+sim_theme <- theme_minimal(base_size = 9) +
+  theme(plot.title       = element_text(face = "bold", size = 11),
+        plot.subtitle    = element_text(colour = "grey40", size = 8.5),
+        panel.grid.minor = element_blank(),
+        strip.text       = element_text(face = "bold"))
+
+CACHE_DIR <- "Data/network_simulation_1b"
+dir.create(CACHE_DIR, showWarnings = FALSE)
+```
+
+Each pilot's network of step 1a: the nine policy sliders and every item that
+pilot asked, `r nrow(NETS[[1]]$X)` and `r nrow(NETS[[2]]$X)` respondents,
+`r ncol(NETS[[1]]$X)` and `r ncol(NETS[[2]]$X)` nodes.
+
+## The true networks
+
+```{r estimation-functions}
+# Gaussian nodes standardised on the sample at hand, as in step 1a; binary nodes
+# stay 0/1. A constant column is left as it is, so that the fit fails on it and
+# the failure is recorded rather than hidden.
+standardise <- function(X, type) {
+  for (j in which(type == "g")) {
+    s <- sd(X[, j])
+    if (s > 0) X[, j] <- (X[, j] - mean(X[, j])) / s
+  }
+  X
+}
+
+# mgm as in step 1a: nodewise lasso, the AND rule, the penalty chosen by 10-fold
+# cross-validation or by the EBIC.
+fit_mgm <- function(X, net, sel, gamma, threshold = "none") {
+  set.seed(2026)     # the folds of mgm's own cross-validation
+  mgm::mgm(X, type = net$type, level = net$level, lambdaSel = sel, lambdaFolds = 10,
+           lambdaGam = if (is.na(gamma)) 0.25 else gamma, ruleReg = "AND",
+           threshold = threshold, scale = FALSE, binarySign = TRUE,
+           pbar = FALSE, warnings = FALSE, signInfo = FALSE)
+}
+```
+
+```{r truth}
+# The true network per pilot (Isvoranu & Epskamp, 2023; Epskamp & Fried, 2018):
+#  1. Edge set E: the pilot network under mgm with cross-validation, the AND rule
+#     and no threshold - the densest configuration of step 1a, because the aim is
+#     discovery (Epskamp, Kruis & Marsman, 2017).
+#  2. Spearman correlations: the rank transform works on every data type
+#     (Isvoranu & Epskamp, 2023).
+#  3. An unpenalised Gaussian graphical model on E: glasso with rho = 0 and the
+#     pairs outside E fixed at zero, the refit ggmModSelect uses. A shrunken
+#     truth would imply weaker effects than can be expected.
+# With it, per item, the cut-offs of a standard normal that reproduce its pilot
+# category proportions: stage 1 of the threshold model (Muthen, 1984).
+make_truth <- function(net) {
+  fit   <- fit_mgm(standardise(net$X, net$type), net, "CV", NA, "none")
+  E     <- fit$pairwise$wadj != 0
+  S     <- cor(net$X, method = "spearman")
+  refit <- glasso::glasso(S, rho = 0, zero = which(!E & upper.tri(E), arr.ind = TRUE))
+  omega <- as.matrix(qgraph::wi2net(refit$wi))    # wi2net returns a Matrix object
+  dimnames(omega) <- dimnames(S)
+  Sigma <- cov2cor(solve(diag(ncol(omega)) - omega))
+  cats  <- lapply(seq_len(ncol(net$X)), function(j) {
+    tab <- table(net$X[, j])
+    list(values = as.numeric(names(tab)),
+         thresholds = qnorm(cumsum(tab)[-length(tab)] / sum(tab)))
+  })
+  list(omega = omega, E = E, Sigma = Sigma,
+       r2_true = setNames(1 - 1 / diag(solve(Sigma)), colnames(S)),
+       values = lapply(cats, `[[`, "values"),
+       thresholds = lapply(cats, `[[`, "thresholds"))
+}
+
+TRUTH_FILE <- file.path(CACHE_DIR, "truth.rds")
+truth_key  <- rlang::hash(list(lapply(NETS, `[[`, "X"), deparse(make_truth), deparse(fit_mgm),
+                               deparse(standardise)))
+if (file.exists(TRUTH_FILE) && identical(readRDS(TRUTH_FILE)$key, truth_key)) {
+  TRUTH <- readRDS(TRUTH_FILE)$truth
+} else {
+  TRUTH <- lapply(NETS, make_truth)
+  saveRDS(list(key = truth_key, truth = TRUTH), TRUTH_FILE)
+}
+```
+
+```{r truth-table}
+truth_summary <- do.call(rbind, lapply(names(TRUTH), function(p) {
+  o <- TRUTH[[p]]$omega[upper.tri(TRUTH[[p]]$omega)]
+  data.frame(network = p, n = nrow(NETS[[p]]$X), nodes = ncol(NETS[[p]]$X),
+             edges = sum(o != 0), density = round(mean(o != 0), 3),
+             `mean |edge|` = round(mean(abs(o[o != 0])), 3), check.names = FALSE)
+}))
+truth_summary
+```
+
+```{r t1-truth, fig.width=13, fig.height=6.5}
+# T1. The two true networks, as Isvoranu & Epskamp (2023, Figure 1) show theirs.
+par(mfrow = c(1, 2))
+for (p in names(TRUTH)) {
+  net    <- NETS[[p]]
+  blocks <- intersect(names(BLOCK_COLOURS), net$block)
+  qgraph::qgraph(TRUTH[[p]]$omega, layout = "spring",
+                 groups = setNames(lapply(blocks, function(b) which(net$block == b)), blocks),
+                 color = unname(BLOCK_COLOURS[blocks]), labels = seq_len(ncol(net$X)),
+                 label.cex = 0.8, vsize = 4, legend = p == names(TRUTH)[2], legend.cex = 0.5,
+                 title = sprintf("T1. True network, %s: %d edges", p,
+                                 sum(TRUTH[[p]]$omega[upper.tri(TRUTH[[p]]$omega)] != 0)))
+}
+```
+
+The true network of each pilot has the edges that mgm selects on the pilot with
+cross-validation, the AND rule and no threshold. Their weights are partial
+correlations, refitted on the pilot's Spearman correlations without a penalty.
+
+## Data generation
+
+```{r generation}
+# Isvoranu & Epskamp (2023), Appendix A: Sigma = Delta (I - Omega)^-1 Delta, with
+# Delta such that diag(Sigma) = 1, and z ~ N(0, Sigma). In the ordinal condition
+# every item is z cut at its pilot thresholds; in the continuous condition only
+# the binary items are, because they are binary by measurement. The cut is the
+# one bootnet::ggmGenerator(ordinal = TRUE) applies with per-item thresholds.
+generate <- function(tr, net, n, condition) {
+  Z <- mvtnorm::rmvnorm(n, sigma = tr$Sigma)
+  cut_at <- if (condition == "ordinal") seq_len(ncol(Z)) else which(net$type == "c")
+  for (j in cut_at)
+    Z[, j] <- tr$values[[j]][as.numeric(cut(Z[, j], c(-Inf, tr$thresholds[[j]], Inf)))]
+  colnames(Z) <- colnames(net$X)
+  Z
+}
+```
+
+```{r t2-marginals, results="asis"}
+# T2. The ordinal condition reproduces each item's pilot distribution: category
+# proportions of 100,000 simulated respondents against the pilot's.
+set.seed(1)
+marg <- do.call(rbind, lapply(names(TRUTH), function(p) {
+  Z <- generate(TRUTH[[p]], NETS[[p]], 1e5, "ordinal")
+  do.call(rbind, lapply(seq_len(ncol(Z)), function(j) {
+    v <- TRUTH[[p]]$values[[j]]
+    data.frame(network = p, item = colnames(Z)[j], categories = length(v),
+               `largest difference in a category proportion` =
+                 round(max(abs(tabulate(match(Z[, j], v), length(v)) / nrow(Z) -
+                               tabulate(match(NETS[[p]]$X[, j], v), length(v)) / nrow(NETS[[p]]$X))), 4),
+               check.names = FALSE)
+  }))
+}))
+cat(sprintf("Largest difference between a simulated and a pilot category proportion, over all items: %.4f.\n\n",
+            max(marg[[4]])))
+details("<b>T2 per item</b>", function() show_table(marg))
+```
+
+The simulated data follow the threshold model: continuous normal values, cut at
+the points that reproduce the pilot's answer proportions. In the **ordinal**
+condition every item is cut, so every simulated item has the pilot's answer
+options and their frequencies, peaks included. In the **continuous** condition
+only the binary items are cut.
+
+## Configurations and scores
+
+```{r configurations}
+# The 18 configurations of step 1a: cross-validation and the EBIC at the five
+# gammas of Foygel & Drton (2010), Epskamp (2017) and Avalos-Tejeda & Calderon
+# (2025), each with the three thresholds of mgm. The threshold only acts once the
+# penalty is chosen, so one fit per selection suffices: mgm's own graph step
+# (Reg2Graph) turns it into the network under each threshold, identical to a
+# separate mgm() call (checked on the pilot data).
+SELECTIONS <- data.frame(sel = c("CV", rep("EBIC", 5)),
+                         gamma = c(NA, 0, 0.25, 0.5, 0.75, 1))
+SELECTIONS$id <- ifelse(SELECTIONS$sel == "CV", "CV", paste("EBIC", SELECTIONS$gamma))
+THRESHOLDS <- c("LW", "HW", "none")
+
+graph_at <- function(fit, threshold) {
+  if (threshold != "none") {
+    fit$call$threshold <- threshold
+    fit <- mgm:::Reg2Graph(fit)
+  }
+  fit$pairwise$wadj * ifelse(is.na(fit$pairwise$signs), 1, fit$pairwise$signs)
+}
+
+# A fit that fails is a result: the node whose regression failed is read off
+# mgm's call stack (the index `v` of its nodewise loop). A failure before that
+# loop comes from mgm's input check, which requires at least two respondents in
+# every category of a categorical node (Haslbeck & Waldorp, 2020); its message
+# does not name the item, so the items that fail the check are named instead,
+# together with any constant Gaussian item.
+fit_or_fail <- function(X, net, sel, gamma) {
+  culprit <- NA_integer_
+  fit <- tryCatch(withCallingHandlers(fit_mgm(X, net, sel, gamma), error = function(e) {
+    for (f in rev(sys.frames()))
+      if (exists("v", envir = f, inherits = FALSE) && exists("type", envir = f, inherits = FALSE)) {
+        culprit <<- get("v", envir = f)
+        break
+      }
+  }), error = function(e) conditionMessage(e))
+  if (!is.character(fit)) return(list(fit = fit, error = NA_character_, node = NA_character_))
+  node <- if (!is.na(culprit)) colnames(X)[culprit] else {
+    bad <- vapply(seq_len(ncol(X)), function(j)
+      if (net$type[j] == "c") length(unique(X[, j])) < 2 || min(table(X[, j])) < 2
+      else length(unique(X[, j])) < 2, logical(1))
+    paste(colnames(X)[bad], collapse = ", ")
+  }
+  list(fit = NULL, error = fit, node = node)
+}
+
+# The scores of one estimated network W against the truth (numbers as in
+# Isvoranu & Epskamp, 2023).
+score <- function(W, tr, net) {
+  O  <- tr$omega
+  ut <- upper.tri(O)
+  o  <- O[ut]; w <- W[ut]
+  true <- o != 0; est <- w != 0
+  top    <- true & abs(o) >= median(abs(o[true]))                  # strongest 50% of true edges
+  slider <- (row(O) <= net$n_slider | col(O) <= net$n_slider)[ut]  # pairs with a slider
+  gg     <- outer(net$type == "g", net$type == "g")[ut]             # both nodes Gaussian
+  r <- function(a, b) if (sd(a) > 0 && sd(b) > 0) cor(a, b) else NA_real_
+  ct <- qgraph::centrality(abs(O)); ce <- qgraph::centrality(abs(W))
+  data.frame(
+    sensitivity        = mean(est[true]),                                   # (1)
+    sensitivity_top50  = mean(est[top]),                                    # (4)
+    sensitivity_slider = mean(est[true & slider]),                          # slider edges
+    cor_abs_weights    = r(abs(o), abs(w)),                                 # (12)
+    cor_strength       = r(ct$OutDegree, ce$OutDegree),                     # (16)
+    fade_false         = if (!any(est)) NA_real_ else if (!any(est & !true)) 1 else
+                           1 - max(abs(w[est & !true])) / max(abs(w)),      # (15)
+    specificity        = mean(!est[!true]),                                 # (6)
+    precision          = if (any(est)) mean(true[est]) else NA_real_,       # (7)
+    cor_closeness      = r(ct$Closeness, ce$Closeness),                     # (21)
+    cor_betweenness    = r(ct$Betweenness, ce$Betweenness),                 # (26)
+    bias_gaussian      = mean(abs(o[gg] - w[gg])),                          # (13), Gaussian pairs
+    edges              = sum(est))
+}
+```
+
+**Scores.** Every estimated network W is compared with its true network Ω,
+over all pairs of nodes:
+
+- *sensitivity*: the share of true edges that are estimated; also for the
+  strongest 50% of true edges, and for the true edges that involve a slider;
+- *specificity*: the share of absent edges that stay absent; *precision*: the
+  share of estimated edges that are true;
+- *correlation of absolute edge weights* between Ω and W;
+- *correlation of strength, closeness and betweenness* between the true and the
+  estimated network;
+- *fade of the strongest false edge*: 1 − max|w_false| / max|w|, so 1 means
+  no false edge stands out in a plot;
+- *bias*: the mean absolute difference between true and estimated weights, on
+  pairs of Gaussian nodes only (weights involving a binary node are on a logit
+  scale);
+- *slider predictability*: mgm's R² of each slider, against the latent true
+  R²_j = 1 − 1/K_jj, with K the true precision matrix.
+
+Sensitivity, its two variants, the weight correlation and the strength
+correlation are the scores that decide; the fade of false edges guards against
+false edges that stand out; the rest are reported.
+
+## Simulation
+
+```{r simulation}
+# Which part of the design this knit runs. The study runs in stages, so the
+# first results can be looked at before the rest is estimated; every dataset is
+# cached on its own and a stopped run resumes.
+#   the whole design: RUN_N <- c(113, 250, 500, 1000); RUN_REPS <- 1:100
+CORES          <- 8
+N_LEVELS       <- c(113, 250, 500, 1000)
+CONDITIONS     <- c("continuous", "ordinal")
+RUN_PILOTS     <- names(NETS)
+RUN_CONDITIONS <- CONDITIONS
+RUN_N          <- c(113, 250, 500, 1000)
+RUN_REPS       <- 1:100
+
+run_one <- function(pilot_id, condition, n, seed) {
+  net <- NETS[[pilot_id]]; tr <- TRUTH[[pilot_id]]
+  start <- Sys.time()
+  set.seed(seed)
+  X  <- generate(tr, net, n, condition)
+  Xs <- standardise(X, net$type)
+  scores <- fails <- r2 <- list()
+  for (s in seq_len(nrow(SELECTIONS))) {
+    f <- fit_or_fail(Xs, net, SELECTIONS$sel[s], SELECTIONS$gamma[s])
+    if (is.null(f$fit)) {
+      fails[[length(fails) + 1]] <- data.frame(selection = SELECTIONS$id[s], node = f$node,
+                                               error = f$error)
+      next
+    }
+    err <- predict(f$fit, Xs)$errors
+    k   <- seq_len(net$n_slider)
+    r2[[length(r2) + 1]] <- data.frame(selection = SELECTIONS$id[s], slider = colnames(X)[k],
+                                       R2 = err$R2[k], R2_true = unname(tr$r2_true[k]))
+    for (th in THRESHOLDS)
+      scores[[length(scores) + 1]] <- cbind(selection = SELECTIONS$id[s], threshold = th,
+                                            score(graph_at(f$fit, th), tr, net))
+  }
+  list(scores = do.call(rbind, scores), fails = do.call(rbind, fails), r2 = do.call(rbind, r2),
+       seconds = as.numeric(difftime(Sys.time(), start, units = "secs")))
+}
+
+TASKS <- expand.grid(rep = seq_len(100), n = N_LEVELS, condition = CONDITIONS,
+                     pilot = names(NETS), stringsAsFactors = FALSE)
+TASKS$seed <- with(TASKS, rep + 1000 * match(n, N_LEVELS) +
+                          10000 * match(condition, CONDITIONS) + 100000 * match(pilot, names(NETS)))
+TASKS$file <- file.path(CACHE_DIR, sprintf("%s_%s_n%d_r%03d.rds", sub(" ", "", TASKS$pilot),
+                                           TASKS$condition, TASKS$n, TASKS$rep))
+CODE_KEY <- rlang::hash(lapply(list(generate, standardise, fit_mgm, fit_or_fail, graph_at,
+                                    score, run_one), deparse))
+TASKS$key <- vapply(seq_len(nrow(TASKS)), function(i)
+  rlang::hash(list(TRUTH[[TASKS$pilot[i]]], NETS[[TASKS$pilot[i]]]$type, SELECTIONS, THRESHOLDS,
+                   TASKS$condition[i], TASKS$n[i], TASKS$seed[i], CODE_KEY)), "")
+TASKS <- TASKS[TASKS$pilot %in% RUN_PILOTS & TASKS$condition %in% RUN_CONDITIONS &
+                 TASKS$n %in% RUN_N & TASKS$rep %in% RUN_REPS, ]
+
+is_done <- function(i)
+  file.exists(TASKS$file[i]) && identical(readRDS(TASKS$file[i])$key, TASKS$key[i])
+
+run_task <- function(i) {
+  res <- run_one(TASKS$pilot[i], TASKS$condition[i], TASKS$n[i], TASKS$seed[i])
+  saveRDS(list(key = TASKS$key[i], res = res), TASKS$file[i])
+  cat(sprintf("%s  done %4d of %d  %s %-10s n = %4d  rep %3d  %5.0f s\n",
+              format(Sys.time(), "%H:%M:%S"), sum(file.exists(TASKS$file)), nrow(TASKS),
+              TASKS$pilot[i], TASKS$condition[i], TASKS$n[i], TASKS$rep[i], res$seconds),
+      file = file.path(CACHE_DIR, "progress.log"), append = TRUE)
+  NULL
+}
+
+run_pending <- function(todo, cores = CORES) {
+  if (!length(todo)) return(invisible())
+  cat(sprintf("%s  start: %d of %d datasets to run on %d cores\n", format(Sys.time(), "%H:%M:%S"),
+              length(todo), nrow(TASKS), min(cores, length(todo))),
+      file = file.path(CACHE_DIR, "progress.log"), append = TRUE)
+  cl <- parallel::makePSOCKcluster(min(cores, length(todo)))
+  on.exit(parallel::stopCluster(cl))
+  parallel::clusterExport(cl, c("NETS", "TRUTH", "SELECTIONS", "THRESHOLDS", "TASKS", "CACHE_DIR",
+                                "generate", "standardise", "fit_mgm", "fit_or_fail", "graph_at",
+                                "score", "run_one", "run_task"))
+  invisible(parallel::parLapplyLB(cl, todo, run_task))
+}
+
+run_pending(which(!vapply(seq_len(nrow(TASKS)), is_done, logical(1))))
+RES <- lapply(TASKS$file, function(f) readRDS(f)$res)
+
+# Tidy tables, one row per dataset x configuration, per failed fit, per slider.
+bind <- function(part) do.call(rbind, lapply(seq_along(RES), function(i) {
+  x <- RES[[i]][[part]]
+  if (is.null(x)) NULL else cbind(TASKS[i, c("pilot", "condition", "n", "rep")], x, row.names = NULL)
+}))
+SCORES <- bind("scores")
+FAILS  <- bind("fails")
+R2     <- bind("r2")
+SCORES$selection <- factor(SCORES$selection, levels = SELECTIONS$id)
+SCORES$threshold <- factor(SCORES$threshold, levels = THRESHOLDS)
+```
+
+This knit covers `r nrow(TASKS)` simulated datasets: `r paste(RUN_PILOTS, collapse = " and ")`,
+the `r paste(RUN_CONDITIONS, collapse = " and ")` condition, n =
+`r paste(RUN_N, collapse = ", ")`, `r length(RUN_REPS)` repetitions each.
+`r if (is.null(FAILS)) 0 else nrow(FAILS)` of `r nrow(TASKS) * nrow(SELECTIONS)` fits failed.
+A dataset took `r round(median(vapply(RES, "[[", 1, "seconds")))` seconds (median) for all six fits.
+
+## Results
+
+```{r pooling}
+METRICS <- c(sensitivity = "sensitivity", sensitivity_top50 = "sensitivity, top 50%",
+             sensitivity_slider = "sensitivity, slider edges", cor_abs_weights = "cor. abs. weights",
+             cor_strength = "cor. strength", fade_false = "fade of false edges (guard)",
+             specificity = "specificity", precision = "precision",
+             cor_closeness = "cor. closeness", cor_betweenness = "cor. betweenness",
+             bias_gaussian = "bias, Gaussian pairs")
+long <- do.call(rbind, lapply(names(METRICS), function(m)
+  data.frame(SCORES[c("pilot", "condition", "n", "selection", "threshold")], metric = METRICS[[m]],
+             value = SCORES[[m]])))
+long$metric <- factor(long$metric, levels = METRICS)
+
+# Means over the repetitions per cell (pilot x data condition), then pooled over
+# the four cells with equal weight; the range over the cells is kept alongside.
+cell <- aggregate(value ~ pilot + condition + n + selection + threshold + metric, long, mean)
+pool <- aggregate(value ~ n + selection + threshold + metric, cell, mean)
+rng  <- aggregate(value ~ n + selection + threshold + metric, cell, range)
+pool$lo <- rng$value[, 1]
+pool$hi <- rng$value[, 2]
+
+# Pooling summarises only if the cells agree on the order of the configurations,
+# the order the choice is made on. Isvoranu & Epskamp (2023) report per true
+# network because estimator performance depended on its structure; here it is
+# checked. Kendall's W: agreement of the four cells in ranking the 18
+# configurations, 1 = identical rankings.
+kendall_w <- function(M) {
+  R <- apply(M, 2, rank); m <- ncol(R); k <- nrow(R)
+  12 * sum((rowSums(R) - m * (k + 1) / 2)^2) / (m^2 * (k^3 - k))
+}
+agree <- do.call(rbind, lapply(sort(unique(cell$n)), function(size)
+  do.call(rbind, lapply(METRICS[1:6], function(m) {
+    d <- cell[cell$n == size & cell$metric == m, ]
+    M <- tapply(d$value, list(paste(d$selection, d$threshold), paste(d$pilot, d$condition)), mean)
+    M <- M[complete.cases(M), , drop = FALSE]
+    data.frame(n = size, score = m, `Kendall's W` = round(kendall_w(M), 3),
+               `largest range over the cells` = round(max(apply(M, 1, function(v) diff(range(v)))), 3),
+               check.names = FALSE)
+  }))))
+agree
+```
+
+The four combinations of pilot and data condition order the configurations almost
+identically on the deciding scores and the guard (Kendall's W between
+`r min(agree[[3]])` and `r max(agree[[3]])`), so the figures show their average,
+each combination weighted equally. Their levels differ by up to
+`r max(agree[[4]])`; the numbers per combination are in the table at the end.
+
+```{r s1-lines, fig.width=11, fig.height=9}
+# S1. Every score against sample size, one line per configuration: the line plots
+# of Isvoranu & Epskamp's simulation explorer and of Epskamp & Fried (2018,
+# Figure 6). Pooled over pilots and data conditions; the faint bars span the four.
+dodge <- position_dodge(width = 0.06)
+ggplot(pool, aes(n, value, colour = selection, linetype = threshold,
+                 group = interaction(selection, threshold))) +
+  geom_linerange(aes(ymin = lo, ymax = hi), alpha = 0.3, linetype = "solid", position = dodge) +
+  geom_line(position = dodge) + geom_point(size = 0.8, position = dodge) +
+  facet_wrap(~ metric, scales = "free_y", ncol = 3) +
+  scale_x_continuous(breaks = N_LEVELS, trans = "log10") +
+  scale_colour_viridis_d(option = "mako", end = 0.85) +
+  labs(x = "sample size", y = NULL,
+       title = "S1. Recovery of the true network against sample size",
+       subtitle = paste("Mean over the repetitions, pooled over both pilots and both data conditions; bars: range over those four.",
+                        "\nThe first six panels decide (the sixth is the guard); the rest are reported.")) +
+  sim_theme + theme(legend.position = "top")
+```
+
+```{r s2-radar, fig.width=10, fig.height=6.5}
+# S2. The deciding scores and the guard at the pilot's and the main study's
+# sample size, as radar plots (Isvoranu & Epskamp, 2023, Figure 3).
+coord_radar <- function() ggplot2::ggproto("CoordRadar", ggplot2::CoordPolar, theta = "x", r = "y",
+                                            start = 0, direction = 1, clip = "off",
+                                            is_linear = function(coord) TRUE)
+deciding <- METRICS[1:6]
+short    <- c("sens.", "sens.\ntop 50%", "sens.\nsliders", "cor.\nweights", "cor.\nstrength",
+              "fade\nfalse")              # radar axes need short labels
+d <- pool[pool$metric %in% deciding & pool$n %in% c(113, 1000), ]
+d$metric <- factor(short[match(d$metric, deciding)], levels = short)
+d$size   <- factor(paste("n =", d$n), levels = paste("n =", sort(unique(d$n))))
+d <- d[order(d$metric), ]             # geom_polygon closes each polygon itself
+ggplot(d, aes(metric, pmax(value, 0), colour = selection, group = selection)) +
+  geom_polygon(fill = NA, linewidth = 0.5) + geom_point(size = 0.8) +
+  coord_radar() + scale_y_continuous(limits = c(0, 1)) +
+  facet_grid(size ~ threshold) +
+  scale_colour_viridis_d(option = "mako", end = 0.85) +
+  labs(x = NULL, y = NULL, title = "S2. Deciding scores and the guard at the pilots' and the main study's n",
+       subtitle = "Rows: sample size. Columns: threshold. Pooled over both pilots and both data conditions.") +
+  sim_theme + theme(axis.text.x = element_text(size = 6), legend.position = "top",
+                    panel.spacing = unit(2.5, "lines"))
+```
+
+```{r s3-failures, fig.width=10, fig.height=6}
+# S3. Failed fits per node: which items make a fit impossible, under which
+# selection and at which sample size.
+if (is.null(FAILS)) {
+  cat("No fit failed.\n")
+} else {
+  f <- aggregate(rep ~ pilot + condition + n + selection + node, FAILS, length)
+  names(f)[names(f) == "rep"] <- "failed"
+  f$panel <- paste(f$pilot, f$condition, sep = ", ")
+  print(ggplot(f, aes(failed / length(RUN_REPS), node, fill = selection)) +
+    geom_col(position = "dodge") +
+    facet_grid(panel ~ n, scales = "free_y", space = "free_y") +
+    scale_fill_viridis_d(option = "mako", end = 0.85) +
+    labs(x = "share of repetitions in which the fit failed", y = NULL,
+         title = "S3. Failed fits per node") +
+    sim_theme + theme(strip.text.y = element_text(angle = 0, hjust = 0)))
+}
+```
+
+```{r s4-predictability, fig.width=10, fig.height=5}
+# S4. Slider predictability: mgm's in-sample R-squared minus the latent true R².
+R2$difference <- R2$R2 - R2$R2_true
+p4 <- aggregate(difference ~ pilot + condition + n + selection, R2, mean)
+p4 <- aggregate(difference ~ n + selection, p4, mean)     # the four cells, equally weighted
+ggplot(p4, aes(n, difference, colour = selection)) +
+  geom_hline(yintercept = 0, colour = "grey60") +
+  geom_line() + geom_point(size = 0.8) +
+  scale_x_continuous(breaks = N_LEVELS, trans = "log10") +
+  scale_colour_viridis_d(option = "mako", end = 0.85) +
+  labs(x = "sample size", y = "estimated minus true R²",
+       title = "S4. Slider predictability against the truth",
+       subtitle = paste("Mean over the nine sliders and the repetitions, pooled over both pilots and both data conditions.",
+                        "\nThe truth is the latent R²; the threshold does not affect predictability.")) +
+  sim_theme + theme(legend.position = "top")
+```
+
+```{r tables, results="asis"}
+tab <- aggregate(cbind(sensitivity, sensitivity_top50, sensitivity_slider, cor_abs_weights,
+                       cor_strength, fade_false, specificity, precision, cor_closeness,
+                       cor_betweenness, bias_gaussian, edges) ~
+                   pilot + condition + n + selection + threshold,
+                 SCORES, mean, na.action = na.pass)
+tab[6:17] <- round(tab[6:17], 3)
+details("<b>S1 and S2 in numbers</b> (means over the repetitions)", function() show_table(tab))
+if (!is.null(FAILS))
+  details("<b>Every failed fit</b>", function() show_table(FAILS))
+```

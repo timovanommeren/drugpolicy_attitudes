@@ -1,0 +1,35 @@
+label,variable,match,rationale,wording
+A,beliefs_soci_3,same,binding morals,Drugsgebruik is slecht voor de normen en waarden van onze samenleving.
+B,beliefs_heal_1,same,deterrence effect,"Als de verkoop van bepaalde drugs wordt toegestaan, zullen deze drugs meer gebruikt worden."
+C,,new,law-and-order,De politie moet meer tijd besteden aan het oppakken van drugsdealers.
+D,,new,self-medication,"Mensen die medicijnen illegaal kopen, doen dat vaak omdat ze echt klachten hebben."
+E,,new,harm reduction,"Als een achttienjarige die ik goed ken XTC wil nemen, zou ik zeggen: laat de pil eerst testen."
+F,beliefs_heal_2,reworded,care-accessibility,"Als de verkoop van drugs wordt toegestaan, komen mensen met een drugsprobleem makkelijker bij de juiste hulp terecht."
+G,beliefs_harm_3,same,product safety,Drugsgebruik is minder gevaarlijk als de verkoop wordt toegestaan.
+H,beliefs_crim_1,same,organised crime,Er zou in Nederland minder criminaliteit zijn als de verkoop van drugs wordt toegestaan.
+I,beliefs_soci_2,same,international,"We krijgen problemen met andere landen, als Nederland de verkoop van drugs toestaat."
+J,gedrag_beleid_p2_3,same,curiosity,"Als iemand een drug heeft gebruikt die ik niet ken, zou ik ernaar vragen."
+K,,new,commercialisation,"Winkels die winst mogen maken, houden mensen beter weg bij de dealer dan winkels zonder winst."
+L,,new,availability,"Hoeveel winkels alcohol verkopen, maakt niet uit voor hoeveel mensen drinken."
+M,beliefs_heal_3,same,normalisation,Jongeren komen makkelijker aan drugs als de verkoop wordt toegestaan.
+N,,new,risk-taking,Ik neem weleens een drankje of drug aan van iemand die ik niet goed ken.
+O,beliefs_soci_1,same,individualising morals,Mensen mogen zelf beslissen of ze ongezonde middelen gebruiken.
+P,beliefs_harm_2,same,double standard,Verboden harddrugs zijn ongezonder dan alcohol en tabak.
+i,beliefs_crim_3,dropped,,
+ii,beliefs_crim_2,dropped,,
+iii,beliefs_harm_1,dropped,,
+iv,beliefs_8,dropped,,
+v,beliefs_11,dropped,,
+vi,beliefs_12,dropped,,
+vii,beliefs_13,dropped,,
+viii,beliefs_14,dropped,,
+ix,beliefs_heal_4,dropped,,
+x,beliefs_18,dropped,,
+xi,beliefs_19,dropped,,
+xii,beliefs_soci_4,dropped,,
+xiii,gedrag_beleid_p1_1,dropped,,
+xiv,gedrag_beleid_p1_2,dropped,,
+xv,gedrag_beleid_p1_3,dropped,,
+xvi,gedrag_beleid_4,dropped,,
+xvii,gedrag_beleid_p2_1,dropped,,
+xviii,gedrag_beleid_p2_2,dropped,,

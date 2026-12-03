@@ -1,0 +1,24 @@
+"candidate","k","components","var_first","loading_ratio","rest_r_median","rest_r_min","below_030","pairs_no_overlap","pairs"
+"beliefs",21,2,0.28,8.1,0.45,0.12,4,14,210
+"behaviour (pilot 1)",4,1,0.48,3.4,0.41,0.13,1,0,6
+"behaviour (pilot 2)",3,1,0.47,1.6,0.29,0.18,2,0,3
+"own use",9,1,0.42,6.2,0.61,0.13,2,0,36
+"emotions",26,5,0.1,72.9,0.11,-0.07,26,48,325
+"emotions by target: alc",4,0,0.3,21.6,-0.02,-0.07,4,0,6
+"emotions by target: beleid",4,1,0.33,1.7,-0.15,-0.22,4,0,6
+"emotions by target: hard",4,0,0.29,2.4,-0.22,-0.29,4,0,6
+"emotions by target: leg",3,2,0.42,3.3,-0.3,-0.33,3,0,3
+"emotions by target: soft",4,0,0.31,2.1,-0.1,-0.15,4,0,6
+"emotions by target: tab",4,1,0.3,6,-0.16,-0.23,4,0,6
+"emotions by target: wod",3,2,0.43,39.3,-0.33,-0.34,3,0,3
+"emotions by feeling: bang_bezorgd",7,1,0.27,452.2,0.28,0.03,5,2,21
+"emotions by feeling: blij",7,1,0.25,3.9,0.1,-0.15,4,2,21
+"emotions by feeling: boos",7,1,0.24,5,0.17,0.08,7,2,21
+"emotions by feeling: hoop",5,2,0.3,62,0.19,0.08,5,0,10
+"emotions by target, valence aligned: alc",4,0,0.3,21.6,0.13,-0.02,4,0,6
+"emotions by target, valence aligned: beleid",4,1,0.33,1.7,0.19,0.12,4,0,6
+"emotions by target, valence aligned: hard",4,0,0.29,2.4,0.01,-0.07,4,0,6
+"emotions by target, valence aligned: leg",3,2,0.42,3.3,0.07,-0.01,2,0,3
+"emotions by target, valence aligned: soft",4,0,0.31,2.1,0.06,0.05,4,0,6
+"emotions by target, valence aligned: tab",4,1,0.3,6,-0.01,-0.11,4,0,6
+"emotions by target, valence aligned: wod",3,2,0.43,39.3,0.08,-0.05,2,0,3

@@ -1,0 +1,1053 @@
+---
+title: "Data analysis: both pilots"
+subtitle: "Attitudes towards drug policy"
+author: "Timo van Ommeren"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    df_print: kable
+    code_folding: hide
+---
+
+```{r setup-01, include=FALSE}
+# Runs standalone and as a child of pilot_report.Rmd.
+library(ggplot2)
+library(here)
+library(ggridges)
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
+                      fig.width = 8, dpi = 110)
+source(here("pilot_report", "R", "pilot_report.R"))
+REPORT <- pilot_report_data()
+list2env(REPORT, environment())
+```
+
+```{r data, include=F}
+# Both pilots stacked, one row per respondent, `pilot` marking the wave.
+# Written by R/export_datasets.R, with codebook.xlsx beside it (the item
+# wording in figure 3); this file needs nothing else.
+pilot <- read.csv("Data/export/pilots_joined.csv")
+
+SUBSTANCES <- c(alcohol      = "Alcohol",
+                nicotine     = "Nicotine",
+                cannabis     = "Cannabis",
+                psychedelica = "Psychedelics",
+                mdma         = "MDMA",
+                cocaine      = "Cocaine / crack",
+                speed        = "Speed",
+                heroine      = "Heroin",
+                pijnstillers = "Painkillers")
+
+POLICY <- setNames(paste0("beleid_",  names(SUBSTANCES)), names(SUBSTANCES))
+USE    <- setNames(paste0("gebruik_", names(SUBSTANCES)), names(SUBSTANCES))
+
+# Nicotine use is dichotomized as use in the past year (the two highest levels)
+# against no use in the past year. The nicotine slider does not move along the use ladder
+# but steps once, between those two groups, in both pilots; the other
+# substances do move along it. Appendix A.
+pilot$gebruik_nicotine_dichotomized <- as.integer(pilot$gebruik_nicotine >= 2)
+USE[["nicotine"]] <- "gebruik_nicotine_dichotomized"
+
+# Painkillers are left out of analyses using this subset because the item was a
+# scale check, not a substance of interest. The ridgeline includes all nine.
+DISTRIBUTION_SUBSTANCES <- setdiff(names(SUBSTANCES), "pijnstillers")
+
+# The seven labelled points of the policy slider, spaced evenly over 0-100 as
+# the instrument places them. Dutch original: verbod / verbod op verkoop /
+# verbod, behalve op medicijnen / verkoop zonder winst / verkoop met winst,
+# zonder reclame / verkoop met reclame / vrije verkoop.
+ANCHORS <- c("ban", "no sale", "medical use only", "sale, no profit",
+             "sale, no ads", "sale with ads", "free sale")
+anchors <- data.frame(pos   = seq(0, 100, length.out = length(ANCHORS)),
+                      label = ANCHORS)
+
+# Each pilot on its own and both pooled: the three panels of every figure.
+waves <- list(`pilot 1`     = pilot[pilot$pilot == 1, ],
+              `pilot 2`     = pilot[pilot$pilot == 2, ],
+              `both pilots` = pilot)
+
+# How close an answer has to be to a labelled anchor to count as sitting on it.
+# One point, because that is the window that separates anchoring from chance:
+# across the eight substances 67% of answers fall within a point of an anchor
+# where an even spread over the scale would give 15%. At five points it is 89%
+# against 62%, which says almost nothing.
+ANCHOR_WINDOW <- 1
+
+near_anchor <- function(v) {
+  v <- v[!is.na(v)]
+  mean(vapply(v, function(x) min(abs(x - anchors$pos)) <= ANCHOR_WINDOW,
+              logical(1)))
+}
+
+# A collapsed block. `body` is a function so the HTML wrapper can be written
+# around whatever it prints. Tables are emitted as HTML rather than markdown,
+# because markdown inside a raw HTML block is not processed.
+details <- function(label, body) {
+  cat("<details><summary>", label, "</summary>
+", sep = "")
+  body()
+  cat("</details>
+")
+}
+
+show_table <- function(x)
+  cat(knitr::kable(x, format = "html", table.attr = 'class="table"'), "
+")
+
+# The look both figures share.
+policy_theme <- theme_minimal(base_size = 9) +
+  theme(plot.title       = element_text(face = "bold", size = 11),
+        plot.subtitle    = element_text(colour = "grey40", size = 8.5),
+        panel.grid.minor = element_blank())
+
+
+# The four demographic questions, in the order of the questionnaire.
+DEMOGRAPHICS <- c(leeftijd = "age", geslacht = "gender", opleiding = "education",
+                  stemgedrag = "vote intention")
+
+n_block <- lengths(BLOCKS[ITEM_BLOCKS])
+n_pilot <- table(pilot$pilot)
+n_asked <- table(ASKED)
+
+# The answer labels of a categorical question in the order the codebook numbers
+# them, "1 = ...; 2 = ...", rather than alphabetically.
+codebook_levels <- function(v) {
+  values <- CODEBOOK$values[CODEBOOK$variable == v]
+  sub("^[0-9]+ = ", "", strsplit(values, "; ")[[1]])
+}
+```
+
+# Results
+
+## Sample characteristics
+
+### Pilots 
+
+The respondents are the `r nrow(pilot)` people of two pilots: $P_1$, the
+`r n_pilot[["1"]]` respondents of pilot 1, a convenience sample, and $P_2$, the
+`r n_pilot[["2"]]` respondents of pilot 2, recruited through Prolific.
+
+### Demographics
+
+```{r sample-characteristics}
+sample_table <- do.call(rbind, lapply(names(DEMOGRAPHICS), function(v) {
+  answer <- factor(ifelse(pilot[[v]] == "", NA, pilot[[v]]), levels = codebook_levels(v))
+  tab <- table(answer, pilot$pilot)
+  pct <- function(x) sprintf("%d (%.0f%%)", x, 100 * x / sum(x))
+  out <- data.frame(variable = DEMOGRAPHICS[[v]], answer = rownames(tab),
+                    `pilot 1` = pct(tab[, "1"]), `pilot 2` = pct(tab[, "2"]),
+                    both = pct(rowSums(tab)), check.names = FALSE)
+  for (k in c("1", "2")) if (sum(tab[, k]) == 0) out[[paste("pilot", k)]] <- "not asked"
+  out[rowSums(tab) > 0, ]
+}))
+knitr::kable(sample_table, row.names = FALSE,
+             caption = "Table 1.3. Sample characteristics by pilot.")
+```
+
+
+## Descriptives
+
+### Univariate descriptives
+
+#### The attitude items
+
+One horizontal bar per item, segmented into the item's own ordered answer
+categories, with segment width the share of the respondents who were asked the
+item. Belief and behaviour items are shown after reverse scoring. Items are
+ordered within a block by the mean position of their answers on their own
+scale, $\sum_c p_{jc}\,(c - c_{\min})/(c_{\max} - c_{\min})$ with $p_{jc}$ the
+share in category $c$.
+
+```{r item-responses, fig.width=10, fig.height=16}
+# The involvement items are 0-100 sliders. They keep their own resolution,
+# rounded to two points, and are drawn without a rule between segments, so their
+# bar is a gradient rather than a set of bins.
+is_slider <- function(j) grepl("^betrokkenheid", j)
+
+responses <- do.call(rbind, lapply(ITEMS, function(j) {
+  v <- pilot[[j]][!is.na(pilot[[j]])]
+  if (is_slider(j)) v <- 2 * round(v / 2)
+  tab <- table(v); level <- as.numeric(names(tab))
+  data.frame(item = j, block = factor(block_of[[j]], ITEM_BLOCKS), level = level,
+             share = as.numeric(tab) / length(v), slider = is_slider(j),
+             pos = (level - min(level)) / diff(range(level)))
+}))
+mean_pos <- tapply(responses$share * responses$pos, responses$item, sum)
+responses$label <- labeller(responses$item, ITEM_WORDING, 70,
+                            ITEMS[order(block_of[ITEMS], mean_pos[ITEMS])])
+
+p11 <- ggplot(responses, aes(share, label, fill = pos, group = level)) +
+  geom_col(data = subset(responses, !slider), width = 0.75, colour = "white",
+           linewidth = 0.25, position = position_stack(reverse = TRUE)) +
+  geom_col(data = subset(responses, slider), width = 0.75, colour = NA,
+           position = position_stack(reverse = TRUE)) +
+  facet_grid(block ~ ., scales = "free_y", space = "free_y") +
+  scale_fill_gradientn(colours = viridisLite::mako(9, begin = 0.12, end = 0.92),
+                       name = "position on the item's own scale",
+                       breaks = c(0, 0.5, 1), labels = c("lowest", "middle", "highest"),
+                       guide = guide_colourbar(title.position = "top")) +
+  scale_x_continuous(labels = scales::percent_format(accuracy = 1),
+                     expand = expansion(0)) +
+  labs(x = "share of the respondents who were asked the item", y = NULL,
+       title = "Figure 1.1. Response distribution of every predictor",
+       caption = paste(
+         "Each bar is one item and its segments are that item's own ordered answer",
+         "categories, shaded from the lowest to the highest. Belief and behaviour items",
+         "are shown after reverse scoring, so the highest category always favours",
+         "liberalisation. Own-use items are the four-level frequency ladder, except",
+         "nicotine, which is dichotomized as past-year use against not, and emotion",
+         "items are the two states of a tick box. The three involvement items are 0-100 sliders drawn at",
+         "two-point resolution with no rule between segments, so their bar is a",
+         "gradient from the lowest answer given to the highest. Shares are over the",
+         "respondents who were asked the item:", nrow(pilot), "for an item both pilots",
+         "carried,", n_pilot[["1"]], "or", n_pilot[["2"]], "otherwise. Items are",
+         "ordered within a block by the mean position of their answers on their own",
+         "scale.")) +
+  policy_theme +
+  theme(axis.text.y = element_text(size = 5.6, lineheight = 0.85),
+        legend.position = "top", legend.key.height = unit(0.4, "lines"),
+        strip.text.y = element_text(angle = 0, hjust = 0, size = 8),
+        panel.grid = element_blank())
+png_wrap(p11, "fig_1_1_item_responses.png")
+```
+
+
+#### Policy preference by substance
+
+Each respondent placed every substance on a slider from 0 to 100 with seven
+labelled points, from a full ban to free sale. Figures 1a to 1c show the
+distribution per substance, for each pilot separately and for both together.
+
+Substances are ordered by their median in the pooled sample, most permissive at
+the top. All three panels use that one order, so a substance that shifts between
+pilots shows as a shifted curve and not as a swapped row. The white line (left)
+and the triangle (right) mark the median.
+
+The left panel draws smoothed curves; the right panel shows the answers
+themselves, one line per whole point. About two thirds of the answers sit within
+a point of a labelled anchor, so the peaks on the right are narrower than the
+curves on the left suggest.
+The table below gives the share per substance.
+
+```{r ridgelines, fig.height=6.3, fig.width=11}
+# This display includes all nine substances, including painkillers. Other
+# analyses retain DISTRIBUTION_SUBSTANCES, which excludes the scale-check item.
+RIDGELINE_SUBSTANCES <- names(SUBSTANCES)
+
+# One row per respondent per substance. Substances are ordered by their median,
+# most permissive first; passing `levels` gives a subgroup the pooled ordering.
+policy_long <- function(data, levels = NULL) {
+  long <- data.frame(
+    substance = rep(RIDGELINE_SUBSTANCES, each = nrow(data)),
+    policy    = unlist(data[POLICY[RIDGELINE_SUBSTANCES]], use.names = FALSE))
+  long <- long[!is.na(long$policy), ]
+
+  if (is.null(levels))
+    levels <- unname(SUBSTANCES[names(sort(
+      tapply(long$policy, long$substance, median), decreasing = TRUE))])
+
+  long$substance <- factor(unname(SUBSTANCES[long$substance]), levels = levels)
+  long
+}
+
+# One order for all three panels: the pooled one.
+POOLED_ORDER <- levels(policy_long(pilot)$substance)
+
+policy_ridgeline <- function(data, figure, wave) {
+  long <- policy_long(data, POOLED_ORDER)
+
+  # Two panels in one plot, so they share the substance axis and its order: the
+  # smoothed curves, and the answers they are drawn from.
+  panels <- c("Smoothed: Gaussian kernel, bandwidth 6",
+              "Answers: one line per whole point")
+  long$panel <- factor(panels[1], levels = panels)
+
+  # The answers without smoothing: one line per slider value, as tall as the
+  # number of respondents who gave it, scaled to the most frequent value of each
+  # substance so that a large spike on one does not flatten the others.
+  counts  <- aggregate(n ~ substance + policy, transform(long, n = 1), sum)
+  counts$height <- ave(counts$n, counts$substance, FUN = function(v) v / max(v))
+  medians <- aggregate(policy ~ substance, long, median)
+  # rows as on the left, where the axis is reversed to put the first level on top
+  row_of <- function(s) match(as.character(s), rev(POOLED_ORDER))
+  counts$y  <- row_of(counts$substance)
+  medians$y <- row_of(medians$substance)
+  counts$panel <- medians$panel <- factor(panels[2], levels = panels)
+
+  ggplot(long, aes(x = policy, y = substance, fill = after_stat(x))) +
+    geom_density_ridges_gradient(scale = 1.9, rel_min_height = 0.008,
+                                 colour = "white", linewidth = 0.5,
+                                 bandwidth = 6, quantile_lines = TRUE,
+                                 quantiles = 2, vline_colour = "white") +
+    geom_segment(data = counts, inherit.aes = FALSE,
+                 aes(x = policy, xend = policy, y = y, yend = y + 0.92 * height),
+                 colour = "#3486A5", linewidth = 0.5) +
+    geom_point(data = medians, inherit.aes = FALSE, aes(x = policy, y = y - 0.1),
+               shape = 17, size = 1.6, colour = "grey20") +
+    facet_wrap(~ panel) +
+    # Fill is the position on the scale, not the substance: the substance is
+    # already the y axis.
+    scale_fill_viridis_c(option = "mako", direction = -1, guide = "none") +
+    # ggridges stacks the first level at the bottom, so the axis is reversed to
+    # put the most permissive substance on top.
+    scale_y_discrete(limits = rev) +
+    scale_x_continuous(breaks = anchors$pos,
+                       labels = gsub(", ", ",\n", anchors$label),
+                       limits = c(-2, 102), expand = expansion(0)) +
+    labs(x = NULL, y = NULL,
+         title = paste0(figure, ". Policy preference by substance — ", wave),
+         subtitle = sprintf(paste("Distribution of the policy slider, n = %d.",
+                                  "White line and triangle: median.",
+                                  "Gridlines: the labelled points of the slider.",
+                                  "\nRight: line height scaled to the most frequent",
+                                  "value of each substance."),
+                            nrow(data))) +
+    policy_theme +
+    theme(axis.text.x        = element_text(size = 6, colour = "grey25"),
+          axis.text.y        = element_text(size = 9, hjust = 1, vjust = -0.4),
+          strip.text         = element_text(face = "bold", size = 9, hjust = 0),
+          panel.spacing.x    = unit(1.5, "lines"),
+          panel.grid.major.y = element_blank())
+}
+
+for (i in seq_along(waves))
+  print(policy_ridgeline(waves[[i]], paste0("Figure 1", letters[i]), names(waves)[i]))
+```
+
+
+## Bivariate descriptives
+
+Correlations between items, as described in the methods under *Redundancy
+screen*.
+
+
+```{r analysis-correlations, echo=TRUE, results='asis', message=FALSE, warning=FALSE, fig.height=6.2, fig.width=9.5}
+# ---- Within-block correlation matrices: a pilot redundancy screen -----------
+# One matrix per block of items. Spearman correlations (the items are ordinal);
+# the colour runs blue (negative) - white (zero) - red (positive), so a strongly
+# red off-diagonal cell is a candidate for redundancy: near-duplicate items
+# inflate edges and distort centrality once a network is estimated
+# (Burger et al., 2022). Pairs at or above `threshold` are outlined in black.
+
+# The report blocks hold reverse-scored belief and behaviour copies for the
+# models. This screen deliberately reads their raw counterparts: reversing an
+# item does not change which pair is redundant. Nicotine likewise uses the raw
+# ordinal response rather than the binary dichotomized predictor used in models.
+blocks <- list(
+  Beliefs            = sub("_scored$", "", BLOCKS$beliefs),
+  Behaviour          = sub("_scored$", "", BLOCKS$behaviour),
+  `Substance use`    = sub("_dichotomized$", "", BLOCKS[["own use"]]),
+  `Policy preference` = unname(POLICY),
+  Involvement        = BLOCKS$involvement
+)
+
+# One label source for raw, substance-use and policy columns.
+correlation_wording <- setNames(CODEBOOK$label, CODEBOOK$variable)
+correlation_columns <- unlist(blocks, use.names = FALSE)
+stopifnot(!anyDuplicated(correlation_columns),
+          all(correlation_columns %in% names(pilot)),
+          all(correlation_columns %in% names(correlation_wording)))
+
+threshold <- 0.5          # flag pairs at or above this |r|
+method    <- "spearman"   # ordinal-appropriate; use "pearson" if you prefer
+
+for (block_name in names(blocks)) {
+  cols <- blocks[[block_name]]
+  if (length(cols) < 2) next
+
+  item_matrix <- as.matrix(pilot[cols])
+  # items are numbered by their position in the block, which is survey order
+  numbers   <- as.character(seq_along(cols))
+  full_text <- gsub("[\r\n]+", " ", unname(correlation_wording[cols]))
+  # The ROW axis carries the item wording itself, so a cell can be read without
+  # looking anything up. The columns keep the bare numbers, since the wording
+  # cannot be shown twice at a readable size.
+  #
+  # WRAPPED, not truncated. Cutting the text at a character count is what makes
+  # items indistinguishable when several share an opening clause - and the part
+  # that identifies an item is often the end of it.
+  row_labels <- paste0(numbers, ". ", full_text)
+  colnames(item_matrix) <- numbers
+
+  R <- cor(item_matrix, use = "pairwise.complete.obs", method = method)
+
+  # long format for a tile plot; keep the lower triangle plus the diagonal
+  long <- expand.grid(row = numbers, col = numbers, stringsAsFactors = FALSE)
+  long$r <- as.vector(R)
+  long <- long[match(long$row, numbers) >= match(long$col, numbers), ]
+  # Undefined correlations arise when an item is constant or has no overlapping
+  # observations. Show them in the matrix, but never treat them as flagged pairs.
+  long$flag <- !is.na(long$r) & abs(long$r) >= threshold & long$row != long$col
+  long$row_lab <- factor(row_labels[match(long$row, numbers)], levels = row_labels)
+  long$col <- factor(long$col, levels = numbers)
+
+  n_flag <- sum(long$flag, na.rm = TRUE)
+  cat("\n\n###", block_name, paste0("(", length(cols), " items, ", n_flag,
+      " pair", if (n_flag != 1) "s", " with |r| >= ", threshold, ")"), "\n\n")
+
+  plot <- ggplot(long, aes(x = col, y = row_lab, fill = r)) +
+      geom_tile(colour = "white") +
+      geom_tile(data = long[which(long$flag), ], colour = "black", fill = NA) +
+      geom_text(aes(label = ifelse(
+        as.character(col) == row, "",
+        ifelse(is.na(r), "NA", sub("^0", "", sprintf("%.2f", r)))
+      )), size = if (length(cols) > 12) 2.1 else 2.8, colour = "grey15") +
+      scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B",
+                           midpoint = 0, limits = c(-1, 1), na.value = "grey75",
+                           name = "r") +
+      scale_y_discrete(limits = rev(row_labels), labels = wrap) +
+      labs(x = NULL, y = NULL,
+           caption = "Grey cells labelled NA are undefined correlations.") +
+      theme_minimal(base_size = 9) +
+      theme(axis.text.x = element_text(size = 8, colour = "grey15"),
+            axis.text.y = element_text(size = 7.5, colour = "grey15", hjust = 1,
+                                       lineheight = 0.9),
+            panel.grid = element_blank())
+
+  print(plot)
+}
+```
+
+### All blocks together
+
+The matrices above only look *within* a block, which is where near-duplicate
+wording is most likely. Redundancy can cross blocks too — a belief item may
+track a policy slider closely — so the same screen is repeated over every item at
+once. Items are prefixed with their block (**B** beliefs, **G** gedrag,
+**S** middelengebruik, **P** beleidsvoorkeur, **I** betrokkenheid) and the
+numbers match the per-block matrices above, where the full wording is shown.
+
+Emotion items are omitted because their binary associations are phi coefficients,
+for which the common Spearman screening threshold has a different interpretation.
+
+```{r analysis-correlations-all, echo=TRUE, message=FALSE, warning=FALSE, fig.height=9.5, fig.width=9.5}
+# ---- One matrix over every item in the survey -------------------------------
+# Same method and threshold as the per-block matrices. Only the strongest pairs
+# are labelled with their r: at 49 x 49 the numbers are unreadable, and what
+# matters here is WHERE the strong blocks of correlation sit, not their exact
+# size. Thin white lines separate the blocks.
+# one short axis-label prefix per block, in the same order as `blocks` above
+block_letter <- c("Beliefs" = "B", "Behaviour" = "G", "Substance use" = "S",
+                  "Policy preference" = "P", "Involvement" = "I")
+
+# Drop an empty block defensively: paste0() would otherwise create one stray
+# prefix and make the label vector longer than the correlation matrix.
+block_letter <- block_letter[lengths(blocks[names(block_letter)]) > 0]
+
+all_cols   <- unlist(unname(blocks[names(block_letter)]))
+all_labels <- unlist(lapply(names(block_letter), function(b)
+  paste0(block_letter[[b]], seq_along(blocks[[b]]))))
+stopifnot(length(all_cols) == length(all_labels))
+
+all_matrix <- as.matrix(pilot[all_cols])
+colnames(all_matrix) <- all_labels
+R_all <- cor(all_matrix, use = "pairwise.complete.obs", method = method)
+
+long_all <- expand.grid(row = all_labels, col = all_labels, stringsAsFactors = FALSE)
+long_all$r <- as.vector(R_all)
+long_all <- long_all[match(long_all$row, all_labels) >= match(long_all$col, all_labels), ]
+long_all$flag <- !is.na(long_all$r) &
+  abs(long_all$r) >= threshold & long_all$row != long_all$col
+long_all$row <- factor(long_all$row, levels = all_labels)
+long_all$col <- factor(long_all$col, levels = all_labels)
+
+# where one block ends and the next begins, for the separator lines
+block_ends <- head(cumsum(lengths(blocks[names(block_letter)])), -1)
+
+ggplot(long_all, aes(x = col, y = row, fill = r)) +
+  geom_tile(colour = "white", linewidth = 0.15) +
+  geom_tile(data = long_all[which(long_all$flag), ],
+            colour = "black", fill = NA, linewidth = 0.4) +
+  geom_text(data = long_all[which(long_all$flag), ],
+            aes(label = sub("^0", "", sprintf("%.2f", r))),
+            size = 1.9, colour = "grey10") +
+  geom_text(data = long_all[which(is.na(long_all$r)), ],
+            label = "NA", size = 1.4, colour = "grey15") +
+  geom_vline(xintercept = block_ends + 0.5, colour = "grey40", linewidth = 0.35) +
+  geom_hline(yintercept = block_ends + 0.5, colour = "grey40", linewidth = 0.35) +
+  scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B",
+                       midpoint = 0, limits = c(-1, 1), na.value = "grey75",
+                       name = "r") +
+  scale_y_discrete(limits = rev(all_labels)) +
+  coord_fixed() +
+  labs(x = NULL, y = NULL,
+       caption = "Grey cells labelled NA are undefined correlations.") +
+  theme_minimal(base_size = 8) +
+  theme(axis.text.x = element_text(size = 6, angle = 90, hjust = 1, vjust = 0.5,
+                                   colour = "grey15"),
+        axis.text.y = element_text(size = 6, colour = "grey15"),
+        panel.grid = element_blank())
+```
+
+```{r analysis-correlations-all-flagged, echo=TRUE}
+# The cross-block pairs that clear the threshold, listed with their wording so
+# the matrix above does not have to be squinted at.
+cross <- long_all[which(long_all$flag), ]
+# as.character() is essential here: `row` and `col` are factors by this point,
+# and sub() on a factor works on its integer codes, not its labels - which
+# silently emptied this table when it was written without the conversion.
+cross$code_row  <- as.character(cross$row)
+cross$code_col  <- as.character(cross$col)
+cross$block_row <- sub("[0-9]+$", "", cross$code_row)
+cross$block_col <- sub("[0-9]+$", "", cross$code_col)
+cross <- cross[cross$block_row != cross$block_col, ]
+cross <- cross[order(-abs(cross$r)), ]
+
+if (nrow(cross) == 0) {
+  cat("No cross-block pair reaches |r| >=", threshold, "\n")
+} else {
+  label_of <- function(code) {
+    v <- all_cols[match(code, all_labels)]      # axis code -> column name
+    paste0(code, ". ", wrap(gsub("[\r\n]+", " ", correlation_wording[[v]]), 55))
+  }
+  knitr::kable(data.frame(
+    item_1 = vapply(cross$code_row, label_of, character(1)),
+    item_2 = vapply(cross$code_col, label_of, character(1)),
+    r = round(cross$r, 2), row.names = NULL, check.names = FALSE),
+    row.names = FALSE,
+    caption = paste0("Cross-block pairs with |r| >= ", threshold))
+}
+```
+
+## Variance explained per substance
+
+Figures 2a to 2c give the adjusted $R^2$ of every block model, per substance,
+for each pilot and for both pooled; the models, and the within-pilot adjusted
+$R^2$ of the pooled panel, are defined in the methods under *Variance explained
+per block*. Within a panel, substances are ordered by $\bar R^2_{ps,\text{all}}$,
+highest first.
+
+```{r models}
+# The blocks, in a fixed order, with a colour tied to the NAME rather than to
+# the position in the legend, so a block keeps its colour in every panel.
+BLOCK_LEVELS  <- c("beliefs", "behaviour", "own use", "involvement", "emotions",
+                   "all together")
+BLOCK_COLOURS <- setNames(rev(viridisLite::mako(length(BLOCK_LEVELS), end = 0.9)),
+                          BLOCK_LEVELS)
+
+# The items a panel's respondents were asked: answered by someone in the panel.
+# For a single pilot that is its questionnaire; for both pooled it is the two
+# questionnaires together, and the cells a pilot was never asked are filled in
+# by policy_models() below.
+asked <- function(data)
+  names(data)[vapply(data, function(x) any(!is.na(x)), logical(1))]
+
+# Beliefs and behaviour enter as their reverse-scored copies, so that a high
+# score means the same thing on every item.
+policy_blocks <- function(data) {
+  items  <- asked(data)
+  scored <- function(prefix) {
+    it <- grep(prefix, items, value = TRUE)
+    # An empty block has to return early: paste0() recycles a zero-length
+    # vector to length one, so the ifelse below would hand back a single NA
+    # instead of nothing.
+    if (!length(it)) return(character(0))
+    copy <- paste0(it, "_scored")
+    unique(ifelse(copy %in% items, copy, it))
+  }
+  blocks <- list(
+    beliefs     = scored("^beliefs"),
+    behaviour   = scored("^gedrag_beleid"),
+    `own use`   = intersect(unname(USE), items),
+    # The three involvement items enter separately, like every other block.
+    # Their mean would fix the weights at equal and drop what distinguishes them.
+    involvement = grep("^betrokkenheid_[0-9]+$", items, value = TRUE),
+    emotions    = grep("^emo_.*_(boos|bang_bezorgd|hoop|blij)$", items, value = TRUE))
+  blocks <- blocks[lengths(blocks) > 0]
+  c(blocks, list(`all together` = unique(unlist(blocks, use.names = FALSE))))
+}
+
+# Each model on its own complete cases: the question is per substance per block,
+# so one shared frame would drop everyone who skipped any slider from every cell
+# to serve the emptiest one. The n per cell is in the table below.
+#
+# Every block is fitted twice on the same rows, with and without the block. The
+# model without it is the baseline the block is measured against: the slider's
+# mean, or, when both pilots are in the panel, its mean per pilot. On its own the
+# pilot accounts for a large share of the illicit-substance sliders, and without
+# it in the baseline a block would be credited with that difference wherever its
+# items also differ between the two samples.
+policy_fit <- function(data, predictors, substance, baseline) {
+  frame <- data[c(POLICY[[substance]], predictors, baseline)]
+  frame <- frame[complete.cases(frame), ]
+  base  <- if (length(baseline)) baseline else "1"
+  list(full = lm(reformulate(c(baseline, predictors), POLICY[[substance]]), frame),
+       base = lm(reformulate(base, POLICY[[substance]]), frame))
+}
+
+# Every substance against every block, kept as the fitted objects: figure 2
+# reads the explained variance off them and figure 3 leaves items out of them,
+# so nothing is estimated twice.
+policy_models <- function(data) {
+  data$pilot2 <- as.integer(data$pilot == 2)
+  baseline <- if (length(unique(data$pilot)) > 1) "pilot2" else character(0)
+  blocks <- policy_blocks(data)
+
+  # Dummy variable adjustment. An item that one pilot did not ask is set to 0
+  # for that pilot's respondents. The pilot dummy is in both the full and the
+  # null model and absorbs the constant, so the value chosen changes no item's
+  # coefficient and no explained variance. Non-response inside the pilot that
+  # did ask an item stays missing. The assumption is that an item's effect is
+  # estimated in the pilot that asked it and nowhere else. In a single-pilot
+  # panel every item was asked and nothing is filled.
+  for (v in unique(unlist(blocks)))
+    for (p in unique(data$pilot))
+      if (all(is.na(data[[v]][data$pilot == p]))) data[[v]][data$pilot == p] <- 0
+
+  grid <- expand.grid(substance = names(SUBSTANCES), block = names(blocks),
+                      stringsAsFactors = FALSE)
+  fits <- Map(function(s, b) policy_fit(data, blocks[[b]], s, baseline),
+              grid$substance, grid$block)
+  # `n` is the respondents in the panel; a single model may have fewer, because
+  # each is fitted on its own complete cases.
+  list(blocks = blocks, grid = grid, fits = fits, n = nrow(data),
+       baseline = baseline)
+}
+
+# The share of the baseline's residual variance that the block removes,
+# corrected for the block's size. Against the mean this is the ordinary adjusted
+# R-squared; against the mean per pilot it is the same quantity within pilots.
+block_r2 <- function(fit)
+  1 - (deviance(fit$full) / df.residual(fit$full)) /
+      (deviance(fit$base) / df.residual(fit$base))
+
+wave_r2 <- function(models) {
+  out <- data.frame(
+    substance = unname(SUBSTANCES[models$grid$substance]),
+    block     = models$grid$block,
+    k         = lengths(models$blocks[models$grid$block]),
+    n         = vapply(models$fits, function(f) nobs(f$full), integer(1)),
+    r2        = vapply(models$fits, block_r2, numeric(1)))
+  out$block <- droplevels(factor(out$block, levels = BLOCK_LEVELS))
+  out
+}
+
+# Fitted once here and reused by figures 2 and 3.
+MODELS <- lapply(waves, policy_models)
+```
+
+```{r explained-variance, fig.height=4.4}
+explained_variance <- function(models, figure, wave) {
+  r2 <- wave_r2(models)
+
+  # Ordered by what all predictors together account for, most to least, within
+  # this panel. Not the order of figure 1, which is the median of the slider:
+  # how permissive people are and how well we predict them are different
+  # questions.
+  total <- r2[r2$block == "all together", ]
+  r2$substance <- factor(r2$substance,
+                         levels = total$substance[order(total$r2, decreasing = TRUE)])
+
+  ggplot(r2, aes(x = substance, y = r2, fill = block)) +
+    geom_hline(yintercept = 0, colour = "grey55", linewidth = 0.4) +
+    geom_col(position = position_dodge(width = 0.78), width = 0.7) +
+    scale_fill_manual(values = BLOCK_COLOURS, name = NULL) +
+    # Nicotine use enters as a dichotomized indicator; the asterisk says so.
+    scale_x_discrete(labels = function(x)
+      ifelse(x == SUBSTANCES[["nicotine"]], paste0(x, "*"), x)) +
+    scale_y_continuous(labels = scales::number_format(accuracy = 0.01)) +
+    labs(x = NULL,
+         y = if (length(models$baseline)) "adjusted R², within pilots"
+             else "adjusted R²",
+         title = paste0(figure, ". Variance explained per substance — ", wave),
+         caption = paste("* Nicotine use is dichotomized as use in the past year",
+                         "against no use in the past year (appendix A)."),
+         subtitle = sprintf(paste("One linear model per substance per block of",
+                                  "predictors, n = %d; all together: %d items%s.\n%s"),
+                            models$n, length(models$blocks[["all together"]]),
+                            if (length(models$baseline)) " + pilot dummy" else "",
+                            if (length(models$baseline))
+                              paste("Negative = lower adjusted R² than the null",
+                                    "model (intercept + pilot dummy only).")
+                            else paste("Negative = lower adjusted R² than the null",
+                                       "model (intercept only)."))) +
+    policy_theme +
+    theme(axis.text.x        = element_text(angle = 35, hjust = 1),
+          legend.position    = "top",
+          plot.caption       = element_text(colour = "grey40", size = 8, hjust = 0),
+          panel.grid.major.x = element_blank())
+}
+
+for (i in seq_along(waves))
+  print(explained_variance(MODELS[[i]], paste0("Figure 2", letters[i]),
+                           names(waves)[i]))
+```
+
+```{r explained-variance-table, results="asis"}
+pooled_r2 <- wave_r2(MODELS[["both pilots"]])
+total <- pooled_r2[pooled_r2$block == "all together", ]
+pooled_r2$substance <- factor(
+  pooled_r2$substance,
+  levels = total$substance[order(total$r2, decreasing = TRUE)])
+
+numbers_2c <- data.frame(substance = pooled_r2$substance, block = pooled_r2$block,
+                         predictors = pooled_r2$k, n = pooled_r2$n,
+                         `adjusted R2` = round(pooled_r2$r2, 3), check.names = FALSE)
+numbers_2c <- numbers_2c[order(numbers_2c$substance, numbers_2c$block), ]
+rownames(numbers_2c) <- NULL
+
+details(paste("<b>Figure 2c in numbers</b> (predictors, respondents and adjusted",
+              "R&sup2; within pilots, per substance per block)"),
+        function() show_table(numbers_2c))
+```
+
+
+## Contribution of individual items
+
+Figure 2c shows how much each block explains; figure 3 shows which items inside
+a block carry it, as the summed change $\Delta_j$ in adjusted $R^2$ when the item
+is left out (methods, *Contribution of individual items*). Points are coloured by
+which pilots asked the item. The values per substance are in the table under the
+figure.
+
+```{r item-contributions, fig.height=16, fig.width=9}
+# Each item of a block model left out once, on the model's own rows and against
+# the same null model, so the change is the item's alone and not a change of
+# sample.
+leave_one_out <- function(fit) {
+  frame <- model.frame(fit$full)
+  terms <- attr(terms(fit$full), "term.labels")
+  full  <- block_r2(fit)
+  vapply(setdiff(terms, "pilot2"), function(j) {
+    reduced <- lm(reformulate(setdiff(terms, j), response = names(frame)[1]), frame)
+    block_r2(list(full = reduced, base = fit$base)) - full
+  }, numeric(1))
+}
+
+pooled <- MODELS[["both pilots"]]
+loo <- do.call(rbind, lapply(which(pooled$grid$block != "all together"), function(r) {
+  delta <- leave_one_out(pooled$fits[[r]])
+  data.frame(item = names(delta), block = pooled$grid$block[r],
+             substance = unname(SUBSTANCES[pooled$grid$substance[r]]), delta = delta)
+}))
+
+# Which pilots asked an item, read from the data before the not-asked cells were
+# filled in.
+asked_by <- function(v) {
+  a <- tapply(!is.na(pilot[[v]]), pilot$pilot, any)
+  if (all(a)) "both pilots" else paste("pilot", names(a)[a], "only")
+}
+
+items <- aggregate(delta ~ item + block, loo, sum)
+items$asked <- vapply(items$item, asked_by, character(1))
+items$block <- droplevels(factor(items$block, levels = BLOCK_LEVELS))
+# ggplot puts the first level at the bottom, so the most negative item comes last.
+items$item <- factor(items$item, levels = items$item[order(items$delta, decreasing = TRUE)])
+
+# Item wording from the codebook that ships with the cleaned dataset. The note in
+# brackets on reverse-scored copies is dropped: the change in R-squared does not
+# depend on which way an item points.
+codebook <- as.data.frame(readxl::read_excel("Data/export/codebook.xlsx"))
+item_wording <- setNames(sub("^\\[[^]]*\\] ", "", codebook$label), codebook$variable)
+item_wording[["gebruik_nicotine_dichotomized"]] <-
+  paste(item_wording[["gebruik_nicotine"]], "(in het laatste jaar gebruikt)")
+item_label <- function(v) {
+  text <- if (v %in% names(item_wording)) item_wording[[v]] else v
+  paste0(paste(strwrap(text, 60), collapse = "\n"), "  (", v, ")")
+}
+items$label <- factor(vapply(as.character(items$item), item_label, character(1)),
+                      levels = vapply(levels(items$item), item_label, character(1)))
+
+ASKED_COLOURS <- setNames(viridisLite::mako(3, begin = 0.1, end = 0.7),
+                          c("both pilots", "pilot 1 only", "pilot 2 only"))
+
+ggplot(items, aes(x = delta, y = label, colour = asked)) +
+  geom_vline(xintercept = 0, colour = "grey55", linewidth = 0.4) +
+  geom_segment(aes(x = 0, xend = delta, yend = label), linewidth = 0.4) +
+  geom_point(size = 1.8) +
+  facet_grid(block ~ ., scales = "free_y", space = "free_y") +
+  scale_colour_manual(values = ASKED_COLOURS, name = NULL) +
+  labs(x = "summed change in adjusted R², within pilots, when the item is left out",
+       y = NULL,
+       title = "Figure 3. Change in adjusted R² when item dropped",
+       subtitle = paste("Block models of figure 2c, summed over the nine substances.",
+                        "\nNegative = the block explains less without the item.")) +
+  policy_theme +
+  theme(axis.text.y     = element_text(size = 6.5, lineheight = 0.9),
+        strip.text.y    = element_text(angle = 0, hjust = 0),
+        legend.position = "top")
+```
+
+```{r item-contributions-table, results="asis"}
+per_substance <- tapply(loo$delta, list(loo$item, factor(loo$substance,
+                                                         levels = unname(SUBSTANCES))), sum)
+ranked <- items[order(items$block, items$delta), ]
+details("<b>Figure 3 in numbers</b> (summed, and per substance)", function()
+  show_table(data.frame(item = as.character(ranked$item), type = ranked$block,
+                        asked = ranked$asked, sum = round(ranked$delta, 3),
+                        round(per_substance[as.character(ranked$item), ], 3),
+                        check.names = FALSE, row.names = NULL)))
+```
+
+### Item t against item-rest correlation
+
+Figure 4 places every item by its mean signed $t$ over eight substances,
+$\bar t_j$, against its corrected item-rest correlation $r_{j,\text{rest}}$; both
+are defined in the methods under *Item coefficients against item-rest
+correlation*.
+
+```{r triage-raw, fig.width=10, fig.height=7.5}
+# The block models of pilot_report/R/pilot_report.R, one unit per model: the
+# behaviour block is two units, one per pilot.
+units_of <- lapply(setNames(DISTRIBUTION_SUBSTANCES, DISTRIBUTION_SUBSTANCES), function(s)
+  unlist(lapply(ITEM_BLOCKS, model_units, s = s, report = REPORT), recursive = FALSE))
+# From REPORT rather than `pilot`: the correlation chunk reuses `item_matrix`.
+item_matrix <- as.matrix(REPORT$pilot[ITEMS])
+
+# Alcohol and nicotine are legal, and their predictors are expected to point the
+# other way from those of the illicit substances. Their t is reversed before
+# averaging, so that an item working in the expected direction on every slider
+# adds up rather than cancels.
+EXPECTED_SIGN <- setNames(ifelse(DISTRIBUTION_SUBSTANCES %in% c("alcohol", "nicotine"), -1, 1),
+                          DISTRIBUTION_SUBSTANCES)
+
+# The t of every item in every block model, as fitted and with the sign above.
+signed_t <- do.call(rbind, lapply(DISTRIBUTION_SUBSTANCES, function(s)
+  do.call(rbind, lapply(units_of[[s]], function(u) {
+    co <- summary(lm(unit_formula(u), u$frame))$coefficients
+    js <- intersect(u$items, rownames(co))
+    data.frame(item = js, substance = s, t = co[js, "t value"],
+               t_signed = EXPECTED_SIGN[[s]] * co[js, "t value"])
+  }))))
+mean_t <- tapply(signed_t$t_signed, signed_t$item, mean)
+stopifnot(all(table(signed_t$item)[ITEMS] == length(DISTRIBUTION_SUBSTANCES)))
+
+rest_signed <- vapply(ITEMS, function(j) {
+  js <- setdiff(BLOCKS[[block_of[[j]]]], j)
+  rest <- rowMeans(scale(item_matrix[, js, drop = FALSE]), na.rm = TRUE)
+  suppressWarnings(cor(item_matrix[, j], rest, use = "pairwise.complete.obs",
+                       method = "spearman"))
+}, numeric(1))
+
+# Own use and emotions are left out of the figure: own use is the frequency
+# ladder of the substance on the slider itself, and the emotion items are
+# binary, so their item-rest correlation is not on the scale of the others.
+PLANE_BLOCKS <- setdiff(ITEM_BLOCKS, c("own use", "emotions"))
+PLANE_ITEMS  <- ITEMS[block_of[ITEMS] %in% PLANE_BLOCKS]
+raw_plane <- data.frame(item = PLANE_ITEMS, block = factor(block_of[PLANE_ITEMS], PLANE_BLOCKS),
+                        t = unname(mean_t[PLANE_ITEMS]), rest_r = rest_signed[PLANE_ITEMS])
+
+p4 <- ggplot(raw_plane, aes(rest_r, t, colour = block)) +
+  geom_hline(yintercept = 0, colour = "grey45", linewidth = 0.3) +
+  geom_vline(xintercept = 0, colour = "grey45", linewidth = 0.3) +
+  geom_point(size = 2.1) +
+  scale_colour_manual(values = LINE_COLOURS, name = "block", drop = TRUE) +
+  labs(x = "corrected item-rest correlation (Spearman)",
+       y = "mean t in its block model over eight substances (alcohol, nicotine reversed)",
+       title = "Figure 4. Item t against item-rest correlation",
+       caption = paste(
+         "One point per item; own-use and emotion items are left out. Vertical axis: the mean over eight substances (painkillers",
+         "left out) of the t statistic of the item's coefficient in the least-squares model",
+         "of its own block (figure 2c; the behaviour block within pilot). The t of alcohol",
+         "and nicotine is multiplied by -1 before averaging, because their predictors are",
+         "expected to point the other way from those of the illicit substances; a positive",
+         "mean is an item that goes with a more permissive position on the illicit sliders",
+         "and a less permissive one on the legal sliders. Horizontal axis: the Spearman",
+         "correlation between the item and the mean of the other standardised items of its",
+         "block, with its sign. Colour is the block. Neither statistic is calibrated. t grows",
+         "with the number of respondents, so an item one pilot asked, and every behaviour",
+         "item, is fitted on about half the sample and has a smaller t for the same effect.")) +
+  policy_theme +
+  theme(legend.position = "right")
+png_wrap(p4, "fig_4_triage_raw.png")
+```
+
+### Figure 4, interactive
+
+The same `r length(PLANE_ITEMS)` points. Hover over an item for its wording, its $t$
+at each of the eight substances as fitted, before the sign of alcohol and
+nicotine is reversed, their mean $\bar t_j$ and its item-rest correlation.
+
+```{r triage-raw-data, echo=FALSE, results="asis"}
+raw_interactive <- raw_plane
+raw_interactive$block <- as.character(raw_interactive$block)
+raw_interactive$label <- unname(WORDING[raw_interactive$item])
+raw_interactive$asked <- unname(ASKED[raw_interactive$item])
+# One column per substance, the t as fitted.
+per_substance_t <- tapply(signed_t$t, list(signed_t$item, signed_t$substance), sum)
+for (s in DISTRIBUTION_SUBSTANCES)
+  raw_interactive[[paste0("t_", s)]] <- unname(per_substance_t[raw_interactive$item, s])
+cat('<script type="application/json" id="triage-raw-data">',
+    jsonlite::toJSON(raw_interactive, digits = 4, dataframe = "rows", na = "null"), '</script>\n',
+    '<script type="application/json" id="triage-raw-meta">',
+    jsonlite::toJSON(list(blocks = PLANE_BLOCKS, colours = as.list(LINE_COLOURS[PLANE_BLOCKS]),
+                          substances = DISTRIBUTION_SUBSTANCES,
+                          substance_labels = unname(SUBSTANCES[DISTRIBUTION_SUBSTANCES]),
+                          reversed = unname(EXPECTED_SIGN < 0)),
+                     auto_unbox = TRUE), '</script>\n', sep = "")
+```
+
+```{=html}
+<style>
+.ia{border:1px solid #ddd;border-radius:4px;padding:12px;margin:14px 0 22px;background:#fff}
+.ia-controls{font-size:13px;margin-bottom:8px}
+.ia-controls label{font-size:11px;color:#777;text-transform:uppercase;letter-spacing:.05em;margin-right:8px}
+.ia svg{width:100%;height:auto;display:block}
+.ia svg text{font-family:inherit;fill:#444}
+.ia .gl{stroke:#eee}.ia .ax{stroke:#999}.ia .band{fill:#eee}.ia .pt{cursor:pointer}
+.ia-legend{font-size:12px;color:#555;margin-top:6px}
+.ia-legend span{display:inline-flex;align-items:center;margin-right:12px}
+.ia-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}
+.ia-tip{position:fixed;pointer-events:none;opacity:0;background:#fff;border:1px solid #ccc;border-radius:4px;
+ padding:7px 9px;font-size:12px;max-width:360px;z-index:1000;box-shadow:0 4px 16px rgba(0,0,0,.15)}
+.ia-tip b{display:block;margin-bottom:3px}.ia-tip td{padding:0 8px 0 0}
+</style>
+<div class="ia">
+  <div class="ia-controls"><label for="triage-raw-labels">show wording for</label>
+    <select id="triage-raw-labels"><option value="none">no item</option>
+      <option value="all">every item</option></select></div>
+  <div id="triage-raw-plot"></div>
+  <div class="ia-legend" id="triage-raw-legend"></div>
+</div>
+<div class="ia-tip" id="triage-raw-tip"></div>
+<script>
+(function () {
+  var D = JSON.parse(document.getElementById("triage-raw-data").textContent),
+      M = JSON.parse(document.getElementById("triage-raw-meta").textContent),
+      NS = "http://www.w3.org/2000/svg", tip = document.getElementById("triage-raw-tip"),
+      sel = document.getElementById("triage-raw-labels");
+  function el(n, a, t) { var e = document.createElementNS(NS, n);
+    for (var k in a) e.setAttribute(k, a[k]); if (t !== undefined) e.textContent = t; return e; }
+  function f(x, d) { return x === null ? "–" : Number(x).toFixed(d); }
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+  function wrap(s, w) { var out = [""]; String(s).split(/\s+/).forEach(function (x) {
+    var l = out[out.length - 1]; if (!l) out[out.length - 1] = x;
+    else if ((l + " " + x).length <= w) out[out.length - 1] = l + " " + x; else out.push(x); });
+    return out; }
+  function draw() {
+    var host = document.getElementById("triage-raw-plot"); host.innerHTML = "";
+    var W = 900, H = 620, m = {t: 16, r: 20, b: 46, l: 60};
+    var xs = D.map(function (d) { return d.rest_r; }), ys = D.map(function (d) { return d.t; });
+    var xd = [Math.min(0, Math.floor(Math.min.apply(null, xs) * 10) / 10) - 0.05,
+              Math.ceil(Math.max.apply(null, xs) * 10) / 10 + 0.05],
+        yd = [Math.min(0, Math.floor(Math.min.apply(null, ys))) - 0.5, Math.ceil(Math.max.apply(null, ys)) + 0.5];
+    var sx = function (v) { return m.l + (v - xd[0]) / (xd[1] - xd[0]) * (W - m.l - m.r); },
+        sy = function (v) { return H - m.b - (v - yd[0]) / (yd[1] - yd[0]) * (H - m.t - m.b); };
+    var svg = el("svg", {viewBox: "0 0 " + W + " " + H, role: "img",
+      "aria-label": "Figure 4. Item t against item-rest correlation"});
+    for (var v = Math.ceil(xd[0] * 10) / 10; v <= xd[1] + 1e-9; v += 0.1) {
+      svg.appendChild(el("line", {x1: sx(v), x2: sx(v), y1: m.t, y2: H - m.b, "class": "gl"}));
+      svg.appendChild(el("text", {x: sx(v), y: H - m.b + 15, "text-anchor": "middle", "font-size": 10}, f(v, 1)));
+    }
+    for (v = Math.ceil(yd[0]); v <= yd[1]; v++) {
+      svg.appendChild(el("line", {x1: m.l, x2: W - m.r, y1: sy(v), y2: sy(v), "class": "gl"}));
+      svg.appendChild(el("text", {x: m.l - 8, y: sy(v) + 3, "text-anchor": "end", "font-size": 10}, v));
+    }
+    svg.appendChild(el("line", {x1: m.l, x2: W - m.r, y1: sy(0), y2: sy(0), "class": "ax"}));
+    svg.appendChild(el("line", {x1: sx(0), x2: sx(0), y1: m.t, y2: H - m.b, "class": "ax"}));
+    svg.appendChild(el("text", {x: (m.l + W - m.r) / 2, y: H - 8, "text-anchor": "middle", "font-size": 12},
+      "corrected item-rest correlation (Spearman)"));
+    svg.appendChild(el("text", {x: 14, y: (m.t + H - m.b) / 2, "text-anchor": "middle", "font-size": 12,
+      transform: "rotate(-90 14 " + (m.t + H - m.b) / 2 + ")"}, "mean t in its block model over eight substances (alcohol, nicotine reversed)"));
+    D.forEach(function (d) {
+      var dot = el("circle", {cx: sx(d.rest_r), cy: sy(d.t), r: 5, fill: M.colours[d.block], "class": "pt"});
+      var rows = M.substances.map(function (s, i) {
+        return "<tr><td>t " + esc(M.substance_labels[i]) + (M.reversed[i] ? " (reversed in mean)" : "") +
+          "</td><td>" + f(d["t_" + s], 2) + "</td></tr>"; }).join("");
+      var html = "<b>" + esc(d.label) + "</b>" + d.block + " · " + d.asked +
+        "<table>" + rows + "<tr><td><b>mean t</b></td><td><b>" + f(d.t, 2) +
+        "</b></td></tr><tr><td>item-rest rho</td><td>" + f(d.rest_r, 2) + "</td></tr></table>";
+      dot.addEventListener("mousemove", function (ev) { tip.innerHTML = html; tip.style.opacity = 1;
+        tip.style.left = Math.min(ev.clientX + 14, window.innerWidth - 380) + "px"; tip.style.top = (ev.clientY + 14) + "px"; });
+      dot.addEventListener("mouseleave", function () { tip.style.opacity = 0; });
+      svg.appendChild(dot);
+      if (sel.value === "all") {
+        var t = el("text", {x: sx(d.rest_r) + 8, y: sy(d.t) + 3, "font-size": 8});
+        wrap(d.label, 34).forEach(function (l, k) { t.appendChild(el("tspan", {x: sx(d.rest_r) + 8, dy: k ? 9 : 0}, l)); });
+        svg.appendChild(t);
+      }
+    });
+    host.appendChild(svg);
+  }
+  sel.addEventListener("change", draw);
+  document.getElementById("triage-raw-legend").innerHTML = "block: " + M.blocks.map(function (b) {
+    return "<span><i style='background:" + M.colours[b] + "'></i>" + b + "</span>"; }).join("");
+  draw();
+})();
+</script>
+```
+
+
+## Appendix A. Coding of nicotine use
+
+```{r appendix-a-trend-figure, fig.height=8.5}
+# The 0-3 use levels by name: USE points nicotine at its dichotomized indicator.
+LADDER <- setNames(paste0("gebruik_", names(SUBSTANCES)), names(SUBSTANCES))
+
+trend_long <- do.call(rbind, lapply(names(SUBSTANCES), function(s) {
+  d <- data.frame(substance = unname(SUBSTANCES[s]),
+                  use       = pilot[[LADDER[[s]]]],
+                  policy    = pilot[[POLICY[[s]]]])
+  d[complete.cases(d), ]
+}))
+trend_long$substance <- factor(trend_long$substance, levels = unname(SUBSTANCES))
+
+# A cell of one respondent has no standard error; its interval is the point.
+mean_ci <- function(v)
+  if (length(v) < 2) data.frame(y = mean(v), ymin = mean(v), ymax = mean(v)) else
+    mean_se(v, mult = 1.96)
+
+ggplot(trend_long, aes(x = use, y = policy)) +
+  geom_jitter(width = 0.17, height = 0, colour = "grey70", alpha = 0.35, size = 0.7) +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE, linetype = "dashed",
+              colour = "grey30", linewidth = 0.5) +
+  stat_summary(fun = mean, geom = "line", colour = "#3486A5", linewidth = 0.8) +
+  stat_summary(fun.data = mean_ci, colour = "#3486A5", size = 0.4) +
+  stat_summary(fun.data = function(v) data.frame(y = -6, label = paste0("n=", length(v))),
+               geom = "text", size = 2.3, colour = "grey45") +
+  facet_wrap(~ substance, ncol = 3) +
+  scale_x_continuous(breaks = 0:3,
+                     labels = c("never", "not in the\npast year",
+                                "sometimes\n(past year)", "often\n(past year)"),
+                     expand = expansion(add = 0.35)) +
+  scale_y_continuous(limits = c(-11, 100), breaks = seq(0, 100, 25)) +
+  labs(x = "Use of the substance",
+       y = "Policy preference (0 = ban, 100 = free sale)",
+       title = "Figure A1. Policy preference by own use, per substance",
+       subtitle = paste("Cell means with 95% CI; dashed: the straight line fitted",
+                        "through the answers.\nCell n under each level.")) +
+  policy_theme +
+  theme(strip.text  = element_text(face = "bold", size = 9),
+        axis.text.x = element_text(size = 7, colour = "grey25"))
+```
+
+```{r appendix-a-nicotine-codings}
+# Nicotine slider on nicotine use under three codings, within pilots: the pilot
+# dummy is in each model and in the null, as in figure 2c.
+nic <- data.frame(y = pilot$beleid_nicotine, use = pilot$gebruik_nicotine,
+                  pilot2 = as.integer(pilot$pilot == 2))
+nic <- nic[complete.cases(nic), ]
+nic$dichotomized <- as.integer(nic$use >= 2)
+nic$level   <- factor(nic$use)
+
+nic_null <- lm(y ~ pilot2, nic)
+nic_fits <- list(linear  = lm(y ~ pilot2 + use, nic),
+                 dichotomized = lm(y ~ pilot2 + dichotomized, nic),
+                 free    = lm(y ~ pilot2 + level, nic))
+nic_r2 <- vapply(nic_fits, function(f) block_r2(list(full = f, base = nic_null)),
+                 numeric(1))
+
+f_test <- function(a, b) {
+  x <- anova(a, b)
+  sprintf("F(%d, %d) = %.2f, p = %.3f", x$Df[2], x$Res.Df[2], x$F[2], x$`Pr(>F)`[2])
+}
+coef_cell <- function(f, term, column) sprintf("%.2f", summary(f)$coefficients[term, column])
+
+knitr::kable(
+  data.frame(coding = c("linear, 0-3", "dichotomized (2-3 against 0-1)",
+                        "free shape (4 levels)"),
+             df     = c(1, 1, 3),
+             `adjusted R2` = round(nic_r2, 3),
+             b = c(coef_cell(nic_fits$linear, "use", 1),
+                   coef_cell(nic_fits$dichotomized, "dichotomized", 1), ""),
+             t = c(coef_cell(nic_fits$linear, "use", 3),
+                   coef_cell(nic_fits$dichotomized, "dichotomized", 3), ""),
+             `free shape adds` = c(f_test(nic_fits$linear, nic_fits$free),
+                                   f_test(nic_fits$dichotomized, nic_fits$free), ""),
+             check.names = FALSE),
+  row.names = FALSE,
+  caption = "Table A1. Nicotine slider on nicotine use alone, both pilots, within pilots.")
+```

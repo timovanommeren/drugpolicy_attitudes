@@ -1,0 +1,68 @@
+---
+title: "Involvement against each item"
+subtitle: "Pooled pilots (n = 241), unscored items"
+date: "`r format(Sys.Date(), '%e %B %Y')`"
+output:
+  pdf_document:
+    latex_engine: pdflatex
+geometry: margin=1.6cm
+fontsize: 10pt
+---
+
+```{r setup, include = FALSE}
+# Render from the repository root:
+#   rmarkdown::render("paper/involvement_item_plots.Rmd", output_dir = "out")
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+library(here); library(ggplot2)
+
+d  <- readRDS(here("Data", "pilots_analysis.rds"))
+d$pilot <- factor(d$pilot, labels = c("Pilot 1", "Pilot 2"))
+cb <- read.csv(here("methods_results_pilots", "data", "codebook.csv"))
+lb <- read.csv(here("paper", "item_labels.csv"), na.strings = "")
+lb <- lb[!is.na(lb$variable), ]                       # new items have no pilot data
+lb$wording <- ifelse(is.na(lb$wording), cb$label[match(lb$variable, cb$variable)], lb$wording)
+
+inv <- c(Exposure = "betrokkenheid_1", Knowledge = "betrokkenheid_2", Salience = "betrokkenheid_3")
+stars <- \(p) strrep("*", (p < .05) + (p < .01) + (p < .001))
+num   <- \(x) sub("^(-?)0\\.", "\\1.", sprintf("%.2f", x))
+
+# One row per item x involvement item x respondent; the row strip is label + wording.
+lb$strip <- factor(paste0(lb$label, ")  ", sapply(strwrap(lb$wording, 34, simplify = FALSE), paste, collapse = "\n")),
+                   levels = unique(paste0(lb$label, ")  ", sapply(strwrap(lb$wording, 34, simplify = FALSE), paste, collapse = "\n"))))
+long <- do.call(rbind, lapply(seq_len(nrow(lb)), \(i) do.call(rbind, lapply(names(inv), \(k)
+  data.frame(strip = lb$strip[i], inv = factor(k, names(inv)), x = d[[inv[k]]], y = d[[lb$variable[i]]], pilot = d$pilot)))))
+long <- long[complete.cases(long), ]
+
+r <- do.call(rbind, lapply(split(long, list(long$strip, long$inv), drop = TRUE), \(g) {
+  ct <- cor.test(g$x, g$y, method = "spearman", exact = FALSE)
+  data.frame(strip = g$strip[1], inv = g$inv[1], txt = sprintf("r[s] == '%s%s'", num(ct$estimate), stars(ct$p.value)))
+}))
+
+page <- \(strips) {
+  g <- long[long$strip %in% strips, ]
+  ggplot(g, aes(x, y)) +
+    geom_jitter(aes(colour = pilot), width = 0, height = .18, size = 1, alpha = .5, stroke = 0) +
+    geom_smooth(method = "lm", formula = y ~ x, colour = "grey30", fill = "grey80", linewidth = .6) +
+    geom_smooth(aes(colour = pilot), method = "lm", formula = y ~ x, se = FALSE, linewidth = .5) +
+    geom_text(data = r[r$strip %in% strips, ], aes(x = 2, y = 7.9, label = txt), parse = TRUE,
+              hjust = 0, size = 2.8, colour = "grey20") +
+    facet_grid(strip ~ inv, drop = TRUE) +
+    scale_colour_manual(values = c("Pilot 1" = "#2a78d6", "Pilot 2" = "#eb6834"), name = NULL) +
+    scale_x_continuous(limits = c(0, 100), breaks = c(0, 50, 100)) +
+    scale_y_continuous(limits = c(.6, 8.3), breaks = c(1, 4, 7)) +
+    labs(x = "Involvement item (0-100)", y = "Agreement with the item (1-7, unscored)") +
+    theme_minimal(base_size = 9) +
+    theme(legend.position = "top", panel.grid.minor = element_blank(), panel.grid.major = element_line(colour = "grey92"),
+          strip.text.y = element_text(angle = 0, hjust = 0, size = 7.5), strip.text.x = element_text(face = "bold"),
+          panel.spacing = unit(.6, "lines"))
+}
+chunks <- split(levels(droplevels(long$strip)), ceiling(seq_along(levels(droplevels(long$strip))) / 6))
+```
+
+Each row is one item, each column one involvement item: **exposure** (*`r cb$label[cb$variable == inv[1]]`*), **knowledge** (*`r cb$label[cb$variable == inv[2]]`*) and **salience** (*`r cb$label[cb$variable == inv[3]]`*). Items are unscored, so a rising line means more involved respondents agree more with the statement as worded. Answers are jittered vertically to show how many sit on each scale point.
+
+Points and thin lines are coloured by pilot; the grey line with its band is the pooled fit, and $r_s$ is the pooled Spearman correlation (* $p < .05$, ** $p < .01$, *** $p < .001$, unadjusted). Pilot 1 respondents are on average much more involved than pilot 2 respondents, so where the pooled line is steeper than both coloured lines, part of the correlation is the difference between the samples. Items asked in one pilot only show one colour. The new items C, D, E, K, L and N have no pilot data and are left out.
+
+```{r pages, fig.width = 7.4, fig.height = 9.6, results = "asis"}
+for (ch in chunks) { cat("\\newpage\n"); print(page(ch)); cat("\n\n") }
+```

@@ -1,0 +1,673 @@
+```{r setup-descriptives, include=FALSE}
+# Runs standalone and as a child of pilot_descriptive_plots.Rmd. `pilot_data.R`
+# builds the dataset only if it is not already in scope, so as a child every
+# line here is free.
+library(here)
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
+                      fig.width = 7, dpi = 110)
+# Which pilot: the parent report sets PILOT_DATA before including this file;
+# on its own this section defaults to the first pilot. The data layer builds
+# the dataset only if it is not already in scope, so as a child it is free.
+if (!exists("PILOT_DATA")) PILOT_DATA <- "pilot_data.R"
+source(here("R", PILOT_DATA))
+```
+
+# Purpose of this document
+
+This report is a **pilot check**, not a substantive analysis. For every survey
+item it shows a simple descriptive plot so I can inspect whether the items
+behave as intended: Did respondents understand the question? Does the phrasing
+push people towards a particular answer? Are the response options being used?
+No scales are computed and no hypotheses are tested here.
+
+**How labels are handled.** Nothing about the questions is typed into this
+report. The plots use the numeric **values** export for the data, while all
+question wording and answer labels are read from the **labels** export and
+matched to those values automatically. If an item is reworded in Qualtrics,
+re-exporting is enough for the plots to update. In normal use only the values
+file needs refreshing; the labels file is only needed as the codebook.
+
+**Where the data comes from, and what is stripped from it.** The exports in
+`Data/` are pulled from Qualtrics with the call below. The Prolific
+identifiers are dropped *at the point of download*, so they are never written
+to disk or into this repository.
+
+```{r fetch-provenance, eval=FALSE, echo=TRUE}
+# Not run at knit time: this report reads the CSV exports in Data/, and running
+# this needs qualtRics::qualtrics_api_credentials() to be set. It documents how
+# those exports are produced -- and is the step that removes the identifiers.
+d <- qualtRics::fetch_survey("SV_xxxxx") |>
+  dplyr::select(!dplyr::any_of(c("PROLIFIC_PID", "STUDY_ID", "SESSION_ID")))
+```
+
+
+:::: {.block-box}
+**Provenance of the input files.** Dates below are filesystem last-modified
+times (a proxy, not a confirmed Qualtrics export or authorship date — to be
+replaced with the actual record once available):
+
+- `Data/pilot_convience/Attitudeonderzoek_2026_values.csv`, `_labels.csv` — Qualtrics exports
+  of survey *Attitudeonderzoek 2026* (file mtime 2026-08-10 and 2026-07-28
+  respectively).
+- `Attitudeonderzoek_2026.qsf` — the survey's Qualtrics definition file, used
+  to recover slider anchor labels and cross-check the data (file mtime
+  2026-07-20).
+- `item_metadata.csv` — per-item block/category/direction/reverse-coding
+  metadata used in the psychometric analyses (file mtime 2026-08-10).
+- `subscale_labels.csv` — sub-scale display names for the PCA components
+  (file mtime 2026-08-10).
+- `drugsbeleid_itempool.xlsx` — the master item pool the per-item results are
+  written back onto by `Rscript R/itempool_export.R`; read only, never modified
+  (file mtime 2026-08-11).
+::::
+
+# Data cleaning
+
+Cleaning happens in two steps, and **everything in this report — all three tabs
+— uses the result**.
+
+First, Qualtrics tags every response with a **Status** that records how it was
+generated: genuine responses collected through the distribution link
+(`IP Address`), rows created while *previewing* the survey, and rows created by
+the *test* tool. Only genuine responses belong in the pilot check.
+
+Second, **listwise deletion**: only respondents who answered *every* question
+are kept, so all analyses run on people who completed the survey.
+
+```{r response-type-overview}
+# Counts of each response type BEFORE filtering, so the cleaning is transparent.
+# Counted from the VALUES file, the up-to-date source of truth. `status_scale`
+# turns the numeric Status codes into readable names and comes from the data
+# layer, which is the only thing that knows where this survey's labels live.
+#
+# A POOLED dataset has no raw export behind it - it is two already-cleaned
+# samples stacked - so `data_values` is absent there and the table is skipped
+# rather than faked. Each pilot's own report still shows its own filtering.
+if (!exists("data_values")) {
+  cat("Not shown here: this report pools two samples that were each filtered",
+      "in their own report, so there is no single raw export to count.
+")
+} else {
+  data_values |>
+    dplyr::mutate(`Response type` = status_scale$label[match(Status, status_scale$code)]) |>
+    dplyr::count(`Response type`, name = "Rows") |>
+    dplyr::arrange(dplyr::desc(Rows))
+}
+```
+
+```{r cleaning-cost, echo=TRUE}
+# Where the removed respondents were losing data, so the cost of listwise
+# deletion is visible rather than a single number. `dropped` and REQUIRED_COLS
+# come from R/pilot_data.R.
+if (nrow(dropped) > 0) {
+  # Counted per column rather than by colSums() over a matrix: with exactly one
+  # dropped respondent sapply() returns a vector, not a 1-row matrix, and
+  # colSums() then fails. vapply() keeps its shape whatever the number.
+  missing_by_question <- sort(vapply(dropped[REQUIRED_COLS],
+                                     function(x) sum(blank_is_na(x)), integer(1)),
+                              decreasing = TRUE)
+  missing_by_question <- missing_by_question[missing_by_question > 0]
+  knitr::kable(
+    data.frame(question = names(missing_by_question),
+               `respondents missing it` = as.integer(missing_by_question),
+               check.names = FALSE)[seq_len(min(10, length(missing_by_question))), ],
+    row.names = FALSE,
+    caption = paste0("Where the ", nrow(dropped),
+                     " removed respondents had missing answers (top 10)"))
+}
+```
+
+### Reshaping the emotion question
+
+Qualtrics stores the emotion question with **all chosen emotions in one cell**
+per topic (e.g. `"1,2,4"`), which cannot be analysed directly. It is reshaped
+here, as part of cleaning, into **one binary variable per emotion × topic** —
+the form an attitude network needs, where each emotion is its own node.
+
+
+This yields **`r ncol(emotions_binary) - 1` binary variables**
+(`r length(emotion_cols)` topics × `r nrow(emotion_scale)` emotions), named
+`topic_emotion` (e.g. `harddrugs_bang_bezorgd`), each 1 = ticked, 0 = not
+ticked, `NA` = the topic was not answered. They are available to every analysis
+in this report as `emotions_binary`, keyed by `ResponseId`, and they are merged
+into the single analysis dataset assembled next.
+
+### One analysis dataset
+
+Cleaning and transformation end here. Everything above is assembled into a
+single respondent-level dataset, **`pilot`** — one row per analysed respondent,
+every variable converted to its proper type once and every derived variable
+computed once. That is the dataset the rest of this report reads, and the one
+a network analysis should use: each belief, behaviour, slider and emotion
+binary is a candidate node, and the grouping variables are covariates.
+
+
+```{r dataset-shape, echo=TRUE}
+# What `pilot` contains, by column group.
+#
+# The derived groupings are counted as the BALANCE rather than written out as a
+# number. A hand-written count goes stale the moment a grouping is added - it
+# was two short by the time anyone looked - and a table of column counts that
+# does not add up to the number of columns is worse than no table. The
+# assertion is what makes the balance meaningful: if any other row is wrong,
+# this fails rather than absorbing the error into the last row.
+counted <- c(`identity / metadata`        = 4L,
+             `demographic codes`          = length(demo_cols),
+             `beliefs + behaviour`        = length(likert_cols),
+             `reverse-scored copies`      = length(likert_cols),
+             `policy sliders`             = length(slider_cols),
+             `involvement`                = length(invol_cols) + 1L,
+             `substance use`              = length(subst_cols),
+             `emotion cells (raw text)`   = length(emotion_cols),
+             `emotion x topic binaries`   = ncol(emotions_binary) - 1L)
+stopifnot(sum(counted) <= ncol(pilot))
+
+tibble::tibble(
+  `column group` = c(names(counted), "derived groupings"),
+  columns        = c(unname(counted), ncol(pilot) - sum(counted))
+) |>
+  knitr::kable(caption = paste0("`pilot`: ", nrow(pilot), " respondents x ",
+                                ncol(pilot), " columns"))
+```
+
+:::: {.block-box}
+**What the survey definition (.qsf) tells us about the data.** Checked against
+the export, and worth keeping in mind when reading everything below:
+
+- **"Geen mening" is stored as an empty cell.** The policy-preference sliders
+  carry a no-opinion option (`NotApplicable`), which Qualtrics exports as blank
+  — indistinguishable from a skipped item at a glance. Since that question also
+  has *ForceResponse* on, a blank from someone who finished can only mean
+  "Geen mening", so those cells are treated as valid answers, not missing data.
+- **Substance use is the only question that does not force a response.** Blanks
+  there would be genuine refusals (a sensible design choice for a sensitive
+  question) — in this sample nobody skipped it.
+- **Item order is randomised** within beliefs, behaviour, substance use and the
+  policy sliders, so order effects are controlled. The numbering used in this
+  report is the questionnaire's item order, not the order respondents saw.
+- **There is no display or skip logic anywhere in the survey.** That matters for
+  the planned network analysis: skip-structures induce artefactual dependencies
+  and are a known problem for network estimation (Burger et al., 2022).
+- **The two exports do not have the same columns**: the values file carries two
+  extra Qualtrics metadata columns. All code here matches columns *by name*, so
+  the two files stay aligned; a positional join would silently mismatch them.
+- Partial responses are stored after a week, the back button is enabled, and the
+  survey is multilingual (`UserLanguage` and `Q_Language` agree for every
+  respondent).
+::::
+
+```{r excluded-by-id, echo=FALSE, results='asis'}
+# Respondents removed by hand, by Prolific ID. Reported as a COUNT and nothing
+# more: the list of IDs is deliberately outside version control, because a
+# Prolific ID identifies a participant and this repository is public. The
+# exclusion is still visible - which is the point of printing it here rather
+# than leaving it to whoever reads the data layer.
+if (exists("n_excluded") && n_excluded > 0)
+  cat("**", n_excluded, " respondent", if (n_excluded != 1) "s", " ",
+      if (n_excluded == 1) "was" else "were",
+      " excluded by hand** before any of the counts below, by Prolific ID. ",
+      "The IDs are kept out of the repository; the reason for each is recorded ",
+      "beside it in `Data/", EXCLUDED_IDS_FILE, "`.\n\n", sep = "")
+```
+
+Of the `r n_genuine` genuine responses, **`r n_pilot` completed every question**
+and form the analysis sample used throughout this report; `r n_genuine - n_pilot`
+were removed by listwise deletion. Because the sample is now complete, every
+plot and every analysis is based on the same `r n_pilot` people, and the *n*
+reported per plot equals `r n_pilot` unless a question was only shown to a
+subset. Answer scales are still built from the *full* export (including previews)
+so that every scale point is recovered even if this pilot never used it; the bars
+themselves only ever count the `r n_pilot` analysis respondents.
+
+# Response metadata: completion time & language
+
+:::: {.block-box}
+Two quick data-quality checks on the `r n_pilot` genuine responses before the
+item plots: how long each respondent took, and which survey language they used.
+Very short completion times can flag respondents who clicked through without
+reading; the language split shows how the bilingual pilot breaks down.
+::::
+
+```{r duration, fig.height=3.2}
+# One bar per respondent, sorted fastest -> slowest, in minutes.
+print(plot_duration_bars(pilot$duration_sec,
+                         title = "Completion time per respondent"))
+```
+
+```{r language, fig.height=2.4}
+# Survey language (UserLanguage) is metadata and is already readable, so it is
+# counted directly rather than via a code -> label scale.
+language_counts <- count_values(pilot$UserLanguage)
+print(plot_bar_horizontal(language_counts, "Survey language used",
+                          n_valid = attr(language_counts, "n_valid")))
+```
+
+# 1. Consent & background questions
+
+:::: {.block-box}
+Single-choice questions about consent and respondent background, shown as
+horizontal bars because their answer labels are long. These are a quick sanity
+check that the pilot sample looks the way it should. (Options nobody selected
+cannot get a label from the export, so only chosen options appear here.)
+::::
+
+```{r background, fig.height=3}
+# `demo_cols` comes from the data layer, so this follows whichever pilot is
+# loaded: the second survey dropped "Hoe heb je deze survey gevonden?" (Q22) and
+# added `opleiding`, highest completed education. A list repeated here would
+# have to be kept in step by hand.
+for (col in demo_cols) {
+  column <- pilot[[col]]
+  # A DEMOGRAPHIC COLUMN NOW HOLDS ITS ANSWER, NOT ITS CODE. `leeftijd` reads
+  # "25-34 jaar" rather than 2, so decoding it against question_scale()'s codes
+  # matches nothing and every respondent lands in NA - which is exactly what
+  # these charts did after the relabelling, in all three reports, showing eight
+  # empty bars and n_valid respondents missing.
+  #
+  # The levels ARE the answer options, in survey order, so they are counted
+  # directly. Passing them as `ordered_levels` keeps options nobody chose
+  # visible, which is the whole point of showing the scale rather than the data.
+  ct <- if (is.factor(column)) count_values(column, levels(column))
+        else tabulate_question(pilot, col, question_scale(col))
+  print(plot_bar_horizontal(ct, wording[[col]],
+                            n_valid = attr(ct, "n_valid")))
+}
+```
+
+
+# 2. Beleidsvoorkeur, opvattingen, gedrag, gebruik, emoties en betrokkenheid
+
+```{r political-split-sizes, echo=TRUE}
+# Sizes of the "links" / "rechts" political-preference groups, named in the
+# paragraph below as the clearest example of how unequal the groups are. Read
+# off the same `politics` column the interactive charts split on, so the two
+# can never drift apart.
+n_links  <- sum(pilot$politics == "links",  na.rm = TRUE)
+n_rechts <- sum(pilot$politics == "rechts", na.rm = TRUE)
+```
+
+:::: {.block-box}
+All item questions are drawn below. Two things are worth knowing.
+
+**The charts are interactive.** Use the buttons to split every question by
+**demografie**, **middelengebruik** or **emotie**; the button colours mark the
+three families.
+
+Because the groups differ in size, the grouped splits show the **percentage
+within each group** rather than raw counts — otherwise the comparison would
+mostly reflect how many people are in each group. The **emotion charts are the
+exception and show counts**: that question allows more than one answer, so a
+respondent can appear in several bars at once and the bars do not add up to the
+group — a percentage there would invite being read as a share of the group when
+it is nothing of the kind. The **as:** button switches the remaining charts
+between the two, for when the underlying numbers matter more than
+comparability. Age is shown as **stacked counts**, so each bar keeps its total
+height while showing its age composition. Respondents who fall outside
+a split (non-voters and "Anders" for politics, "Anders" for gender) are excluded
+from that view and counted underneath it.
+
+**Group sizes.** The legend prints the *n* of every group beside its colour,
+and it is worth reading: the groups differ a great deal in size
+(links `r n_links`, rechts `r n_rechts`), so a percentage in a small group
+rests on a handful of respondents and moves several points if one of them
+answers differently. Comparisons between the small groups are indicative at
+best.
+
+**Two question types get extra treatment.** The 0–100 sliders are binned into
+their **seven policy options** (bin edges half-way between the labelled
+anchors), with the **full continuous distribution drawn behind the bars** as a
+smoothed curve at low opacity. Substance use carries an explicit
+**"overgeslagen"** category so refusals stay visible rather than disappearing.
+::::
+
+:::: {.block-box}
+**Definition of the two substance splits.** *Legal* means alcohol or nicotine;
+*illegal* means cannabis, psychedelica, MDMA, cocaine, speed or heroïne. Heavy
+painkillers and sleeping pills count as neither. Both splits describe how often
+a substance is used with the same four words, taken straight from the answer
+options: **nooit**, **vroeger** (*"niet (in het laatste jaar)"*), **soms**
+(*"wel eens (in het laatste jaar)"*) and **vaak** (*"vaak (in het laatste
+jaar)"*).
+
+**middelengebruik** — a ladder of overall substance use:
+
+| groep | definitie |
+|:--|:--|
+| **legaal soms** | no illegal substance in the last year, and no legal substance used *vaak* |
+| **legaal vaak** | no illegal substance in the last year, at least one legal substance used *vaak* |
+| **illegaal soms** | at least one illegal substance used *soms*, none used *vaak* |
+| **illegaal vaak** | at least one illegal substance used *vaak* |
+
+**gebruiksgeschiedenis** — a ladder of illegal-substance involvement only:
+
+| groep | definitie |
+|:--|:--|
+| **illegaal nooit** | never used any illegal substance |
+| **illegaal vroeger** | used one at some point, but not in the last year |
+| **illegaal soms** | at least one illegal substance used *soms*, none used *vaak* |
+| **illegaal vaak** | at least one illegal substance used *vaak* |
+
+Each label names the **heaviest** use a group reaches, so legal use is
+unrestricted in the last two groups of either split: someone in *illegaal soms*
+may well drink daily.
+
+Both splits are mutually exclusive and cover everyone, and their **last two
+groups contain exactly the same people**. They differ only in how they divide
+the 38 respondents who used no illegal substance in the last year: by how
+heavily those people drink and smoke, or by whether they ever used an illegal
+substance at all. The evidence behind both is on the **Appendix** tab.
+::::
+
+:::: {.block-box}
+**Definition of the emotion splits.** The emotion question asks, per topic,
+which of four emotions the respondent feels — ***boos***, ***bang / bezorgd***,
+***hoop***, ***blij*** — with an explicit ***geen van deze***. More than one
+answer is allowed.
+
+**The five topic buttons** show the **raw answers**: one group per answer
+option, with no recoding at all.
+
+| groep | definitie |
+|:--|:--|
+| **boos** | ticked *boos* about this topic |
+| **bang / bezorgd** | ticked *bang / bezorgd* |
+| **hoop** | ticked *hoop* |
+| **blij** | ticked *blij* |
+| **geen van deze** | ticked *geen van deze* |
+
+Since the question allows several answers, **these groups overlap**: someone who
+ticked both *bang* and *blij* about hard drugs appears in the *bang* bar **and**
+the *blij* bar. Ambivalence is therefore visible directly, as the same
+respondents turning up under a positive and a negative emotion, rather than
+being folded into a category of its own. The group sizes add up to more than the
+116 respondents, and how much more is itself the amount of multiple answering.
+
+**For that reason every chart switches to counts while an emotion topic is
+selected.** A percentage within overlapping groups is not a share of anything
+the reader can add up, and the **as:** button has no effect under these splits.
+
+**The drugsaffect button** summarises the two illegal-drug topics at once.
+Count the positive emotions (*hoop*, *blij*) and subtract the negative ones
+(*boos*, *bang*) over **softdrugs and harddrugs together**, giving a score from
+−4 to +4:
+
+| groep | definitie |
+|:--|:--|
+| **negatief** | score below 0 — more negative than positive emotions |
+| **onverschillig** | score 0 **because nothing was ticked** on either drug topic |
+| **gemengd** | score 0 **because positive and negative balance out** |
+| **positief** | score above 0 |
+
+The middle two both score zero but are not the same people — one group feels
+nothing, the other feels both. Only the two illegal-drug topics are counted:
+emotions about alcohol, tabak and drugsbeleid turn out to carry no information
+about drug-policy attitudes, which is shown in the **Appendix**.
+::::
+
+```{r desc-splits, echo=FALSE}
+# Computed once here and reused by the button chunk below - build_demographics()
+# walks every grouping column, and calling it twice on one page was a bug once.
+demo_splits <- build_demographics(pilot)
+```
+
+```{=html}
+<div class="iv-controls" style="top:46px">
+  <div class="split-row">
+    <button class="desc-split-btn sort-btn active fam-all" onclick="descSetSplit('all',this)">alle respondenten</button>
+    <span class="fam-label fam-demo-txt">demografie</span>
+    <button class="desc-split-btn sort-btn fam-demo" onclick="descSetSplit('politics',this)">politieke voorkeur</button>
+    <button class="desc-split-btn sort-btn fam-demo" onclick="descSetSplit('gender',this)">geslacht</button>
+    <button class="desc-split-btn sort-btn fam-demo" onclick="descSetSplit('age',this)">leeftijd</button>
+```
+
+```{r desc-split-buttons, echo=FALSE, results='asis'}
+# Every split button after the demographic three, generated from whatever
+# build_demographics() actually offers for this pilot. Written out by hand they
+# drifted twice: the second pilot was still being offered `gebruiksgeschiedenis`
+# and an emotion topic it does not have, both of which did nothing when clicked.
+#
+# A family heading is printed only if that family has buttons, so an empty
+# "emotie over" label cannot be left behind either.
+labels <- demo_splits          # built in desc-splits above
+
+families <- list(
+  # Offered only by the pooled dataset, which is the only one that holds more
+  # than one wave. It comes first because it is the split to look at before any
+  # of the others: pooling two samples is only defensible if they answer alike.
+  list(css = "fam-all",   heading = "steekproef",
+       keys = intersect("pilot", names(labels))),
+  list(css = "fam-subst", heading = "middelen",
+       keys = intersect(c("substance", "history"), names(labels))),
+  list(css = "fam-demo",  heading = "overig",
+       keys = intersect(c("opleiding", "stad", "mdma"), names(labels))),
+  list(css = "fam-emo",   heading = "emotie over",
+       keys = c(grep("^emo_", names(labels), value = TRUE),
+                intersect("affect", names(labels))))
+)
+
+button_label <- function(key) {
+  # The emotion splits label themselves "Emotie: harddrugs"; the family heading
+  # already says that, so only the topic is needed on the button. The key is the
+  # COLUMN STEM (`emo_alc`), so it goes through EMOTION_TOPIC_LABELS - stripping
+  # the prefix off the stem gives "alc", which is not a word.
+  if (key %in% names(EMOTION_TOPIC_LABELS)) unname(EMOTION_TOPIC_LABELS[key])
+  else tolower(labels[[key]]$label)
+}
+
+for (family in families) {
+  if (!length(family$keys)) next
+  cat(sprintf("<span class=\"fam-label %s-txt\">%s</span>",
+              family$css, family$heading))
+  for (key in family$keys)
+    cat(sprintf("<button class=\"desc-split-btn sort-btn %s\" onclick=\"descSetSplit('%s',this)\">%s</button>",
+                family$css, key, button_label(key)))
+}
+```
+
+```{=html}
+    &nbsp;<button class="sort-btn" onclick="descToggleCounts(this)">as: % binnen groep</button>
+  </div>
+  <div class="iv-legend" id="desc-legend"></div>
+</div>
+```
+
+## 2.1 Beleidsvoorkeur (7 beleidsopties + geen mening)
+```{r freq-beleid}
+# Centre and spread per slider. The sliders run 0-100, so a table of ten count
+# columns says less than the mean and SD do; the charts below carry the shape.
+knitr::kable(block_descriptives(pilot, slider_cols, wording = wording),
+             caption = paste("Beleidsvoorkeur per middel (0 = verbod,",
+                             "100 = vrije verkoop). N telt alleen respondenten",
+                             "met een mening: een leeg vakje is 'Geen mening'."))
+```
+
+
+```{r policy-no-opinion, echo=TRUE}
+# "Geen mening" is exported as an empty cell, so it is counted explicitly here
+# and shown as its own category in the charts rather than dropped.
+no_opinion <- data.frame(
+  substance = sapply(POLICY_COLUMNS, function(v) item_title(wording[[v]])),
+  # a blank slider cell is "Geen mening"; in `pilot` that is simply NA
+  `geen mening (n)` = sapply(pilot[POLICY_COLUMNS], function(x) sum(is.na(x))),
+  check.names = FALSE, row.names = NULL
+)
+no_opinion$`geen mening (%)` <- round(100 * no_opinion$`geen mening (n)` /
+                                        nrow(pilot), 1)
+knitr::kable(no_opinion, row.names = FALSE,
+             caption = paste0("Respondenten die 'Geen mening' kozen (N = ",
+                              nrow(pilot), ")"))
+```
+
+```{=html}
+<div id="desc-block-beleid_voorkeur"></div>
+```
+
+## 2.2 Opvattingen (beliefs)
+```{r freq-beliefs}
+# Centre and spread per item, as a paper would report a rating scale. These are
+# the RAW answers, not the reverse-scored copies: this is what respondents
+# ticked, so a low mean on a negatively worded item means agreement with it.
+knitr::kable(block_descriptives(pilot, select_items("beliefs", names(pilot)),
+                                wording = wording),
+             caption = paste0("Opvattingsitems (", SCALE_MIN, " = helemaal mee",
+                              " oneens, ", SCALE_MAX, " = helemaal mee eens),",
+                              " ruwe antwoorden."))
+```
+
+
+```{=html}
+<button class="sort-btn" onclick="descToggleOrder('beliefs',this)">Volgorde: vragenlijst</button>
+<div id="desc-block-beliefs"></div>
+```
+
+## 2.3 Gedrag
+```{r freq-gedrag}
+# Frequency table for this block: a row per item, a column per response
+# option. Read exact counts here; use the charts below for shape.
+# The pooled dataset has no gedrag block at all: pilot 1's four behaviour items
+# were replaced by three new ones, so none of them is common to both pilots.
+gedrag_items <- select_items("gedrag_beleid", names(pilot))
+if (!length(gedrag_items)) {
+  cat("No gedrag items: none of them is asked in both pilots.
+")
+} else {
+  knitr::kable(block_frequencies(pilot, gedrag_items,
+                                 question_scale(gedrag_items), wording = wording),
+               caption = "Antwoordverdeling per gedragsitem")
+}
+```
+
+
+```{=html}
+<button class="sort-btn" onclick="descToggleOrder('gedrag_beleid',this)">Volgorde: vragenlijst</button>
+<div id="desc-block-gedrag_beleid"></div>
+```
+
+## 2.4 Middelengebruik
+```{r freq-gebruik}
+# Frequency table for this block: a row per item, a column per response
+# option. Read exact counts here; use the charts below for shape.
+# From `pilot` rather than the raw export: the substance items live there as
+# use levels now, and `substance_scale` is the answer scale keyed to match.
+knitr::kable(block_frequencies(pilot, subst_cols, substance_scale,
+                              wording = wording),
+             caption = "Antwoordverdeling per middel")
+```
+
+
+```{=html}
+<button class="sort-btn" onclick="descToggleOrder('gebruik',this)">Volgorde: vragenlijst</button>
+<div id="desc-block-gebruik"></div>
+```
+
+## 2.5 Emoties per onderwerp
+```{r freq-emoties}
+# Frequency table for this block: a row per item, a column per response
+# option. Read exact counts here; use the charts below for shape.
+knitr::kable(block_frequencies(pilot, emotion_cols, emotion_scale, multi = TRUE,
+                              wording = wording),
+             caption = "Aantal keer aangekruist per onderwerp (meerdere antwoorden mogelijk)")
+```
+
+
+Share of respondents ticking each emotion (an emotion can be ticked together
+with others, so the bars need not sum to 100%).
+
+```{=html}
+<div id="desc-block-emotions"></div>
+```
+
+### Elke combinatie van emoties
+
+Every distinct combination a respondent actually gave, per topic — so a mixed
+answer such as *bang / bezorgd + blij* is visible as its own response option
+rather than being split across two bars.
+
+```{r emotion-combinations, echo=TRUE, fig.height=3.4}
+# One horizontal bar per observed combination, per topic. The emotion codes in a
+# cell are sorted first so that "2,4" and "4,2" count as the same combination.
+for (i in seq_along(emotion_cols)) {
+  combo <- sapply(strsplit(pilot[[emotion_cols[i]]], ","), function(z)
+    paste(emotion_scale$label[match(sort(as.numeric(trimws(z))),
+                                    as.numeric(emotion_scale$code))],
+          collapse = " + "))
+  tab <- as.data.frame(table(combination = combo), stringsAsFactors = FALSE)
+  tab <- tab[order(tab$Freq), ]
+  tab$combination <- factor(tab$combination, levels = tab$combination)
+
+  print(
+    ggplot(tab, aes(x = Freq, y = combination)) +
+      geom_col(fill = "#3B6EA5", width = 0.75) +
+      geom_text(aes(label = Freq), hjust = -0.3, size = 3, colour = "grey20") +
+      scale_x_continuous(expand = expansion(mult = c(0, 0.12))) +
+      # a combination of three emotions makes a long label; wrap rather than
+      # let it run past the panel
+      scale_y_discrete(labels = scales::label_wrap(38)) +
+      # EMOTION_TOPIC_LABELS turns the column stem back into the survey's own
+      # topic name; `emo_alc` is a column name, not something to show a reader.
+      labs(title = paste0("Emotiecombinaties — ",
+                          EMOTION_TOPIC_LABELS[[emotion_cols[i]]]),
+           subtitle = paste0(nrow(tab), " verschillende combinaties, n = ",
+                             sum(tab$Freq), " respondenten"),
+           x = "aantal respondenten", y = NULL) +
+      theme_minimal(base_size = 11) +
+      theme(plot.title = element_text(face = "bold", size = 11),
+            plot.subtitle = element_text(colour = "grey40", size = 9),
+            panel.grid.major.y = element_blank())
+  )
+}
+```
+
+## 2.6 Betrokkenheid
+```{r freq-betrokkenheid}
+# Frequency table for this block: a row per item, a column per response
+# option. Read exact counts here; use the charts below for shape.
+knitr::kable(block_frequencies(pilot, invol_cols, question_scale(invol_cols),
+                              wording = wording),
+             caption = "Verdeling over de schuifbalk, in stappen van 10")
+```
+
+
+```{=html}
+<div id="desc-block-betrokkenheid"></div>
+```
+
+```{r descriptives-data, echo=TRUE, results='asis'}
+# The cube itself is built in R/descriptives_cube.R; this chunk only hands it
+# to the browser, together with the script that draws the charts.
+source(here("R", "descriptives_cube.R"))
+
+cat('<script>window.DESC_DATA = ',
+    jsonlite::toJSON(desc_data, auto_unbox = TRUE, digits = 3, na = "null"),
+    ';</script>', sep = '')
+cat('<script>', paste(readLines(here("descriptives_browser.js"), warn = FALSE),
+                      collapse = "\n"), '</script>', sep = '\n')
+```
+
+---
+
+*Generated for pilot item inspection. Data from the values export in `Data/`;
+answer labels and question wording from the labels export; helper functions in
+`survey_plot_functions.R`.*
+
+```{=html}
+<hr>
+<h2 id="references-report">References</h2>
+<div class="block-box" style="font-size:0.9em">
+<p>R Core Team (2024). <em>R: A Language and Environment for Statistical
+Computing.</em> R Foundation for Statistical Computing, Vienna.
+https://www.R-project.org/</p>
+
+<p>Wickham, H. (2016). <em>ggplot2: Elegant Graphics for Data Analysis.</em>
+Springer-Verlag New York.</p>
+
+<p>Xie, Y., Allaire, J. J., &amp; Grolemund, G. (2018). <em>R Markdown: The
+Definitive Guide.</em> Chapman &amp; Hall/CRC.</p>
+
+<p>&Zcaron;uljevi&cacute;, M. F., Buljan, I., Leskur, M., Kaliterna, M., Hren, D.,
+&amp; Duplan&ccaron;i&cacute;, D. (2022). Validation of a new instrument for
+assessing attitudes on psychedelics in the general population.
+<em>Scientific Reports, 12</em>, 18225.
+https://doi.org/10.1038/s41598-022-23056-5</p>
+</div>
+```

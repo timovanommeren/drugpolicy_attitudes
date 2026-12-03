@@ -1,0 +1,18 @@
+Date: 2026-10-19 13:52:58.138738
+run_id: run03_p12
+data_file: pilots_joined.csv
+registry_file: node_registry_pilot.xlsx
+subset_var: pilot
+subset_values: 1, 2
+duration_var: duration_min
+speeder_cut: 0.333333333333333
+exclude_speeders: FALSE
+min_endorse: 0.1
+redundancy_r: 0.5
+alpha_min: 0.8
+ebic_gamma: 0.25
+edge_rule: AND
+seed: 2026
+n_boot: 200
+n_boot_case: 20
+n_cores: 11

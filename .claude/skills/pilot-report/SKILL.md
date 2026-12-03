@@ -6,7 +6,7 @@ description: Conventions for the drugs-attitude survey project - how R code, R M
 # Working in this repository
 
 A Qualtrics survey pilot: R analysis scripts plus a modular R Markdown report.
-Not a package. Ten rules; the reasoning behind each is in the file it governs.
+Not a package. Eleven rules; the reasoning behind each is in the file it governs.
 
 1. **Computation in `R/`, presentation in `.Rmd`.** A chunk that ends in
    `ggplot()` or `kable()` belongs in a section; a chunk that builds a data
@@ -43,5 +43,18 @@ Not a package. Ten rules; the reasoning behind each is in the file it governs.
 
 10. **Numbers are computed live in the document**, never pasted in. The pilot
     `n` changes; prose that quotes a p-value goes stale silently.
+
+11. **Follow the literature as much as possible.** Every methodological choice
+    - estimator, tuning, simulation design, performance metric, figure - rests
+    on published work: mathematical results, simulation studies, tutorials and
+    reporting standards. Not on what looks good on these data (that is
+    overfitting to get a nice result), and not on a construction of our own
+    when the literature already has a route. Before proposing a method, read
+    what is in `../literature/theoretical literature/theoretical framework/`
+    and search further where it falls short; name the source a choice rests on,
+    in the plan and in the code comment. Where the literature is silent or
+    disagrees, say so and ask before deviating. When an earlier decision turns
+    out to deviate from the literature, prefer reverting it over patching
+    around it.
 
 For method-specific guidance, see `SKILLS.md` in this folder.
